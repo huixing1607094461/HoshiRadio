@@ -1,0 +1,25 @@
+"""Check the native caption, including the suffix Qt adds on Windows."""
+import sys
+import unittest
+from pathlib import Path
+
+@unittest.skipUnless(sys.platform == 'win32', 'Windows native title')
+class Caption(unittest.TestCase):
+    def test_native_caption(self):
+        import ctypes
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+        try:
+            from Hasu import APP_NAME, WINDOW_TITLE, Window, QApplication, Qt
+        except ImportError as error:
+            self.skipTest(f'Install GUI dependencies first: {error}')
+        app = QApplication.instance() or QApplication([])
+        app.setApplicationDisplayName(WINDOW_TITLE)
+        window = Window()
+        self.addCleanup(window.close)
+        window.setAttribute(Qt.WA_DontShowOnScreen)
+        window.show()
+        app.processEvents()
+        caption = ctypes.create_unicode_buffer(256)
+        ctypes.windll.user32.GetWindowTextW(ctypes.c_void_p(window.winId()), caption, len(caption))
+        self.assertEqual(caption.value, WINDOW_TITLE)
+        self.assertEqual(caption.value.count(APP_NAME), 1)

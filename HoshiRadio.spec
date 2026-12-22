@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_data_files
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
-datas = collect_data_files('sudachipy') + collect_data_files('sudachidict_core')
+datas = [('assets/HoshiRadio.ico','assets')] + collect_data_files('sudachipy') + collect_data_files('sudachidict_core')
 binaries = []
 datas += collect_data_files('faster_whisper')
 datas += collect_data_files('playwright')
@@ -31,6 +31,8 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name='HoshiRadio',
+    icon='assets/HoshiRadio.ico',
+    version='scripts/windows-version.txt',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

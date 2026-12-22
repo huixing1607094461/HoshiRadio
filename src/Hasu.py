@@ -42,10 +42,14 @@ def cue(t):
 from studio import Studio
 from practice import Practice
 from import_video import VideoImport
+APP_VERSION = '3.4.2'
+APP_NAME = '絵星☆放送部'
+WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
+
 class Window(VideoImport,Practice,Studio,QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('絵星☆放送部 3.4.1  ·  视频精学')
+        self.setWindowTitle(WINDOW_TITLE)
         self.resize(1300,880)
         self.setStyleSheet('''QWidget{font: 10.5pt "Microsoft YaHei UI";color:#25334a;background:#f1f5f9}
         QLineEdit,QListWidget,QPlainTextEdit,QComboBox{background:white;border:1px solid #ced8e5;border-radius:6px;padding:5px}
@@ -61,7 +65,7 @@ class Window(VideoImport,Practice,Studio,QWidget):
             v.addLayout(h)
         def btn(s,fn):
             b=QPushButton(s);b.clicked.connect(fn);return b
-        title=QLabel('絵星☆放送部 3.4.1   /   视频精学');title.setStyleSheet('font:bold 17pt "Microsoft YaHei UI";color:#11635d')
+        title=QLabel(f'{APP_NAME} {APP_VERSION}   /   视频精学');title.setStyleSheet('font:bold 17pt "Microsoft YaHei UI";color:#11635d')
         self.auto=QCheckBox('自动逐句讲解')
         self.follow=QCheckBox('跟随播放');self.follow.setChecked(True)
         row(title,self.follow,self.auto,btn('导出笔记',self.save))
@@ -340,7 +344,16 @@ class Window(VideoImport,Practice,Studio,QWidget):
             except OSError as e:self.status.setText(str(e))
 
 if __name__=='__main__':
-    app=QApplication(sys.argv);win=Window()
+    from PySide6.QtGui import QIcon
+    if sys.platform == 'win32':
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Huixing.HoshiRadio')
+    app=QApplication(sys.argv)
+    app.setApplicationName('HoshiRadio')
+    app.setApplicationDisplayName(WINDOW_TITLE)  # Qt appends the display name when it differs from the native title.
+    app.setApplicationVersion(APP_VERSION)
+    app.setWindowIcon(QIcon(str(Path(getattr(sys,'_MEIPASS',HOME))/'assets'/'HoshiRadio.ico')))
+    win=Window()
     if '--test-remember' in sys.argv:
         from bili_session import SavedProfile,edge,verify_session
         try:
@@ -360,7 +373,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.4.1 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.4.2 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -371,7 +384,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.4.1 OK · official QR and password login controls, guest status'
+                    result='3.4.2 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -385,7 +398,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.4.1 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.4.2 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -430,7 +443,7 @@ if __name__=='__main__':
                 if dialog.player.position()>200:break
             assert dialog.player.hasVideo() and dialog.player.position()>0
             dialog.stop();dialog.close();db.close()
-            result=str(('3.4.1 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str(('3.4.2 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:
