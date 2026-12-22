@@ -3,6 +3,7 @@ from PySide6.QtCore import Qt,QUrl,QTimer
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
 from practice import Screen
+from playback_ui import DownloadPanel
 from study import Terms,norm,ROOT
 import bisect,re
 from pathlib import Path
@@ -29,6 +30,8 @@ class Studio(Timing):
         empty=QLabel('拖入本地视频\n\n播放画面  ·  逐句精听  ·  中文字幕校对')
         empty.setAlignment(Qt.AlignCenter);empty.setStyleSheet('background:#17263c;color:#c6e5e5;font-size:13pt;border-radius:9px')
         self.stack.addWidget(empty);self.stack.addWidget(self.video)
+        self.download_panel = DownloadPanel()
+        self.stack.addWidget(self.download_panel)
         col.addWidget(self.stack,1)
         self.track=QSlider(Qt.Horizontal);self.track.setRange(0,0)
         self.timecode=QLabel('00:00 / 00:00')
@@ -38,7 +41,10 @@ class Studio(Timing):
         self.speed.currentTextChanged.connect(lambda s:self.player.setPlaybackRate(float(s[:-1])))
         self.vol=QSlider(Qt.Horizontal);self.vol.setRange(0,100);self.vol.setValue(70);self.vol.setMaximumWidth(90)
         self.vol.valueChanged.connect(lambda v:self.audio.setVolume(v/100));self.audio.setVolume(.7)
-        for w in [self.pause,btn('−5 秒',lambda:self.seek(self.player.position()-5000)),btn('+5 秒',lambda:self.seek(self.player.position()+5000)),self.speed,QLabel('音量'),self.vol]:ctl.addWidget(w)
+        self.pause.setToolTip('空格 播放 / 暂停  ·  ← → 切句  ·  ↑ ↓ 音量')
+        self.volume_text = QLabel('音量 70%')
+        self.vol.valueChanged.connect(lambda n:self.volume_text.setText(f'音量 {n}%'))
+        for w in [self.pause,btn('−5 秒',lambda:self.seek(self.player.position()-5000)),btn('+5 秒',lambda:self.seek(self.player.position()+5000)),self.speed,self.volume_text,self.vol]:ctl.addWidget(w)
         col.addLayout(ctl);self.init_timing(col,btn);left.addWidget(screen);left.addWidget(self.lines);left.setSizes([395,205]);left.setChildrenCollapsible(False)
         self.player.durationChanged.connect(lambda d:self.track.setRange(0,d))
         self.player.positionChanged.connect(self.advance)
@@ -68,7 +74,7 @@ class Studio(Timing):
         self.ab_toggle.setChecked(False);self.last_pos=max(0,ms)
         self.player.setPosition(max(0,ms))
     def toggle_video(self):
-        self.segment=None
+        if self.downloading:return
         if self.player.source().isEmpty():self.status.setText('请先拖入本地视频');return
         if self.player.isPlaying():self.player.pause()
         else:self.reset_step();self.player.play()

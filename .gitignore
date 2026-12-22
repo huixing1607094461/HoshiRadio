@@ -34,3 +34,13 @@ BiliLogin/
 qa*.txt
 test-result.txt
 *.lnk
+*.dpapi
+# Local study exports and caches
+日语精听*.txt
+edits.json
+turbo10.json
+ocr-*.json
+*.vtt
+*.m4a
+*.webm
+*.flac

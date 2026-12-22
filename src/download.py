@@ -108,12 +108,26 @@ def public_media(url,stop,emit,quality=0,profile=None):
         if requested and int(requested)!=part:raise ValueError('分 P 与链接不一致，请在浏览器打开目标分 P 后重新复制地址')
         for _ in range(80):
             check(stop)
-            state=page.evaluate("""p=>{
-                const video=window.__INITIAL_STATE__?.videoData;
-                const target=video?.pages?.find(item=>item.page===p);
-                return {cid:target?.cid||(p===1?video?.cid:null),duration:target?.duration,
-                        play:window.__playinfo__?.data};
-            }""",part)
+            # Edge may reload the player while its first playback request is pending.
+            try:
+                state=page.evaluate("""p=>{
+                    const video=window.__INITIAL_STATE__?.videoData;
+                    const target=video?.pages?.find(item=>item.page===p);
+                    return {cid:target?.cid||(p===1?video?.cid:null),duration:target?.duration,
+                            play:window.__playinfo__?.data};
+                }""",part)
+            except BrowserError as exc:
+                if 'Execution context was destroyed' not in str(exc):
+                    raise
+                check(stop)
+                found.clear()
+                page.wait_for_timeout(300)
+                page.wait_for_load_state('domcontentloaded', timeout=15000)
+                if profile and login_flag(page) is not True:
+                    raise ValueError('页面重新加载后无法确认登录状态，请重新验证登录') from None
+                continue
+            if public_url(page.url) != actual:
+                raise ValueError('页面跳转到了其他视频或分 P，请核对链接')
             cid=str(state.get('cid') or '')
             data=next((x for c,x in found if (c==cid and c) or (part==1 and not (c and cid))),None)
             if not data and part==1:data=state.get('play')
@@ -157,29 +171,50 @@ def read_range(page,url,start,end):
         raise ValueError('收到不完整的视频数据')
     return buf,total
 
-def progress(emit,label,n,total):
-    pct=f'  {n*100//total}%  /  {total/1e6:.1f} MB' if total else ''
-    emit('status',f'{label}  ·  已下载 {n/1e6:.1f} MB'+pct)
+def progress(emit, label, n, total):
+    emit('download_progress', (label, n, total))
 
-def transfer_track(page,track,path,label,stop,emit):
-    urls=sources(track)
-    n=total=0
-    with path.open('xb') as output:
-        while not total or n<total:
-            for attempt in range(3):
-                check(stop)
-                try:
-                    buf,size=read_range(page,urls[attempt%len(urls)],n,n+CHUNK-1)
-                    if total and total!=size:raise ValueError('分段长度改变')
-                    break
-                except (BrowserError,ValueError):
-                    if attempt==2:raise ValueError(label+'读取中断，请检查网络后重试') from None
-                    stop.wait(.6)
+
+def track_chunk(page, track, stop, label, start, size, expected=0):
+    urls = sources(track)
+    for attempt in range(3):
+        check(stop)
+        try:
+            buf, total = read_range(page, urls[attempt % len(urls)], start, start + size - 1)
+            if expected and total != expected:
+                raise ValueError('分段长度改变')
             check(stop)
-            if not total and shutil.disk_usage(path.parent).free<size*2:
-                raise ValueError('磁盘空间不足，请换一个下载目录')
-            total=size;output.write(buf);n+=len(buf)
-            progress(emit,label,n,total)
+            return buf, total
+        except (BrowserError, ValueError):
+            if attempt == 2:
+                raise ValueError(label + '读取中断，请检查网络后重试') from None
+            stop.wait(.6)
+
+
+def transfer_tracks(page, video, audio, vpath, apath, stop, emit):
+    # First requests are part of the actual file. Count both tracks against one total.
+    vlabel = '视频轨 ' + quality_name(video)
+    vfirst, vsize = track_chunk(page, video, stop, vlabel, 0, 128 * 1024)
+    progress(emit, vlabel, len(vfirst), 0)
+    afirst, asize = track_chunk(page, audio, stop, '音频轨', 0, 128 * 1024)
+    total = vsize + asize
+    if shutil.disk_usage(vpath.parent).free < total * 2:
+        raise ValueError('磁盘空间不足，请换一个下载目录')
+    received = len(vfirst) + len(afirst)
+    progress(emit, '音视频', received, total)
+    for track, path, label, first, size in (
+            (video, vpath, vlabel, vfirst, vsize),
+            (audio, apath, '音频轨', afirst, asize)):
+        with path.open('xb') as output:
+            output.write(first)
+            n = len(first)
+            while n < size:
+                buf, _ = track_chunk(page, track, stop, label, n, min(CHUNK, size - n), size)
+                output.write(buf)
+                n += len(buf)
+                received += len(buf)
+                progress(emit, label, received, total)
+
 
 def remux(video,audio,dest,stop):
     def packets(container,src,target):
@@ -240,12 +275,11 @@ def download(url,dest,stop,emit,quality=0,profile=None):
         if urlsplit(url).hostname in BILI:
             with public_media(url,stop,emit,quality,profile) as (page,video,audio,expected,_):
                 v=root/'video.m4s';a=root/'audio.m4s'
-                transfer_track(page,video,v,f'视频轨 {quality_name(video)}',stop,emit)
-                transfer_track(page,audio,a,'音频轨',stop,emit)
-            emit('status','正在合并音视频轨道…')
+                transfer_tracks(page,video,audio,v,a,stop,emit)
+            emit('download_stage','正在合并音视频轨道…')
             remux(v,a,final,stop)
         else:direct(url,final,stop,emit)
-        check(stop);emit('status','正在检查 MP4 的画面和音轨…')
+        check(stop);emit('download_stage','正在检查 MP4 的画面和音轨…')
         validate(final,expected)
         if urlsplit(url).hostname in BILI:
             with av.open(str(final)) as media:

@@ -179,6 +179,9 @@ class VideoImport(BiliAccount):
             if not dest.is_file():self.status.setText('该位置是文件夹，请指定 MP4 文件名');return
             self.source.setText(str(dest));self.launch_analysis(str(dest),mode,self.options);return
         self.silence()
+        self.previous_page = self.stack.currentWidget()
+        self.download_panel.waiting('正在准备下载…')
+        self.stack.setCurrentWidget(self.download_panel)
         self.downloading=True
         self.busy(True)
         self.end.setText('取消下载')
@@ -196,6 +199,7 @@ class VideoImport(BiliAccount):
     def download_result(self,kind,value):
         cancelled=self.stop.is_set()
         self.downloading=False
+        self.stack.setCurrentWidget(self.previous_page)
         self.busy(False)
         if self.close_after:
             QTimer.singleShot(0,self.close);return

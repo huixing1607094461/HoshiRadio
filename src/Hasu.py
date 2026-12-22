@@ -40,9 +40,11 @@ def stamp(t):
 def cue(t):
     ms=round(t*1000);return stamp(ms//1000)+f',{ms%1000:03d}'
 from studio import Studio
+from playback_ui import PlaybackKeys
+from teaching_settings import TeachingSettings
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.4.2'
+APP_VERSION = '3.4.3'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -93,10 +95,9 @@ class Window(VideoImport,Practice,Studio,QWidget):
         self.provider=QComboBox();self.provider.addItems(['本机 Ollama','DeepSeek','自定义'])
         self.url=QLineEdit('http://127.0.0.1:11434/v1/chat/completions')
         self.model=QLineEdit('qwen3:4b');self.model.setMaximumWidth(155)
-        self.key=QLineEdit();self.key.setPlaceholderText('API Key（不保存）');self.key.setEchoMode(QLineEdit.Password);self.key.setMaximumWidth(190)
+        self.key=QLineEdit();self.key.setEchoMode(QLineEdit.Password);self.key.setMaximumWidth(190)
         for w in (self.provider,self.url,self.model,self.key):sl.addWidget(w)
         v.addWidget(self.settings);self.settings.hide()
-        self.provider.currentIndexChanged.connect(self.change)
         row(QLabel('双击台词回放  ·  橙色待核对  ·  OCR 和分离均在本地运行。云端讲解或校对将发送台词、上下文、OCR 及相关词条，可能计费。'))
         sp=QSplitter();self.lines=QListWidget();self.init_studio(sp,btn)
         side=QWidget();box=QVBoxLayout(side);box.setContentsMargins(10,0,0,0)
@@ -120,15 +121,13 @@ class Window(VideoImport,Practice,Studio,QWidget):
         self.status=QLabel('拖入本地视频即可播放和分析 · 点击「讲解设置」配置模型');self.status.setWordWrap(True);self.pending=QLabel()
         row(self.status,self.pending)
         self.rows=[];self.events=queue.Queue();self.tasks=queue.Queue();self.stop=threading.Event()
+        self.teaching = TeachingSettings(self, sl, btn)
+        self.playback_keys = PlaybackKeys(self)
         self.lines.currentRowChanged.connect(self.showrow)
         self.auto.toggled.connect(self.toggle)
         self.timer=QTimer(self);self.timer.timeout.connect(self.tick);self.timer.start(120)
         self.generation=0;self.requests={};self.serial=0;self.course=0
         threading.Thread(target=self.worker,daemon=True).start()
-    def change(self,i):
-        self.auto.setChecked(False);self.key.clear()
-        self.url.setText(['http://127.0.0.1:11434/v1/chat/completions','https://api.deepseek.com/chat/completions',''][i])
-        self.model.setText(['qwen3:4b','deepseek-flash',''][i])
     def toggle(self,on):
         if not on:self.generation+=1
         elif QMessageBox.question(self,'确认自动讲解','每个新识别片段将连同前一句、字幕参考及相关词条发给当前接口，云端可能逐次收费。继续？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:self.auto.setChecked(False)
@@ -235,6 +234,7 @@ class Window(VideoImport,Practice,Studio,QWidget):
             try:Path(p).write_text(self.subtitles(),encoding='utf-8-sig')
             except OSError as e:self.status.setText(str(e))
     def halt(self):
+        if self.downloading:self.download_panel.waiting('正在取消下载…')
         self.stop.set();self.status.setText('正在取消并清理临时文件…' if self.downloading else '正在停止，最后一小段可能未识别')
     def closeEvent(self,e):
         if self.checking_account:
@@ -243,6 +243,7 @@ class Window(VideoImport,Practice,Studio,QWidget):
             self.close_after=True;self.stop.set();self.status.setText('正在关闭登录窗口…');e.ignore();return
         if self.downloading:
             self.close_after=True;self.halt();e.ignore();return
+        self.teaching.flush()
         self.end_session()
         self.silence();self.player.setSource(QUrl());self.stop.set();self.generation+=1;e.accept()
     def add(self,t,line,note='',auto=False):
@@ -298,19 +299,27 @@ class Window(VideoImport,Practice,Studio,QWidget):
             i,g,c,s,p,context,proof,ticket=self.tasks.get()
             if proof:
                 try:self.emit('candidate',(i,ticket,s,teach(c,s,p,context,True)))
-                except Exception as e:self.emit('status','校对失败，请检查讲解设置 · '+str(e)[:100])
+                except Exception as e:self.emit('status','校对失败，请检查讲解设置 · '+type(e).__name__)
                 self.tasks.task_done();continue
             if g is not None and g!=self.generation:out='已取消，可手动讲解'
             else:
                 try:out=teach(c,s,p,context)
                 except Exception as e:
-                    out='讲解失败，请检查接口、模型名称和密钥，或使用「复制提问词」。\n'+str(e)
+                    out='讲解失败，请检查接口、模型名称和密钥，或使用「复制提问词」。\n'+type(e).__name__
                     if g is not None:self.generation+=1;self.emit('disable',None);g=None
             self.emit('note',(i,ticket,out,g));self.tasks.task_done()
     def tick(self):
         self.pending.setText(f'共 {len(self.rows)} 句   待讲解 {self.tasks.unfinished_tasks}')
         while not self.events.empty():
             k,v=self.events.get()
+            if k=='download_progress':
+                if self.downloading and not self.stop.is_set():
+                    self.download_panel.transfer(*v)
+                continue
+            if k=='download_stage':
+                if self.downloading and not self.stop.is_set():
+                    self.download_panel.waiting(v)
+                continue
             if k=='account_check':self.finish_check(v);continue
             if k=='login_result':self.finish_login(v);continue
             if k in ('saved','download_error'):self.download_result(k,v);continue
@@ -325,6 +334,8 @@ class Window(VideoImport,Practice,Studio,QWidget):
             if k=='status':self.status.setText(v)
             if k=='done':
                 self.busy(False)
+                if self.wav and self.lines.isVisible() and self.focusWidget() in (self.source,None):
+                    self.lines.setFocus()
                 if self.wav:
                     expected=QUrl.fromLocalFile(str(Path(self.active or self.wav).resolve()))
                     if expected!=self.player.source():
@@ -373,7 +384,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.4.2 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.4.3 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -384,7 +395,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.4.2 OK · official QR and password login controls, guest status'
+                    result='3.4.3 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -398,7 +409,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.4.2 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.4.3 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -443,7 +454,7 @@ if __name__=='__main__':
                 if dialog.player.position()>200:break
             assert dialog.player.hasVideo() and dialog.player.position()>0
             dialog.stop();dialog.close();db.close()
-            result=str(('3.4.2 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str(('3.4.3 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:
