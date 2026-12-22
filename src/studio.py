@@ -1,0 +1,124 @@
+from PySide6.QtWidgets import *
+from PySide6.QtCore import Qt,QUrl,QTimer
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
+from practice import Screen
+from study import Terms,norm,ROOT
+import bisect,re
+from pathlib import Path
+
+def clock(ms):
+    t=int(ms/1000)
+    return f'{t//60:02d}:{t%60:02d}'
+from timing import Timing
+class Studio(Timing):
+    def init_studio(self,split,btn):
+        self.setAcceptDrops(True)
+        self.zh=[];self.active='';self.clean=False;self.segment=None;self.syncing=False;self.starts=[]
+        self.terms=Terms()
+        self.group.addItems(['全部']+sorted({r[0] for r in self.terms.rows}))
+        self.group.currentTextChanged.connect(lambda:self.help_line(self.lines.currentRow()))
+        left=QSplitter(Qt.Vertical);split.addWidget(left)
+        screen=QWidget();col=QVBoxLayout(screen);col.setContentsMargins(0,0,0,0)
+        self.video=Screen();self.video.setMinimumSize(270,140)
+        self.video.setStyleSheet('background:#111a29')
+        self.video.setAcceptDrops(False)
+        self.player=QMediaPlayer(self);self.audio=QAudioOutput(self)
+        self.player.setAudioOutput(self.audio);self.player.setVideoOutput(self.video.item)
+        self.stack=QStackedWidget()
+        empty=QLabel('拖入本地视频\n\n播放画面  ·  逐句精听  ·  中文字幕校对')
+        empty.setAlignment(Qt.AlignCenter);empty.setStyleSheet('background:#17263c;color:#c6e5e5;font-size:13pt;border-radius:9px')
+        self.stack.addWidget(empty);self.stack.addWidget(self.video)
+        col.addWidget(self.stack,1)
+        self.track=QSlider(Qt.Horizontal);self.track.setRange(0,0)
+        self.timecode=QLabel('00:00 / 00:00')
+        seek=QHBoxLayout();seek.addWidget(self.track,1);seek.addWidget(self.timecode);col.addLayout(seek)
+        ctl=QHBoxLayout();self.pause=btn('播放',self.toggle_video)
+        self.speed=QComboBox();self.speed.addItems(['0.6×','0.8×','1.0×','1.2×','1.5×']);self.speed.setCurrentIndex(2)
+        self.speed.currentTextChanged.connect(lambda s:self.player.setPlaybackRate(float(s[:-1])))
+        self.vol=QSlider(Qt.Horizontal);self.vol.setRange(0,100);self.vol.setValue(70);self.vol.setMaximumWidth(90)
+        self.vol.valueChanged.connect(lambda v:self.audio.setVolume(v/100));self.audio.setVolume(.7)
+        for w in [self.pause,btn('−5 秒',lambda:self.seek(self.player.position()-5000)),btn('+5 秒',lambda:self.seek(self.player.position()+5000)),self.speed,QLabel('音量'),self.vol]:ctl.addWidget(w)
+        col.addLayout(ctl);self.init_timing(col,btn);left.addWidget(screen);left.addWidget(self.lines);left.setSizes([395,205]);left.setChildrenCollapsible(False)
+        self.player.durationChanged.connect(lambda d:self.track.setRange(0,d))
+        self.player.positionChanged.connect(self.advance)
+        self.player.playbackStateChanged.connect(lambda *_:self.pause.setText('暂停' if self.player.isPlaying() else '播放'))
+        self.player.errorOccurred.connect(lambda *args:self.status.setText('播放器 · '+self.player.errorString()))
+        self.track.sliderMoved.connect(self.seek)
+        self.track.sliderReleased.connect(lambda:self.seek(self.track.value()))
+        self.track.actionTriggered.connect(lambda a:self.seek(self.track.sliderPosition()) if not self.track.isSliderDown() else None)
+        self.lines.itemClicked.connect(self.pick)
+        self.source.setAcceptDrops(False)
+        self.lines.setAcceptDrops(False)
+    def dragEnterEvent(self,e):
+        if e.mimeData().hasUrls() and e.mimeData().urls()[0].isLocalFile():e.acceptProposedAction()
+    def dropEvent(self,e):
+        urls=e.mimeData().urls()
+        if not urls or not urls[0].isLocalFile():return
+        if not self.start.isEnabled():self.status.setText('请先结束当前分析');return
+        self.source.setText(urls[0].toLocalFile());e.acceptProposedAction();self.begin()
+    def open_video(self,path):
+        self.clear_ab();self.last_pos=None;self.segment=None;self.player.stop()
+        self.stack.widget(0).setText('拖入本地视频  ·  或导入录播音频')
+        self.stack.setCurrentIndex(int(bool(path)))
+        self.player.setSource(QUrl.fromLocalFile(str(Path(path).resolve())) if path else QUrl())
+        self.player.setPlaybackRate(float(self.speed.currentText()[:-1]))
+    def seek(self,ms):
+        self.segment=None
+        self.ab_toggle.setChecked(False);self.last_pos=max(0,ms)
+        self.player.setPosition(max(0,ms))
+    def toggle_video(self):
+        self.segment=None
+        if self.player.source().isEmpty():self.status.setText('请先拖入本地视频');return
+        if self.player.isPlaying():self.player.pause()
+        else:self.reset_step();self.player.play()
+    def pick(self,item):
+        i=self.lines.row(item)
+        if i in self.cues and self.wav and self.start.isEnabled():self.seek(int(self.bounds(i)[0]*1000))
+    def advance(self,pos):
+        if not self.track.isSliderDown():self.track.setValue(pos)
+        self.timecode.setText(clock(pos)+' / '+clock(self.player.duration()))
+        if self.segment:
+            start,end,loop=self.segment
+            if pos>=end:
+                if loop:self.player.setPosition(start)
+                else:self.player.pause();self.segment=None
+            return
+        if not self.starts or not self.start.isEnabled():return
+        if self.timing_tick(pos):return
+        if not self.follow.isChecked() or self.review.isChecked():return
+        i=bisect.bisect_right(self.starts,pos/1000-self.offset.value())-1
+        if i>=0 and i!=self.lines.currentRow() and not self.edit.hasFocus():
+            self.syncing=True
+            self.lines.setCurrentRow(i)
+            self.syncing=False
+    def help_line(self,i):
+        if not hasattr(self,'ocrline'):return
+        self.ocrline.setText(self.zh[i] if 0<=i<len(self.zh) else '')
+        hits=self.matches(i)
+        self.termslabel.setText('  ·  '.join(f'{x[2]} {x[3]}' for x in hits[:3]) or '暂无匹配 · 可打开词库检索')
+    def matches(self,i):
+        if i not in self.cues:return []
+        return self.terms.match(self.rows[i][1],self.zh[i] if i<len(self.zh) else '',self.group.currentText())
+    def context(self,i):
+        return {'中文字幕OCR':self.ocrline.text() if i==self.lines.currentRow() else (self.zh[i] if 0<=i<len(self.zh) else ''),'可能相关的词条':[r[:4] for r in self.matches(i)]}
+    def dictionary(self):
+        d=QDialog(self);d.resize(850,560);d.setWindowTitle('LoveLive! 词库')
+        layout=QVBoxLayout(d);q=QLineEdit();q.setPlaceholderText('输入中文译名、日文、罗马音、昵称、声优或歌名…')
+        g=QComboBox();g.addItems([self.group.itemText(i) for i in range(self.group.count())]);g.setCurrentText(self.group.currentText())
+        bar=QHBoxLayout();bar.addWidget(g);bar.addWidget(q,1);layout.addLayout(bar)
+        table=QTableWidget(0,5);table.setHorizontalHeaderLabels(['企划','类型','日文','读音 / 罗马音','别名 / 检索词'])
+        table.horizontalHeader().setStretchLastSection(True);table.setColumnWidth(2,210);table.setColumnWidth(3,180)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers);layout.addWidget(table)
+        info=QLabel();layout.addWidget(info)
+        def fill(*_):
+            t=norm(q.text());rows=[r for r in self.terms.rows if (g.currentText()=='全部' or r[0]==g.currentText()) and t in norm(' '.join(r))]
+            table.setUpdatesEnabled(False);table.setRowCount(0);table.setRowCount(len(rows))
+            for i,row in enumerate(rows):
+                for j,v in enumerate(row):table.setItem(i,j,QTableWidgetItem(v))
+            table.setUpdatesEnabled(True);info.setText(f'显示 {len(rows)} / {len(self.terms.rows)} 条  ·  别名含疑似误听，仅供核对。自定义文件修改后重新打开词库。')
+        custom=QPushButton('编辑自定义词库');custom.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(ROOT/'自定义词库.tsv'))))
+        layout.addWidget(custom);self.terms=Terms();q.textChanged.connect(fill);g.currentTextChanged.connect(fill);fill();d.exec()
+        self.help_line(self.lines.currentRow())
+
+

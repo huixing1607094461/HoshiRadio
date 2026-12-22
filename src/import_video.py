@@ -1,0 +1,229 @@
+"""Optional save-to-disk workflow. Only the UI thread changes playback and study state."""
+import threading,queue
+from bili_session import BiliAccount
+from pathlib import Path
+from PySide6.QtCore import QUrl,QTimer
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QPushButton,QLabel,
+                               QLineEdit,QFileDialog,QComboBox,QMessageBox)
+from recording import HOME,run,public_url
+from download import parse_link,worker,BILI,list_qualities,TIERS
+from urllib.parse import urlsplit
+
+VIDEO,AUDIO,SAVE=range(3)
+
+class SaveDialog(QDialog):
+    def __init__(self,parent,path,url=""):
+        super().__init__(parent)
+        self.setWindowTitle('下载视频到本地')
+        self.setMinimumWidth(590)
+        box=QVBoxLayout(self);box.setSpacing(12);box.setContentsMargins(20,18,20,18)
+        title=QLabel('保存完整视频  ·  MP4')
+        title.setStyleSheet('font-size:15pt;font-weight:bold;color:#11635d')
+        box.addWidget(title)
+        box.addWidget(QLabel('保存位置'))
+        line=QHBoxLayout();box.addLayout(line)
+        self.path=QLineEdit(str(path));self.path.setReadOnly(True)
+        self.path.setToolTip(str(path));line.addWidget(self.path,1)
+        change=QPushButton('更改位置…');change.clicked.connect(self.choose);line.addWidget(change)
+        self.setup_quality(box,path,url)
+        self.mode=QComboBox()
+        self.mode.addItems(['下载后进行视频精学','下载后仅分析音频','仅下载，稍后学习'])
+        box.addWidget(self.mode)
+        self.hint=QLabel();self.hint.setWordWrap(True);self.hint.setMinimumHeight(48)
+        self.hint.setStyleSheet('background:#e1f2ef;padding:10px;color:#145e57;border-radius:6px')
+        box.addWidget(self.hint)
+        tip='请仅保存有权下载的内容。'
+        if self.is_bili:
+            tip+=('使用絵星☆放送部的独立登录会话。' if parent.profile() else '当前为游客。需要高清时，请先在主窗口点「B 站登录」。')
+        box.addWidget(QLabel(tip))
+        bottom=QHBoxLayout();box.addLayout(bottom);bottom.addStretch()
+        cancel=QPushButton('取消');cancel.clicked.connect(self.reject);bottom.addWidget(cancel)
+        self.go=QPushButton('开始下载');self.go.setObjectName('go');self.go.clicked.connect(self.accept)
+        self.go.setDefault(True);bottom.addWidget(self.go)
+        self.mode.currentIndexChanged.connect(self.refresh)
+        if parent.audio_only.isChecked():self.mode.setCurrentIndex(AUDIO)
+        if self.is_bili:self.suggest_name()
+        else:self.refresh()
+    def setup_quality(self,box,path,url):
+        self.link=url
+        self.base_path=Path(path)
+        self.custom_path=False
+        self.checking=False;self.dismiss=False
+        self.quality=QComboBox()
+        self.quality.addItem('可用最高（自动）',0)
+        self.is_bili=urlsplit(url).hostname in BILI
+        if not self.is_bili:return
+        bar=QHBoxLayout();box.addLayout(bar);bar.addWidget(QLabel('视频画质'))
+        for q in (80,112,116,120,127,64,32,16):
+            self.quality.addItem(TIERS[q]+'  ·  按指定档位下载',q)
+        bar.addWidget(self.quality,1)
+        self.detect=QPushButton('读取画质')
+        self.detect.clicked.connect(self.scan);bar.addWidget(self.detect)
+        self.info=QLabel('点击「读取画质」查看本片可用档位。指定档位不可用时不会降级。')
+        self.info.setWordWrap(True)
+        self.info.setStyleSheet('color:#11635d')
+        box.addWidget(self.info)
+        self.timer=QTimer(self);self.timer.timeout.connect(self.poll)
+        self.quality.currentIndexChanged.connect(self.suggest_name)
+    def suggest_name(self,*_):
+        if not self.is_bili:return
+        if not self.custom_path:
+            q=self.quality.currentData() or 0
+            tag=TIERS.get(q,'Q'+str(q)).replace(' ','') if q else '最高'
+            p=self.base_path.with_name(self.base_path.stem+'-'+tag+'.mp4')
+            n=2
+            while p.exists():
+                p=self.base_path.with_name(self.base_path.stem+'-'+tag+'-'+str(n)+'.mp4')
+                n+=1
+            self.path.setText(str(p));self.path.setToolTip(str(p))
+        self.refresh()
+    def scan(self):
+        if self.checking:return
+        self.checking=True;self.dismiss=False
+        self.cancel_scan=threading.Event();self.results=queue.Queue()
+        for ctl in (self.quality,self.detect,self.go):ctl.setEnabled(False)
+        self.info.setText('正在读取本片实际可用的音视频轨道…')
+        self.timer.start(100)
+        threading.Thread(target=list_qualities,args=(self.link,self.parent().profile(),self.cancel_scan,self.results),daemon=True).start()
+    def poll(self):
+        try:choices,error=self.results.get_nowait()
+        except queue.Empty:return
+        self.timer.stop();self.checking=False
+        if self.dismiss:super().reject();return
+        for ctl in (self.quality,self.detect,self.go):ctl.setEnabled(True)
+        if error:self.info.setText(error);return
+        previous=self.quality.currentData()
+        self.quality.blockSignals(True);self.quality.clear()
+        self.quality.addItem('可用最高（当前 '+choices[0][1]+'）',0)
+        for key,label,size in choices:self.quality.addItem(label+'  ·  '+size,key)
+        idx=self.quality.findData(previous)
+        if idx<0:
+            self.quality.insertItem(0,'所选画质不可用，请重新选择',None)
+            idx=0
+        self.quality.setCurrentIndex(idx);self.quality.blockSignals(False)
+        self.info.setText('本次可用  ·  '+'、'.join(n for _,n,_ in choices)+'。画质受片源和账号权限影响。')
+        self.suggest_name()
+    def reject(self):
+        if self.checking:
+            self.dismiss=True;self.cancel_scan.set()
+            self.info.setText('正在关闭读取窗口，请稍候…');return
+        super().reject()
+
+
+    def refresh(self,*_):
+        desc=['完成后打开本地视频并识别日语。按主窗口设置处理中文字幕和人声。',
+              '保留带画面的 MP4。只处理音轨，跳过画面 OCR，进入音频精听。',
+              '仅保存带声音的 MP4，不启动识别，也不替换当前课程。'][self.mode.currentIndex()]
+        self.hint.setText(desc)
+        self.go.setEnabled(not self.checking and self.quality.currentData() is not None)
+        exists=Path(self.path.text()).exists()
+        self.go.setText(('打开所在目录' if self.mode.currentIndex()==SAVE else '使用已有文件') if exists else '开始下载')
+        if exists:
+            self.hint.setText('同名文件已存在。使用已有文件不会重新下载或更改画质，请核对或另取文件名。\n'+desc)
+            if self.is_bili:
+                self.go.setEnabled(False)
+                self.hint.setText('该路径已有视频。请点「更改位置」另存，或从主窗口打开已有文件。')
+    def choose(self):
+        path,_=QFileDialog.getSaveFileName(self,'保存视频',self.path.text(),'MP4 视频 (*.mp4)',options=QFileDialog.DontConfirmOverwrite)
+        if path:
+            if not path.lower().endswith('.mp4'):path+='.mp4'
+            self.custom_path=True
+            self.path.setText(path);self.path.setToolTip(path);self.refresh()
+
+class VideoImport(BiliAccount):
+    def init_download(self,btn):
+        self.init_account(btn)
+        self.downloading=False;self.close_after=False
+        self.location=HOME/'下载视频'
+        self.save_video=btn('下载视频…',self.choose_download)
+        self.save_video.setToolTip('粘贴 B 站链接或 MP4 直链后点击，选择保存位置与处理方式')
+        self.open_download=btn('下载目录',self.open_location)
+        self.local_btn=btn('选本地文件',self.browse)
+        self.example_btn=btn('准备莲 #28',self.example)
+        self.source.textChanged.connect(self.link_label)
+    def link_label(self,text):
+        try:url,_=parse_link(text)
+        except ValueError:self.start.setText('导入录播');return
+        self.start.setText('直接听音轨' if urlsplit(url).hostname in BILI else '下载并导入')
+    def open_location(self):
+        try:self.location.mkdir(exist_ok=True,parents=True)
+        except OSError:self.status.setText('下载目录不可用，请重新选择保存位置');return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.location)))
+    def available(self):
+        if not self.start.isEnabled() or self.tasks.unfinished_tasks or not self.events.empty():
+            self.status.setText('请先等当前下载、分析或讲解完成');return False
+        return True
+    def allow_switch(self):
+        return not self.rows or QMessageBox.question(self,'更换录播','导入成功后会替换当前笔记，确认已导出？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+    def choose_download(self):
+        if self.checking_account:
+            self.status.setText('正在验证 B 站登录，请稍后再试');return
+        if not self.available():return
+        try:url,name=parse_link(self.source.text())
+        except ValueError as exc:
+            self.status.setText(str(exc));self.source.setFocus();return
+        dialog=SaveDialog(self,self.location/name,url)
+        if dialog.exec()!=QDialog.Accepted:return
+        dest=Path(dialog.path.text())
+        mode=dialog.mode.currentIndex()
+        quality=dialog.quality.currentData()
+        if dialog.is_bili and dest.exists():
+            self.status.setText('同名文件已存在，请换一个保存位置');return
+        self.location=dest.parent
+        if dest.exists() and mode==SAVE:self.open_location();return
+        if mode!=SAVE and not self.allow_switch():return
+        self.download_mode=mode
+        self.options=self.analysis_options()
+        if dest.exists():
+            if not dest.is_file():self.status.setText('该位置是文件夹，请指定 MP4 文件名');return
+            self.source.setText(str(dest));self.launch_analysis(str(dest),mode,self.options);return
+        self.silence()
+        self.downloading=True
+        self.busy(True)
+        self.end.setText('取消下载')
+        self.status.setText('准备下载 · '+dest.name)
+        threading.Thread(target=worker,args=(url,dest,self.stop,self.emit,quality,self.profile()),daemon=True).start()
+    def busy(self,on):
+        if on:self.stop=threading.Event()
+        for control in (self.lines,self.start,self.source,self.save_video,self.local_btn,
+                        self.example_btn,self.login_btn,self.device,self.force,self.audio_only,self.vocal):
+            control.setEnabled(not on)
+        self.account_controls()
+        self.ocr.setEnabled(not on and not self.audio_only.isChecked())
+        self.end.setEnabled(on)
+        self.end.setText('停止识别')
+    def download_result(self,kind,value):
+        cancelled=self.stop.is_set()
+        self.downloading=False
+        self.busy(False)
+        if self.close_after:
+            QTimer.singleShot(0,self.close);return
+        if kind=='download_error':self.status.setText(value);return
+        self.source.setText(str(value))
+        if cancelled or self.download_mode==SAVE:
+            self.status.setText('已保存到 '+str(value)+'  ·  可点「下载目录」查看');return
+        self.launch_analysis(str(value),self.download_mode,self.options)
+    def analysis_options(self):
+        return (['cuda','cpu'][self.device.currentIndex()],self.force.isChecked(),
+                self.vocal.isChecked(),[.70,.50,0,None][self.ocr.currentIndex()])
+    def begin(self):
+        s=self.source.text().strip().strip('"')
+        if not self.available():return
+        if 'http://' in s.lower() or 'https://' in s.lower():
+            try:url,_=parse_link(s)
+            except ValueError as exc:self.status.setText(str(exc));return
+            if urlsplit(url).hostname not in BILI:self.choose_download();return
+            s=public_url(url)
+        elif not s or not Path(s).is_file():
+            self.status.setText('请输入 B 站视频页链接或选本地文件');return
+        if not self.allow_switch():return
+        self.launch_analysis(s,AUDIO if self.audio_only.isChecked() else VIDEO,self.analysis_options())
+    def launch_analysis(self,s,mode,options):
+        self.silence()
+        self.audio_only.setChecked(mode==AUDIO)
+        self.open_video('' if mode==AUDIO or s.startswith(('http://','https://')) else s)
+        self.busy(True)
+        self.status.setText('正在读取音轨，跳过画面 OCR…' if mode==AUDIO else '正在导入录播…')
+        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO),daemon=True).start()
+
