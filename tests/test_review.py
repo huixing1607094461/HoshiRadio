@@ -257,6 +257,7 @@ class Page(library.Fixtures):
         self.assertFalse(p.delete.isEnabled())
         self.w.nav[0].click()
         self.seed()
+        p.choose_mode(0)
         p.search.setText('再吃')
         self.assertEqual(len(p.ids),1)
         p.search.setText('不存在')
@@ -264,3 +265,66 @@ class Page(library.Fixtures):
         self.assertFalse(p.audio.isEnabled())
         p.search.clear()
         self.assertEqual(len(p.ids),2)
+
+    def test_open_vocabulary_each_time(self):
+        self.seed()
+        p = self.page
+        self.assertTrue(p.filters[1][0].isChecked())
+        self.assertEqual(len(p.ids),1)
+        p.choose_mode(3)
+        p.search.setText('不存在')
+        self.w.switch(1)
+        self.w.switch(3)
+        self.assertTrue(p.filters[1][0].isChecked())
+        self.assertEqual(p.search.text(),'')
+        self.assertEqual(len(p.ids),1)
+        self.assertTrue(p.reveal.isVisible())
+
+    def test_review_keyboard_and_keypad(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.seed()
+        w,p = self.w,self.page
+        expected = ['1  很简单','2  记住了','3  有点难','4  忘记了']
+        for enter,mod in ((Qt.Key_Return,Qt.NoModifier),(Qt.Key_Enter,Qt.KeypadModifier)):
+            for key,grade in zip((Qt.Key_1,Qt.Key_2,Qt.Key_3,Qt.Key_4),(3,2,1,0)):
+                with self.subTest(key=key,modifier=mod):
+                    count = review.stats(p.db)[2]
+                    QTest.keyClick(w.focusWidget(),key,mod)
+                    self.assertEqual(review.stats(p.db)[2],count)
+                    self.assertTrue(p.reveal.isVisible())
+                    QTest.keyClick(w.focusWidget(),enter,mod)
+                    self.app.processEvents()
+                    self.assertTrue(p.answer.isVisible())
+                    buttons = sorted((b for b,_ in p.grades),key=lambda b:b.x())
+                    self.assertEqual([b.text() for b in buttons],expected)
+                    card = p.selected_id
+                    p.answer.setFocus()
+                    QTest.keyClick(w.focusWidget(),key,mod)
+                    self.assertEqual(review.stats(p.db)[2],count+1)
+                    self.assertEqual(review.history(p.db,card)[0][1],grade)
+                    self.assertTrue(p.reveal.isVisible())
+
+    def test_review_key_guards(self):
+        from PySide6.QtCore import Qt,QEvent
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtTest import QTest
+        self.seed()
+        p = self.page
+        p.search.setFocus()
+        QTest.keyClick(p.search,Qt.Key_Return)
+        self.assertTrue(p.reveal.isVisible())
+        p.reveal.click()
+        QTest.keyClick(p.search,Qt.Key_1)
+        self.assertEqual(p.search.text(),'1')
+        p.search.clear()
+        p.list.setFocus()
+        QTest.keyClick(p.list,Qt.Key_Return)
+        QTest.keyClick(p.list,Qt.Key_1,Qt.ControlModifier)
+        self.app.sendEvent(p.list,QKeyEvent(QEvent.KeyPress,Qt.Key_2,Qt.NoModifier,'2',True))
+        self.assertFalse(review.log_exists(p.db))
+        self.assertTrue(p.answer.isVisible())
+        QTest.mouseClick(p.grades[3][0],Qt.LeftButton)
+        self.assertEqual(review.stats(p.db)[2],1)
+        QTest.keyClick(self.w.focusWidget(),Qt.Key_Enter,Qt.KeypadModifier)
+        self.assertTrue(p.answer.isVisible())

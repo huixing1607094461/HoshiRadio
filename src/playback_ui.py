@@ -19,12 +19,16 @@ class PlaybackKeys(QObject):
         if kind not in (QEvent.KeyPress, QEvent.KeyRelease, QEvent.ShortcutOverride):
             return False
         key = event.key()
-        if (event.modifiers() != Qt.NoModifier or key not in
-                (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
-            return False
         w = self.parent()
         page = w.pages.currentIndex()
-        if page not in (1,3) or (page==3 and key!=Qt.Key_Space):return False
+        if page == 3:
+            if event.modifiers() not in (Qt.NoModifier, Qt.KeypadModifier):
+                return False
+            if key not in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and key not in w.collection.RATING_KEYS:
+                return False
+        elif (page != 1 or event.modifiers() != Qt.NoModifier or key not in
+              (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
+            return False
         if (not isinstance(obj, QWidget) or obj.window() is not w
                 or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
             return False
@@ -39,8 +43,17 @@ class PlaybackKeys(QObject):
         event.accept()
         if kind != QEvent.KeyPress:
             return True
-        if page==3:
-            if not event.isAutoRepeat():w.collection.toggle_clip()
+        if page == 3:
+            if event.isAutoRepeat():
+                return True
+            view = w.collection
+            if key == Qt.Key_Space:
+                view.toggle_clip()
+            elif key in (Qt.Key_Return, Qt.Key_Enter):
+                if view.reveal.isVisible():
+                    view.reveal.click()
+            else:
+                view.grade(view.RATING_KEYS[key])
             return True
         if key in (Qt.Key_Up, Qt.Key_Down):
             w.vol.setValue(w.vol.value() + (5 if key == Qt.Key_Up else -5))

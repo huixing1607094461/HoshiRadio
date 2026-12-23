@@ -58,6 +58,9 @@ def paragraph(text, color='#242847', size=15, bold=False):
 
 
 class ReviewPage(QWidget):
+    # Left to right on screen. Values are the original grades stored in reviews354.
+    RATING_KEYS = {Qt.Key_1:3, Qt.Key_2:2, Qt.Key_3:1, Qt.Key_4:0}
+
     def __init__(self, host):
         super().__init__()
         self.host = host
@@ -65,7 +68,8 @@ class ReviewPage(QWidget):
         self.selected_id = None
         self.tokenizer = None
         self.rows = self.ids = []
-        self.mode = self.due_count = 0
+        self.mode = 1
+        self.due_count = 0
         self.badges = {name:icon('save',color) for name,color in (
             ('已收藏','#d49b1b'),('学习中','#568ad2'),('待加强','#d65468'),('已掌握','#259870'))}
         self.end = self.pending = None
@@ -194,7 +198,7 @@ class ReviewPage(QWidget):
         self.answer.setOpenLinks(False)
         self.answer.anchorClicked.connect(self.open_line)
         v.addWidget(self.answer,1)
-        self.reveal = button('点击空白处查看意思',self.show_answer)
+        self.reveal = button('',self.show_answer)
         self.reveal.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
         self.reveal.setStyleSheet('''
             QPushButton {background:white;color:#74789a;border:1px dashed #e2e3f1;
@@ -209,24 +213,29 @@ class ReviewPage(QWidget):
         row(v,self.examples,self.enqueue,None,self.delete,gap=3)
         self.assess = label('本句记得怎么样？','head')
         v.addWidget(self.assess)
-        self.grades = []
+        self.grades = [None]*len(review.GRADES)
         grid = QHBoxLayout()
         grid.setSpacing(5)
         v.addLayout(grid)
-        for i, (name, bg, color) in enumerate(zip(review.GRADES,
-                ('#ffeaeb','#fff1d8','#eaeaff','#def5ed'),('#ab384a','#966319','#4941bc','#137354'))):
+        colors = (('#ffeaeb','#ab384a'), ('#fff1d8','#966319'),
+                  ('#eaeaff','#4941bc'), ('#def5ed','#137354'))
+        for number,i in enumerate(self.RATING_KEYS.values(),1):
+            bg,color = colors[i]
             column = QVBoxLayout()
             grid.addLayout(column,1)
-            b = button(name,lambda _,j=i:self.grade(j))
+            b = button(f'{number}  {review.GRADES[i]}',lambda _,j=i:self.grade(j))
+            b.setToolTip(f'按 {number} 评分，支持主键盘和数字小键盘')
             b.setStyleSheet(f'QPushButton:enabled{{background:{bg};color:{color};padding:8px 3px;font-weight:600}}'
                             f'QPushButton:hover{{border:1px solid {color}}} QPushButton:disabled{{padding:8px 3px}}')
             delay = label('','hint')
             delay.setAlignment(Qt.AlignCenter)
             column.addWidget(b)
             column.addWidget(delay)
-            self.grades.append((b,delay))
+            self.grades[i] = (b,delay)
 
     def enter(self):
+        self.mode = 1
+        self.search.clear()
         if self.db is None:
             self.db = self.host.connect_cards()
         self.sound.setVolume(self.host.vol.value()/100)
@@ -456,7 +465,8 @@ class ReviewPage(QWidget):
         self.state.setStyleSheet(f'background:{STATES[state]};color:#343451;padding:5px 10px;border-radius:6px')
         self.next_due.setText(review.when(r['due'],time.time()))
         if blind:
-            self.reveal.setText('点击空白处查看意思' if r['word'] else '点击空白处查看原句和意思')
+            target = '意思' if r['word'] else '原句和意思'
+            self.reveal.setText(f'点击空白处或按回车查看{target}')
         else:
             self.show_answer()
 
@@ -464,6 +474,8 @@ class ReviewPage(QWidget):
         r = self.card
         if not r or self.db is None:
             return
+        if self.reveal.hasFocus():
+            self.list.setFocus()
         self.reveal.hide()
         self.answer.show()
         for action in (self.examples,self.enqueue,self.delete):
@@ -574,6 +586,8 @@ class ReviewPage(QWidget):
             delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()))
             self.host.refresh_vocabulary()
             self.refresh(following)
+            if self.ids:
+                self.list.setFocus()
             self.host.status.setText(f'{review.GRADES[grade]}    ·    下次复习间隔  {delay}')
         except (sqlite3.Error, ValueError):
             self.host.status.setText('复习进度保存失败，请检查收藏库')

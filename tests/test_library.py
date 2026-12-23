@@ -182,6 +182,7 @@ class Interface(Fixtures):
         w.switch(3)
         view=w.collection
         self.assertIs(w.pages.currentWidget(),view)
+        view.choose_mode(2)
         view.sound.setMuted(True)
         buttons={b.text():b for b in view.findChildren(QPushButton)}
         for name in ('回看原片','听存档'):
@@ -194,7 +195,7 @@ class Interface(Fixtures):
             self.assertFalse(view.player.isPlaying())
             paused=view.player.position()
             self.assertGreater(paused,offset)
-            grade=buttons['记住了']
+            grade=view.grades[2][0]
             grade.setFocus()
             QTest.keyClick(grade,Qt.Key_Space)
             self.wait_for(lambda:view.player.isPlaying() and view.player.position()>paused)
