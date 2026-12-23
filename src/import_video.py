@@ -152,7 +152,7 @@ class VideoImport(TaskCenter,BiliAccount):
         self.source.textChanged.connect(self.link_label)
     def link_label(self,text):
         try:url,_=parse_link(text)
-        except ValueError:self.start.setText('导入录播');return
+        except ValueError:self.start.setText('导入节目');return
         self.start.setText('直接听音轨' if urlsplit(url).hostname in BILI else '下载并导入')
     def open_location(self):
         try:self.location.mkdir(exist_ok=True,parents=True)
@@ -206,6 +206,7 @@ class VideoImport(TaskCenter,BiliAccount):
         self.redo.setEnabled(not on and self.force.isChecked())
         self.ocr.setEnabled(not on and not self.audio_only.isChecked())
         self.end.setEnabled(on)
+        self.end.setVisible(on and not self.logging_in)
         self.end.setText('停止识别')
     def download_result(self,kind,value):
         cancelled=self.stop.is_set()

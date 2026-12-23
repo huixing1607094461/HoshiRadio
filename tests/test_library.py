@@ -142,6 +142,78 @@ class Interface(Fixtures):
             self.assertEqual(db.execute('SELECT note FROM cards').fetchone()[0],'模拟讲解')
         db.close()
 
+    def test_library_import_bar(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import Qt
+        w=self.launch()
+        self.assertTrue(w.sourcebar.isVisible() and w.shelf.isAncestorOf(w.start))
+        w.source.setText('https://example.org/test.mp4')
+        with patch.object(w,'choose_download') as download:
+            QTest.keyClick(w.source,Qt.Key_Return)
+            download.assert_called_once()
+        w.shelf.continue_top()
+        self.wait_for(lambda:w.player.duration()>0)
+        self.assertFalse(w.sourcebar.isVisible())
+        w.focus_mode.setChecked(True)
+        w.focus_mode.setChecked(False)
+        self.assertFalse(w.sourcebar.isVisible())
+        w.busy(True)
+        self.assertTrue(w.end.isVisible())
+        w.end.click()
+        self.assertTrue(w.stop.is_set())
+        w.busy(False)
+        self.assertFalse(w.end.isVisible())
+        w.import_now()
+        self.assertTrue(w.sourcebar.isVisible() and w.login_btn.isVisible())
+        self.assertEqual(w.pages.currentIndex(),0)
+
+    def test_space_in_review(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QPushButton
+        from practice import Cards
+        w=self.launch()
+        w.shelf.continue_top()
+        self.wait_for(lambda:w.player.duration()>0)
+        w.lines.setCurrentRow(1)
+        w.card_source=str(self.folder/'audio.wav')
+        self.assertTrue(w.bookmark())
+        db=w.connect_cards()
+        self.addCleanup(db.close)
+        view=Cards(w,db)
+        self.addCleanup(view.close)
+        view.setAttribute(Qt.WA_DontShowOnScreen)
+        view.sound.setMuted(True)
+        view.show()
+        buttons={b.text():b for b in view.findChildren(QPushButton)}
+        for name in ('回看原片','听存档'):
+            button=buttons[name]
+            button.setFocus()
+            QTest.mouseClick(button,Qt.LeftButton)
+            offset=3780 if name=='回看原片' else 0
+            self.wait_for(lambda:view.player.isPlaying() and view.player.position()>offset+220)
+            QTest.keyClick(button,Qt.Key_Space)
+            self.assertFalse(view.player.isPlaying())
+            paused=view.player.position()
+            self.assertGreater(paused,offset)
+            grade=buttons['记住了']
+            grade.setFocus()
+            QTest.keyClick(grade,Qt.Key_Space)
+            self.wait_for(lambda:view.player.isPlaying() and view.player.position()>paused)
+            self.assertEqual(db.execute('SELECT days FROM cards').fetchone()[0],0)
+            self.assertFalse(w.player.isPlaying())
+            if offset:
+                view.check_end(view.end)
+                self.assertFalse(view.player.isPlaying())
+                QTest.keyClick(grade,Qt.Key_Space)
+                self.wait_for(view.player.isPlaying)
+                self.assertEqual(view.end,8200)
+        view.search.setFocus()
+        QTest.keyClick(view.search,Qt.Key_Space)
+        self.assertEqual(view.search.text(),' ')
+        self.assertEqual(len(view.ids),1)
+
+
     def test_query_form_and_play(self):
         w=self.launch()
         w.switch(2)

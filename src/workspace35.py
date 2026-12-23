@@ -53,9 +53,8 @@ class Workspace:
         self.preferences.setToolTip('导入选项与讲解设置')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
-        self.new_program=button(' 导入节目',self.import_now,'go','plus')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.3','tag'),None,*self.nav,
-            button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences,self.new_program)
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.3.1','tag'),None,*self.nav,
+            button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
@@ -72,16 +71,18 @@ class Workspace:
         self.source=QLineEdit()
         self.source.setPlaceholderText('粘贴 B 站链接、MP4 直链，或拖入本地文件')
         self.source.addAction(icon('link','#787ca1'),QLineEdit.LeadingPosition)
-        self.start=button('导入录播',self.begin,'go')
+        self.start=button('导入节目',self.import_source,'go','plus')
+        self.source.returnPressed.connect(self.import_source)
         self.end=button('停止识别',self.halt)
         self.end.setEnabled(False)
+        self.end.hide()
         self.init_download(button)
         self.options=()
         self.sourcebar=QWidget()
         bar=QVBoxLayout(self.sourcebar)
-        bar.setContentsMargins(0,0,0,0)
-        row(bar,self.source,self.local_btn,self.login_btn,self.remember,self.save_video,self.start,self.end).setStretch(0,1)
-        v.addWidget(self.sourcebar)
+        bar.setContentsMargins(16,4,16,0)
+        row(bar,self.source,self.local_btn,self.login_btn,self.remember,self.save_video,self.start).setStretch(0,1)
+        self.shelf.layout().insertWidget(0,self.sourcebar)
         self.follow=Check('跟随播放')
         self.follow.setChecked(True)
         self.review=Check('只看待核对')
@@ -135,6 +136,7 @@ class Workspace:
         foot.addWidget(self.status,1)
         foot.addWidget(self.pending)
         foot.addWidget(self.task_bar,2)
+        foot.addWidget(self.end)
         foot.addWidget(self.task_button)
         outer.addLayout(foot)
         self.focus_mode=button('专注',None,'ghost','focus')
@@ -220,7 +222,7 @@ class Workspace:
         if index==0:
             self.shelf.refresh()
             if not self.shelf.skipped:
-                self.status.setText('拖入本地文件，或点击「导入节目」粘贴视频链接')
+                self.status.setText('拖入本地文件，或在上方粘贴视频链接')
         if index!=2:self.shelf.stop_preview()
         self.pages.setCurrentIndex(index)
         for j,b in enumerate(self.nav):
@@ -233,15 +235,20 @@ class Workspace:
         elif index==1:
             self.lines.setFocus()
 
+    def import_source(self):
+        if self.source.text().strip():
+            self.begin()
+        elif self.available():
+            self.browse()
+
     def import_now(self):
-        self.switch(1)
-        self.focus_mode.setChecked(False)
+        if self.pages.currentIndex()!=0:
+            self.switch(0)
         self.status.setText('拖入文件或粘贴链接。识别选项与自动讲解可在右上角设置中调整。')
         self.source.setFocus()
         self.source.selectAll()
 
     def focus_layout(self,on):
-        self.sourcebar.setVisible(not on)
         self.script_frame.setVisible(not on and not self.hidden_answers)
         self.focus_mode.setText('退出专注' if on else '专注')
 

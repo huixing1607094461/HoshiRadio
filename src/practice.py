@@ -5,7 +5,7 @@ from word_forms import forms, selection_key
 import sqlite3, re, wave, io, time
 from pathlib import Path
 from design import Choice, Percent, Check
-from PySide6.QtCore import Qt,QUrl,QTimer,Signal,QRectF
+from PySide6.QtCore import QEvent,Qt,QUrl,QTimer,Signal,QRectF
 from PySide6.QtGui import QColor,QPainter,QFont,QFontMetrics,QShortcut,QKeySequence
 from PySide6.QtWidgets import *
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
@@ -460,8 +460,37 @@ class Cards(QDialog):
         self.list.currentRowChanged.connect(self.select)
         self.kind.currentIndexChanged.connect(self.fill);self.search.textChanged.connect(self.fill)
         self.end=None;self.pending=None;self.card=None
+        self.archived=False
+        self.pause_pending=False
+        self.finished_clip=False
+        # Intercept Space before focused buttons handle the press and release.
+        for widget in (self,self.list,self.answer,self.video,*self.findChildren(QPushButton)):
+            widget.installEventFilter(self)
+        self.video.setToolTip('空格键暂停或继续播放')
         self.finished.connect(self.stop)
         self.fill()
+    def eventFilter(self,obj,event):
+        kind=event.type()
+        if (kind in (QEvent.ShortcutOverride,QEvent.KeyPress,QEvent.KeyRelease)
+                and event.key()==Qt.Key_Space and event.modifiers()==Qt.NoModifier
+                and self.focusWidget() not in (self.search,self.kind)
+                and not QApplication.activePopupWidget()):
+            event.accept()
+            if kind==QEvent.KeyPress and not event.isAutoRepeat():
+                self.toggle_clip()
+            return True
+        return super().eventFilter(obj,event)
+
+    def toggle_clip(self):
+        if self.pending is not None:
+            self.pause_pending=not self.pause_pending
+        elif self.player.isPlaying():
+            self.player.pause()
+        elif self.finished_clip or self.player.mediaStatus()==QMediaPlayer.EndOfMedia:
+            self.replay(self.archived)
+        elif not self.player.source().isEmpty():
+            self.player.play()
+
     def fill(self,*_):
         self.stop();self.card=None;self.list.clear();self.answer.clear();self.source.clear()
         k=self.kind.currentIndex();now=time.time()
@@ -496,6 +525,7 @@ class Cards(QDialog):
         if r:self.answer.setPlainText('\n'.join(t for t in ['   '.join(r[x] for x in ('word','kana','base','pos','meaning')).strip(),r['line'],r['zh'],r['note']] if t))
     def stop(self,*_):
         self.end=None;self.pending=None;self.player.stop();self.player.setSource(QUrl())
+        self.pause_pending=self.finished_clip=False
     def replay(self,archive=False):
         self.stop()
         r=self.card
@@ -503,7 +533,8 @@ class Cards(QDialog):
         if not r['sound']:
             self.source.setText('手动讲解中的生词，没有关联音频');return
         path=Path(r['source'])
-        if archive or not path.is_file():
+        self.archived=archive or not path.is_file()
+        if self.archived:
             path=Path(self.parent().tmp.name)/('card%d.wav'%r['id'])
             if not path.exists():path.write_bytes(r['sound'])
             self.pending=0
@@ -514,9 +545,11 @@ class Cards(QDialog):
     def ready(self,status):
         if self.pending is not None and status==QMediaPlayer.LoadedMedia:
             start,self.pending=self.pending,None
-            self.player.setPosition(start);self.player.play()
+            self.player.setPosition(start)
+            if not self.pause_pending:self.player.play()
     def check_end(self,ms):
-        if self.end is not None and ms>=self.end:self.player.pause();self.end=None
+        if self.end is not None and ms>=self.end:
+            self.end=None;self.finished_clip=True;self.player.pause()
     def grade(self,known):
         if not self.card:return
         days=min(90,max(1,self.card['days']*2)) if known else 0
