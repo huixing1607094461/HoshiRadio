@@ -48,3 +48,5 @@ ocr-*.json
 course35.json
 notebook35.json
 offset32.txt
+context35.json
+*.info.json

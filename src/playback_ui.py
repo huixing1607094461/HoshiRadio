@@ -1,6 +1,7 @@
 """Playback keys and download feedback for the main window."""
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
+    QSlider, QStyle, QStyleOptionSlider,
     QAbstractSpinBox, QApplication, QComboBox, QLabel, QLineEdit,
     QPlainTextEdit, QProgressBar, QTextEdit, QVBoxLayout, QWidget,
 )
@@ -81,3 +82,51 @@ class DownloadPanel(QWidget):
         else:
             self.bar.setRange(0, 0)
             self.detail.setText(f'已下载 {received/1e6:.1f} MB  ·  总大小待确认')
+
+
+class SeekBar(QSlider):
+    """Absolute pointing on the groove, with grab offset when dragging the thumb."""
+    def __init__(self):
+        super().__init__(Qt.Horizontal)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip('单击跳转，按住拖动定位')
+        self.setAccessibleName('播放进度')
+        self._grab = 0
+
+    def handle(self):
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        rect = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        return rect, opt.upsideDown
+
+    def move_to(self, event):
+        rect, reverse = self.handle()
+        span = max(1, self.width() - rect.width())
+        x = round(event.position().x() - rect.width()/2 - self._grab)
+        self.setSliderPosition(QStyle.sliderValueFromPosition(
+            self.minimum(), self.maximum(), max(0, min(x, span)), span, reverse))
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton or self.maximum() <= self.minimum():
+            return super().mousePressEvent(event)
+        rect, _ = self.handle()
+        x = event.position().x()
+        self._grab = x - rect.x() - rect.width()/2 if rect.left() <= x <= rect.right() else 0
+        self.setSliderDown(True)
+        self.move_to(event)
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown() and event.buttons() & Qt.LeftButton:
+            self.move_to(event)
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.isSliderDown():
+            self.move_to(event)
+            self.setSliderDown(False)
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)

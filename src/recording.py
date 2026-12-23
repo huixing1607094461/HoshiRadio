@@ -3,6 +3,7 @@ from pathlib import Path
 import os,re,time,base64,urllib.parse,threading,sys,json,hashlib
 from playwright.sync_api import sync_playwright
 from faster_whisper import WhisperModel
+from media_title import local_title, online_audio_title, reference, platform_title
 import numpy as np
 import av,wave
 HOME=Path(sys.executable).parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parents[1]
@@ -48,6 +49,8 @@ def fetch(url,path,stop,emit,limit=0):
                 if audio:break
             if not audio:raise ValueError('未取得公开音轨，请确认视频可免登录播放，或选本地文件')
             src=audio[0]
+            title=online_audio_title(page)
+            if title:emit('import_title',title)
             if urllib.parse.urlsplit(page.url).hostname not in ('www.bilibili.com','m.bilibili.com'):raise ValueError('未知视频页面')
             if not (src.startswith('https://') and (urllib.parse.urlsplit(src).hostname or '').endswith(('.bilivideo.com','.bilivideo.cn','.akamaized.net','.bilibili.com'))):raise ValueError('无法确认音轨来源')
             size=0
@@ -138,6 +141,20 @@ def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False):
         local=not source.startswith(('https://','http://'))
         if vocals:mode+=' · 人声'
         if audio_only:mode+=' · 仅音频'
+        if local:
+            name=local_title(source)
+            ref=reference(Path(source).stem)
+            if not name and ref:
+                try:
+                    old=json.loads(wav.with_name('course35.json').read_text(encoding='utf8'))
+                    if old.get('renamed') or old.get('from_platform'):
+                        ref=None
+                except (OSError,ValueError,AttributeError):
+                    pass
+            if not name and ref:
+                emit('status','正在读取原平台视频标题…')
+                name=platform_title(ref)
+            if name:emit('import_title',name)
         if top is not None and local and not audio_only:
             from study import subtitles
             cache=wav.with_name(f'ocr-{top}.json')

@@ -16,7 +16,7 @@ META = 'HoshiRadio.txt'
 DB = '收藏.sqlite3'
 VOCAB = '自定义词库.tsv'
 CACHE = re.compile(r'lessons/[a-f0-9]{20}/(?:audio\.wav|offset32\.txt|'
-                   r'(?:turbo10|edits|ocr-[0-9.]+|course35|notebook35)\.json)')
+                   r'(?:turbo10|edits|ocr-[0-9.]+|course35|notebook35|context35)\.json)')
 
 
 def allowed(name):

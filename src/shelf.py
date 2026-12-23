@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, Q
     QLineEdit, QListWidget, QProgressBar,
     QMenu, QInputDialog, QFileDialog, QMessageBox, QSizePolicy)
 
+from media_title import local_title, platform_title, reference
 from courses import scan, update_info, examples
 from design import button, label, panel, row
 from twilight import Landscape, icon, IRIS
@@ -20,6 +21,7 @@ def stamp(ms):
 
 
 class Library(QWidget):
+    resolved = Signal(object, str)
     images = Signal(int, object, QImage)
     results = Signal(int, object, str)
 
@@ -33,6 +35,8 @@ class Library(QWidget):
         self.stopped=threading.Event()
         self.result_set=[]
         self.images.connect(self.thumbnail)
+        self.resolved.connect(self.rename_legacy)
+        self.fetching=False
         self.results.connect(self.show_results)
         self.columns=0
         self.resize_delay=QTimer(self)
@@ -74,7 +78,9 @@ class Library(QWidget):
         self.tags=Choice()
         self.tags.setMaximumWidth(180)
         self.tags.setMinimumWidth(96)
-        row(v,label('我的节目','title'),self.count,None,self.query,self.tags,self.filter,gap=12)
+        self.fetch_names=button('补全原标题',self.resolve_titles,'ghost')
+        self.fetch_names.setToolTip('为仍显示视频编号的旧节目查询原平台标题，不移动文件')
+        row(v,label('我的节目','title'),self.count,self.fetch_names,None,self.query,self.tags,self.filter,gap=12)
         self.cards=QGridLayout()
         self.cards.setSpacing(16)
         v.addLayout(self.cards)
@@ -107,6 +113,7 @@ class Library(QWidget):
         self.tags.addItems(['全部分类']+sorted({e['tag'] for e in self.entries if e.get('tag')}))
         self.tags.setCurrentText(old)
         self.tags.blockSignals(False)
+        self.fetch_names.setVisible(any(self.legacy(e) for e in self.entries))
         self.skipped=skipped
         if skipped:
             self.host.status.setText(f'{skipped} 份缓存不完整，已保留原文件')
@@ -242,6 +249,53 @@ class Library(QWidget):
             cover.pix=None
             cover.update()
 
+    @staticmethod
+    def legacy(e):
+        return not e.get('renamed') and reference(e['title'])
+
+    def resolve_titles(self):
+        pending=[e for e in self.entries if self.legacy(e)]
+        if not pending or self.fetching or not self.host.available():
+            return
+        if QMessageBox.question(self,'补全原标题',f'为 {len(pending)} 期节目读取标题？如本地无标题，仅向对应平台查询公开编号，不发送字幕、路径或账号资料。原文件不改名。')!=QMessageBox.Yes:
+            return
+        self.fetching=True
+        self.fetch_names.setEnabled(False)
+        self.host.status.setText('正在补全节目名称…')
+        def lookup():
+            seen={}
+            for entry in pending:
+                source=entry.get('source','')
+                ref=self.legacy(entry)
+                if not ref:continue
+                title=local_title(source) if source and Path(source).is_file() else ''
+                if not title:
+                    if ref not in seen:seen[ref]=platform_title(ref)
+                    title=seen[ref]
+                if title:self.resolved.emit(entry,title)
+            self.resolved.emit(None,'')
+        threading.Thread(target=lookup,daemon=True).start()
+
+    def rename_legacy(self,entry,title):
+        if entry is None:
+            self.fetching=False
+            self.fetch_names.setEnabled(True)
+            self.refresh()
+            self.host.status.setText('已更新能读取到的标题，未匹配的节目保留原名。')
+            return
+        try:
+            from courses import read
+            current=read(entry['folder']/'course35.json',{})
+            if current.get('renamed') or current.get('title',entry['title'])!=entry['title']:
+                return
+            update_info(entry['folder'],dict(title=title,from_platform=True))
+            if self.host.lesson_dir==entry['folder']:
+                self.host.info['title']=title
+                self.host.program_name.setText(title)
+                self.host.program_name.setToolTip(title)
+        except (OSError,ValueError):
+            self.host.status.setText('节目资料未能保存，原文件保留。')
+
     def manage(self,e,b):
         menu=QMenu(self)
         rename=menu.addAction('修改名称')
@@ -256,6 +310,7 @@ class Library(QWidget):
             if not ok or (not value.strip() and key=='title'):
                 return
             changes[key]=value.strip()[:100 if key=='title' else 12]
+            if key=='title':changes['renamed']=True
         elif act==pin:
             changes['pin']=not e.get('pin')
         elif act==link:

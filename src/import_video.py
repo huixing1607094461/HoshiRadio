@@ -7,6 +7,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QPushButton,QLabel,
                                QLineEdit,QFileDialog,QComboBox,QMessageBox)
 from design import Choice
+from media_title import candidate
 from recording import HOME,run,public_url
 from download import parse_link,worker,BILI,list_qualities,TIERS
 from urllib.parse import urlsplit
@@ -50,6 +51,7 @@ class SaveDialog(QDialog):
         self.link=url
         self.base_path=Path(path)
         self.custom_path=False
+        self.platform_name=''
         self.checking=False;self.dismiss=False
         self.quality=Choice()
         self.quality.addItem('可用最高（自动）',0)
@@ -61,7 +63,7 @@ class SaveDialog(QDialog):
         bar.addWidget(self.quality,1)
         self.detect=QPushButton('读取画质')
         self.detect.clicked.connect(self.scan);bar.addWidget(self.detect)
-        self.info=QLabel('点击「读取画质」查看本片可用档位。指定档位不可用时不会降级。')
+        self.info=QLabel('下载时自动使用视频标题。点「读取画质」预览文件名和档位，手动指定的名称优先。')
         self.info.setWordWrap(True)
         self.info.setStyleSheet('color:#11635d')
         box.addWidget(self.info)
@@ -77,6 +79,7 @@ class SaveDialog(QDialog):
             while p.exists():
                 p=self.base_path.with_name(self.base_path.stem+'-'+tag+'-'+str(n)+'.mp4')
                 n+=1
+            if self.platform_name:p=candidate(self.base_path.parent,self.platform_name)
             self.path.setText(str(p));self.path.setToolTip(str(p))
         self.refresh()
     def scan(self):
@@ -88,7 +91,7 @@ class SaveDialog(QDialog):
         self.timer.start(100)
         threading.Thread(target=list_qualities,args=(self.link,self.parent().profile(),self.cancel_scan,self.results),daemon=True).start()
     def poll(self):
-        try:choices,error=self.results.get_nowait()
+        try:choices,error,self.platform_name=self.results.get_nowait()
         except queue.Empty:return
         self.timer.stop();self.checking=False
         if self.dismiss:super().reject();return
@@ -152,6 +155,8 @@ class VideoImport(BiliAccount):
         except OSError:self.status.setText('下载目录不可用，请重新选择保存位置');return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.location)))
     def available(self):
+        if self.reader.job:
+            self.status.setText('请先等待通读完成，或在精听室取消通读');return False
         if not self.start.isEnabled() or self.tasks.unfinished_tasks or not self.events.empty():
             self.status.setText('请先等当前下载、分析或讲解完成');return False
         return True
@@ -194,7 +199,7 @@ class VideoImport(BiliAccount):
         self.busy(True)
         self.end.setText('取消下载')
         self.status.setText('准备下载 · '+dest.name)
-        threading.Thread(target=worker,args=(url,dest,self.stop,self.emit,quality,self.profile()),daemon=True).start()
+        threading.Thread(target=worker,args=(url,dest,self.stop,self.emit,quality,self.profile(),not dialog.custom_path),daemon=True).start()
     def busy(self,on):
         if on:self.stop=threading.Event()
         for control in (self.lines,self.start,self.source,self.save_video,self.local_btn,
@@ -235,6 +240,7 @@ class VideoImport(BiliAccount):
         self.silence()
         self.checkpoint()
         self.processing=True
+        self.imported_title=''
         self.resume_at=None
         self.options=options
         self.switch(1)

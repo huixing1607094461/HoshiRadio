@@ -14,6 +14,7 @@ import av
 from playwright.sync_api import Error as BrowserError
 from bili_session import edge,login_flag
 from recording import public_url,check
+from media_title import bili_title, candidate, local_title
 
 BILI=('www.bilibili.com','m.bilibili.com','bilibili.com','b23.tv')
 CDNS=('.bilivideo.com','.bilivideo.cn','.akamaized.net','.bilibili.com')
@@ -78,11 +79,11 @@ def select_tracks(data,quality=0):
 
 def list_qualities(url,profile,stop,results):
     try:
-        with public_media(url,stop,lambda *_:None,profile=profile) as (_,_,_,_,options):
+        with public_media(url,stop,lambda *_:None,profile=profile) as (_,selected,_,_,options):
             choices=[(k,quality_name(t),str(t.get('width','?'))+' × '+str(t.get('height','?'))) for k,t in options.items()]
-        results.put((choices,''))
-    except ValueError as e:results.put(([],str(e)[:110]))
-    except Exception:results.put(([],'读取画质失败，请检查网络、播放权限和 Edge 后重试'))
+        results.put((choices,'',selected.get('_title','')))
+    except ValueError as e:results.put(([],str(e)[:110],''))
+    except Exception:results.put(([],'读取画质失败，请检查网络、播放权限和 Edge 后重试',''))
 
 
 @contextmanager
@@ -114,6 +115,9 @@ def public_media(url,stop,emit,quality=0,profile=None):
                     const video=window.__INITIAL_STATE__?.videoData;
                     const target=video?.pages?.find(item=>item.page===p);
                     return {cid:target?.cid||(p===1?video?.cid:null),duration:target?.duration,
+                            title:video?.title||document.querySelector('h1')?.innerText||
+                                  document.querySelector('meta[property="og:title"]')?.content,
+                            section:target?.part,multiple:video?.pages?.length>1,
                             play:window.__playinfo__?.data};
                 }""",part)
             except BrowserError as exc:
@@ -136,7 +140,10 @@ def public_media(url,stop,emit,quality=0,profile=None):
                 duration=(data.get('timelength') or 0)/1000 or data['dash'].get('duration',0)
                 if duration and (state.get('duration') or 0)>duration+3:
                     raise ValueError('只能取得预览片段，未保存。请改选本地完整视频')
-                yield page,video,audio,duration,available_tracks(data)[0]
+                options,_=available_tracks(data)
+                title=bili_title(state,part)
+                if title:video=dict(video,_title=title)
+                yield page,video,audio,duration,options
                 return
             page.wait_for_timeout(300)
         raise ValueError('未取得对应分 P 的音视频，请确认播放权限和链接')
@@ -216,7 +223,7 @@ def transfer_tracks(page, video, audio, vpath, apath, stop, emit):
                 progress(emit, label, received, total)
 
 
-def remux(video,audio,dest,stop):
+def remux(video,audio,dest,stop,title=''):
     def packets(container,src,target):
         for packet in container.demux(src):
             check(stop)
@@ -225,6 +232,7 @@ def remux(video,audio,dest,stop):
             packet.stream=target
             yield timestamp,packet
     with av.open(str(video)) as vf,av.open(str(audio)) as af,av.open(str(dest),'w',format='mp4') as out:
+        if title:out.metadata['title']=title
         vs=vf.streams.video[0];aud=af.streams.audio[0]
         v=out.add_stream_from_template(vs);a=out.add_stream_from_template(aud)
         for _,packet in heapq.merge(packets(vf,vs,v),packets(af,aud,a),key=lambda item:item[0]):
@@ -262,7 +270,7 @@ def validate(path,expected=0):
         with av.open(str(path),format='mp4') as f:
             if next(f.decode(**{stream:0}),None) is None:raise ValueError('无法解码音视频，请检查文件')
 
-def download(url,dest,stop,emit,quality=0,profile=None):
+def download(url,dest,stop,emit,quality=0,profile=None,auto_name=False):
     url,_=parse_link(url)
     dest=Path(dest)
     if dest.suffix.lower()!='.mp4':raise ValueError('请选择 .mp4 文件名')
@@ -277,8 +285,13 @@ def download(url,dest,stop,emit,quality=0,profile=None):
                 v=root/'video.m4s';a=root/'audio.m4s'
                 transfer_tracks(page,video,audio,v,a,stop,emit)
             emit('download_stage','正在合并音视频轨道…')
-            remux(v,a,final,stop)
-        else:direct(url,final,stop,emit)
+            title=video.get('_title','')
+            remux(v,a,final,stop,title)
+        else:
+            direct(url,final,stop,emit)
+            title=local_title(final) if auto_name else ''
+        if auto_name and title:
+            dest=candidate(dest.parent,title)
         check(stop);emit('download_stage','正在检查 MP4 的画面和音轨…')
         validate(final,expected)
         if urlsplit(url).hostname in BILI:
@@ -291,9 +304,9 @@ def download(url,dest,stop,emit,quality=0,profile=None):
         final.rename(dest) # Within one directory, Windows refuses to replace an existing file.
     return dest
 
-def worker(url,dest,stop,emit,quality=0,profile=None):
+def worker(url,dest,stop,emit,quality=0,profile=None,auto_name=False):
     try:
-        path=download(url,dest,stop,emit,quality,profile)
+        path=download(url,dest,stop,emit,quality,profile,auto_name)
     except InterruptedError:msg='下载已取消'
     except FileExistsError:msg='目标文件已存在，请使用已有文件或另选文件名'
     except BrowserError:msg='无法读取公开页面或媒体，请检查 Edge、网络和播放权限'

@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt,QUrl,QTimer
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
 from practice import Screen
-from playback_ui import DownloadPanel
+from playback_ui import DownloadPanel, SeekBar
 from study import Terms,norm,ROOT
 import bisect,re
 from pathlib import Path
@@ -50,7 +50,7 @@ class Studio(Timing):
             widget.setStyleSheet(style)
             widget.hide()
             col.addWidget(widget)
-        self.track=QSlider(Qt.Horizontal);self.track.setRange(0,0)
+        self.track=SeekBar();self.track.setRange(0,0)
         self.timecode=QLabel('00:00 / 00:00')
         seek=QHBoxLayout();seek.addWidget(self.track,1);seek.addWidget(self.timecode);col.addLayout(seek)
         ctl=QHBoxLayout();self.pause=btn('播放',self.toggle_video)
@@ -102,6 +102,7 @@ class Studio(Timing):
         self.player.setPlaybackRate(float(self.speed.currentText()[:-1]))
     def seek(self,ms):
         self.segment=None
+        self.resume_at=None
         self.ab_toggle.setChecked(False);self.last_pos=max(0,ms)
         self.player.setPosition(max(0,ms))
     def toggle_video(self):
@@ -139,7 +140,7 @@ class Studio(Timing):
         if i not in self.cues:return []
         return self.terms.match(self.rows[i][1],self.zh[i] if i<len(self.zh) else '',self.group.currentText())
     def context(self,i):
-        return {'中文字幕OCR':self.ocrline.text() if i==self.lines.currentRow() else (self.zh[i] if 0<=i<len(self.zh) else ''),'可能相关的词条':[r[:4] for r in self.matches(i)]}
+        return {**self.reader.context(i),'中文字幕OCR':self.ocrline.text() if i==self.lines.currentRow() else (self.zh[i] if 0<=i<len(self.zh) else ''),'可能相关的词条':[r[:4] for r in self.matches(i)]}
     def dictionary(self):
         d=QDialog(self);d.resize(850,560);d.setWindowTitle('LoveLive! 词库')
         layout=QVBoxLayout(d);q=QLineEdit();q.setPlaceholderText('输入中文译名、日文、罗马音、昵称、声优或歌名…')

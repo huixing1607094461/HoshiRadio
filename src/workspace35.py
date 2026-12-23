@@ -19,7 +19,7 @@ from recording import HOME
 
 
 class Workspace:
-    def layout35(self):
+    def layout35(self,reader_type,completion):
         if QApplication.style().objectName().lower()!='fusion':
             QApplication.setStyle('Fusion')
         self.setObjectName('root')
@@ -29,6 +29,7 @@ class Workspace:
         self.book={}
         self.lesson_dir=None
         self.info={}
+        self.imported_title=''
         self.resume_at=None
         self.processing=False
         self.archiving=False
@@ -85,7 +86,7 @@ class Workspace:
         self.follow.setChecked(True)
         self.review=Check('只看待核对')
         self.review.toggled.connect(self.filter)
-        self.make_settings()
+        self.make_settings(reader_type,completion)
         self.base_split=sp=QSplitter()
         sp.setHandleWidth(12)
         v.addWidget(sp,1)
@@ -117,7 +118,7 @@ class Workspace:
             button('重识别',self.retry),button('保存校正',self.correct))
         self.lines.itemDoubleClicked.connect(lambda _:self.play())
         self.explain=button('讲解此句',self.manual,'go')
-        row(box,label('句子讲解','head'),None,button('AI 校对',self.proof),self.explain)
+        row(box,label('句子讲解','head'),None,self.reader.action,button('AI 校对',self.proof),self.explain)
         self.notes=QPlainTextEdit()
         self.notes.setReadOnly(True)
         self.notes.setMinimumHeight(70)
@@ -145,7 +146,7 @@ class Workspace:
         if self.teaching.failed_read:
             self.status.setText('旧讲解设置暂时无法读取，请检查当前 Windows 用户。')
 
-    def make_settings(self):
+    def make_settings(self,reader_type,completion):
         self.settings=QDialog(self)
         d=self.settings
         d.setWindowTitle('节目与讲解设置')
@@ -176,14 +177,15 @@ class Workspace:
         self.key=QLineEdit()
         self.key.setEchoMode(QLineEdit.Password)
         self.auto=Check('自动逐句讲解')
-        row(v,label('讲解设置','title'),None,self.auto)
+        self.reader=reader_type(self,completion)
+        row(v,label('讲解设置','title'),None,self.reader.auto,self.auto)
         row(v,self.provider,self.model)
         v.addWidget(self.url)
         v.addWidget(self.key)
         sl=QHBoxLayout()
         v.addLayout(sl)
         self.teaching=TeachingSettings(self,sl,button)
-        tips=label('API Key 由当前 Windows 用户加密保存。更改地址会清空该服务的密钥。\n云端讲解和校对会发送台词、前文、字幕参考及匹配词条，可能计费。','muted')
+        tips=label('API Key 由当前 Windows 用户加密保存。更改地址会清空该服务的密钥。\n通读会发送整期日语台词，讲解会附带摘要和前后三句。云端服务可能计费。','muted')
         tips.setWordWrap(True)
         v.addWidget(tips)
         self.settings_msg=label('','muted')
@@ -252,6 +254,9 @@ class Workspace:
         self.player.setSource(QUrl())
 
     def archive(self, restoring):
+        if self.shelf.fetching:
+            self.status.setText('请先等待标题补全完成')
+            return
         if not self.available() or self.checking_account:
             return
         self.checkpoint()
@@ -350,6 +355,10 @@ class Workspace:
                 if source and not str(source).startswith(('http:','https:')):
                     info['source']=str(Path(source).resolve())
                     info.setdefault('title',Path(source).stem)
+                if self.imported_title and not info.get('renamed') and (
+                    not info.get('title') or info['title']==Path(source).stem or info.get('from_platform')):
+                    info.update(title=self.imported_title,from_platform=True)
+                self.imported_title=''
                 info.update(clean=clean,audio=not bool(active))
                 if self.processing:
                     top=self.options[-1] if self.options else self.analysis_options()[-1]
@@ -378,10 +387,7 @@ class Workspace:
         self.resume_at=(int(self.info.get('position',0)),target)
         self.media_ready(self.player.mediaStatus())
         self.checkpoint()
-        if auto and self.auto.isChecked():
-            for j in self.cues:
-                if not self.cues[j][-1] and not self.rows[j][2]:
-                    self.ask(j,True)
+        self.reader.loaded(auto)
 
     def media_ready(self,status):
         if self.resume_at is None or status not in (QMediaPlayer.LoadedMedia,QMediaPlayer.BufferedMedia):
@@ -416,7 +422,7 @@ class Workspace:
                    volume=self.vol.value(), learned=sorted(self.saved_marks))
         if state==self.last_state:
             return
-        changes={k:v for k,v in self.info.items() if k in ('source','clean','title','audio','ocr')}
+        changes={k:v for k,v in self.info.items() if k in ('source','clean','title','audio','ocr','from_platform')}
         if self.last_state is not None:
             changes={}
         changes.update(state,updated=time.time(),updated_by_user=True)
