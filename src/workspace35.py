@@ -55,7 +55,7 @@ class Workspace:
         self.preferences.setToolTip('导入选项与讲解设置')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.4.2','tag'),None,*self.nav,None,self.tools,self.preferences)
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.4.3','tag'),None,*self.nav,None,self.tools,self.preferences)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
@@ -235,7 +235,7 @@ class Workspace:
         if index==3:
             try:
                 self.collection.enter()
-                self.status.setText('回车揭晓  ·  1–4 评分  ·  空格播放或暂停  ·  双击回听')
+                self.status.setText('回车揭晓  ·  1–4 评分  ·  空格播放或暂停')
             except (sqlite3.Error,OSError,ValueError):
                 self.collection.leave()
                 self.nav[3].setChecked(False)
@@ -246,7 +246,7 @@ class Workspace:
             b.setChecked(j==index)
             b.setIcon(icon(('shelf','wave','search','save')[j],IRIS if j==index else INK))
         if index==3:
-            self.collection.list.setFocus()
+            self.collection.setFocus()
         elif index==2:
             self.status.setText('在例句库试听不会改变精听进度。双击台词可返回对应节目。')
             self.shelf.search_choices()

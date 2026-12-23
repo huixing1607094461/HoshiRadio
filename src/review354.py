@@ -1,37 +1,50 @@
 """Per-example scheduling and local review history for existing collection databases."""
+from random import shuffle
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 from examples352 import norm, word_key
 
 GRADES = ('忘记了', '有点难', '记住了', '很简单')
-FILTERS = ('全部收藏', '生词本', '收藏句子', '今日复习', '待加强', '已掌握')
+FILTERS = ('全部收藏', '生词本', '收藏句子', '今日复习', '待加强', '已掌握', '学习')
+STUDY = FILTERS.index('学习')
 
 
 # Expanding practice intervals, measured from the latest answer.
-WORD_STEPS = (1, 2, 4, 7, 15, 30, 60, 90)
+STEPS = (1, 2, 4, 7, 15, 30, 60, 90)
 RETRY = 10*60
 HARD_RETRY = 30*60
 
 
-def schedule(days, grade, *, word=False):
-    """Return the display interval and nominal duration. Word days use local dates."""
+def study_order(rows, now, previous):
+    """Keep the current question stable when more cards become due."""
+    due = {r['id'] for r in rows if r['due'] <= now}
+    remaining = [card for card in previous if card in due]
+    added = list(due.difference(remaining))
+    if not added:
+        return remaining
+    if not remaining:
+        shuffle(added)
+        return added
+    tail = remaining[1:] + added
+    shuffle(tail)
+    return remaining[:1] + tail
+
+
+def schedule(days, grade):
+    """Words and sentences share the same expanding intervals."""
     if grade not in range(4):
         raise ValueError('未知复习评价')
     if grade == 0:
         return 0, RETRY
     old = max(0, days)
-    if word:
-        if grade == 1:
-            if not old:
-                return 0, HARD_RETRY
-            index = max(0, bisect_left(WORD_STEPS,old)-1)
-        else:
-            # Legacy intervals need not be exact members of the new sequence.
-            index = bisect_right(WORD_STEPS,old) + (grade == 3)
-        interval = WORD_STEPS[min(index,len(WORD_STEPS)-1)]
+    if grade == 1:
+        if not old:
+            return 0, HARD_RETRY
+        index = max(0, bisect_left(STEPS,old)-1)
     else:
-        interval = (0, max(1, round(old*1.2)), max(2, old*2), max(4, old*3))[grade]
-        interval = min(90, interval)
+        # Legacy intervals need not be exact members of the new sequence.
+        index = bisect_right(STEPS,old) + (grade == 3)
+    interval = STEPS[min(index,len(STEPS)-1)]
     return interval, interval*86400
 
 
@@ -52,12 +65,12 @@ def log_exists(db):
 def grade_card(db, card_id, grade, now):
     with db:
         db.execute('BEGIN IMMEDIATE')
-        row = db.execute('SELECT days,word FROM cards WHERE id=?', (card_id,)).fetchone()
+        row = db.execute('SELECT days FROM cards WHERE id=?', (card_id,)).fetchone()
         if row is None:
             raise ValueError('收藏已变更，请刷新')
-        days, delay = schedule(row[0], grade, word=bool(row[1]))
+        days, delay = schedule(row[0], grade)
         due = now+delay
-        if row[1] and days:
+        if days:
             target = date.fromtimestamp(now)+timedelta(days=days)
             due = int(datetime.combine(target,datetime.min.time()).timestamp())
         db.execute("""CREATE TABLE IF NOT EXISTS reviews354(

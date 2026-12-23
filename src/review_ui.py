@@ -12,7 +12,7 @@ from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QStackedWidget, QListWidget, QTextBrowser, QSizePolicy,
-                               QMessageBox, QApplication, QComboBox)
+                               QMessageBox, QApplication, QComboBox, QProgressBar)
 from design import panel, label, button, row, Choice, Check
 from twilight import Landscape, icon, IRIS
 from examples352 import STATES, learning_state, lines
@@ -68,7 +68,9 @@ class ReviewPage(QWidget):
         self.selected_id = None
         self.tokenizer = None
         self.rows = self.ids = []
-        self.mode = 1
+        self.mode = review.STUDY
+        self.completed = 0
+        self.setFocusPolicy(Qt.StrongFocus)
         self.due_count = 0
         self.badges = {name:icon('save',color) for name,color in (
             ('已收藏','#d49b1b'),('学习中','#568ad2'),('待加强','#d65468'),('已掌握','#259870'))}
@@ -98,17 +100,17 @@ class ReviewPage(QWidget):
         self.player.errorOccurred.connect(lambda *_:self.host.status.setText('播放失败，可试试「听存档」'))
 
     def sidebar(self, layout):
-        box, v = panel(14,7)
+        box, v = panel(14,6)
         box.setFixedWidth(194)
         layout.addWidget(box)
         v.addWidget(label('收藏与复习','title'))
         self.filters = []
         for i,name in enumerate(review.FILTERS):
             b = button('',lambda _,j=i:self.choose_mode(j),'navTab',
-                       ('save','notes','wave','play','focus','shelf')[i])
+                       ('save','notes','wave','archive','focus','shelf','play')[i])
             b.setCheckable(True)
             b.setAccessibleName(name)
-            b.setStyleSheet('text-align:left;padding:9px 7px')
+            b.setStyleSheet('text-align:left;padding:7px 7px')
             count = label('','muted')
             count.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
             count.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -118,7 +120,10 @@ class ReviewPage(QWidget):
             counts.addWidget(count)
             b.setText('  '+name)
             self.filters.append((b,count))
-            v.addWidget(b)
+            if i==review.STUDY:
+                v.insertWidget(1,b)
+            else:
+                v.addWidget(b)
         v.addStretch()
         self.learned = label('','muted')
         self.summary = label('','head')
@@ -160,8 +165,28 @@ class ReviewPage(QWidget):
         self.toggle.setToolTip('空格键暂停或继续')
         self.stop_button = button('停止',self.stop)
         row(v,self.original,self.audio,self.toggle,self.stop_button)
-        box, v = panel(14,8)
-        middle.addWidget(box, 4)
+        self.study_box, study = panel(18,8)
+        self.study_box.hide()
+        middle.addWidget(self.study_box, 4)
+        self.kind = label('','tag')
+        self.progress_text = label('','muted')
+        row(study,self.kind,None,self.progress_text)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(5)
+        study.addWidget(self.progress)
+        self.prompt = QTextBrowser()
+        self.prompt.setStyleSheet('QTextBrowser{background:transparent;border:none}')
+        self.prompt.setMinimumHeight(56)
+        self.prompt.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        study.addStretch(1)
+        study.addWidget(self.prompt,3)
+        study.addStretch(1)
+        self.study_hint = label('','muted')
+        self.study_hint.setAlignment(Qt.AlignCenter)
+        study.addWidget(self.study_hint)
+        self.catalog, v = panel(14,8)
+        middle.addWidget(self.catalog, 4)
         self.heading = label('','head')
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
@@ -182,8 +207,8 @@ class ReviewPage(QWidget):
         v.addWidget(self.empty,1)
 
     def details(self, layout):
-        box, v = panel(16,9)
-        layout.addWidget(box, 5)
+        self.details_box, v = panel(16,9)
+        layout.addWidget(self.details_box, 5)
         self.state = label('','tag')
         self.next_due = flexible(label('','muted'))
         self.next_due.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
@@ -234,7 +259,9 @@ class ReviewPage(QWidget):
             self.grades[i] = (b,delay)
 
     def enter(self):
-        self.mode = 1
+        self.mode = review.STUDY
+        self.ids = []
+        self.completed = 0
         self.search.clear()
         if self.db is None:
             self.db = self.host.connect_cards()
@@ -271,7 +298,7 @@ class ReviewPage(QWidget):
         self.learned.setText(f'已学台词  {learned} 句')
         self.refresh(self.selected_id)
         self.timer.start()
-        self.list.setFocus()
+        self.setFocus()
 
     def leave(self):
         self.timer.stop()
@@ -291,7 +318,7 @@ class ReviewPage(QWidget):
         self.future = min((r['due'] for r in self.rows if r['due']>now),default=None)
         counts = (len(self.rows),len(self.groups),sum(not r['word'] for r in self.rows),
                   self.due_count,sum(bool(r['due']) and not r['days'] for r in self.rows),
-                  sum(r['days']>=8 for r in self.rows))
+                  sum(r['days']>=8 for r in self.rows),self.due_count)
         for (_,count),n in zip(self.filters,counts):
             count.setText(str(n))
         self.today = date.today()
@@ -320,11 +347,55 @@ class ReviewPage(QWidget):
                 self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
 
     def choose_mode(self, mode):
+        if mode==review.STUDY:
+            if self.mode==mode:
+                self.filters[mode][0].setChecked(True)
+                return
+            self.ids = []
+            self.completed = 0
         self.mode = mode
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
         self.filter_rows()
+        if mode==review.STUDY:
+            self.setFocus()
+            self.host.status.setText('回车揭晓  ·  1–4 评分  ·  空格播放或暂停')
+        elif mode==1:
+            self.host.status.setText('生词本  ·  直接查看释义和例句，切换到「学习」进行自测')
+        else:
+            self.host.status.setText('双击回听  ·  空格播放或暂停  ·  1–4 评分')
+
+    def study_card(self, now):
+        self.ids = review.study_order(self.rows,now,self.ids)
+        self.progress_text.setText(f'本轮已学 {self.completed}   ·   剩余 {len(self.ids)}')
+        self.progress.setRange(0,max(1,self.completed+len(self.ids)))
+        self.progress.setValue(self.completed)
+        if self.ids:
+            self.load_card(self.ids[0])
+        else:
+            self.selected_id = self.card = None
+            self.display()
+
+    def study_prompt(self, r):
+        if not r:
+            kind = '学习完成' if self.completed else '学习'
+            title = '本轮已完成' if self.completed else '暂无到期卡片'
+            hint = '下次复习  '+review.when(self.future,time.time()) if self.future else '在精听室收藏单词或句子后，就可以开始学习'
+        else:
+            kind = ('单词' if r['word'] else '句子') + ('  ·  复习' if r['days'] or r['due'] else '  ·  新学')
+            if r['word']:
+                title,hint = r['word'],'先回想这个词的读音和意思'
+            elif r['sound']:
+                title,hint = '听一句原声','按空格听存档，试着回忆原句和意思'
+            else:
+                title,hint = r['line'],'试着回忆这句话的意思'
+        self.kind.setText(kind)
+        self.study_hint.setText(hint)
+        size = 32 if len(title)<12 else 21
+        self.prompt.setHtml(f'<p align="center" style="margin-top:15px;font-size:{size}px;'
+                            f'font-weight:600;color:#282547">{escape(title)}</p>')
+        self.prompt.verticalScrollBar().setValue(0)
 
     def filter_rows(self, *_, preferred=None):
         if self.db is None:
@@ -336,6 +407,13 @@ class ReviewPage(QWidget):
         self.stop()
         self.list.blockSignals(True)
         self.list.clear()
+        studying = self.mode==review.STUDY
+        self.catalog.setVisible(not studying)
+        self.study_box.setVisible(studying)
+        if studying:
+            self.list.blockSignals(False)
+            self.study_card(int(time.time()))
+            return
         self.ids = []
         index = 0
         preferred_row = self.by_id.get(preferred)
@@ -347,9 +425,11 @@ class ReviewPage(QWidget):
                 text = f'听力练习  {i+1:02d}' if r['lesson']!='manual' else f'文字练习  {i+1:02d}'
             elif self.mode==1:
                 n = len(self.groups[review.key(r)])
-                text = f"{r['base'] or r['word']}    ·    {n} 句"
                 if preferred_row and review.key(preferred_row)==review.key(r):
                     r = preferred_row
+                text = f"{r['base'] or r['word']}    ·    {n} 句"
+                if r['meaning']:
+                    text += '    ·    '+r['meaning']
             else:
                 text = '词   '+r['word'] if r['word'] else '句   '+r['line']
                 if r['word'] and r['lesson']!='manual':
@@ -414,11 +494,16 @@ class ReviewPage(QWidget):
 
     def display(self):
         r = self.card
-        blind = bool(r and (r['word'] or self.mode==3))
+        studying = self.mode==review.STUDY
+        self.details_box.setVisible(not studying or bool(r))
+        self.source.setVisible(not studying or bool(r))
+        if studying:
+            self.study_prompt(r)
+        blind = bool(r and self.mode!=1 and (r['word'] or self.mode in (3,review.STUDY)))
         self.answer.clear()
         self.answer.setVisible(not blind)
         for action in (self.examples,self.enqueue,self.delete):
-            action.setVisible(not blind)
+            action.setVisible(not blind and not studying)
         self.target = None
         self.source.clear()
         self.cover_title.setToolTip('')
@@ -431,22 +516,24 @@ class ReviewPage(QWidget):
         self.examples.setEnabled(False)
         self.delete.setEnabled(bool(r) and not blind)
         self.enqueue.setEnabled(False)
-        self.assess.setVisible(bool(r) and not blind)
-        self.enqueue.setText("加入今日复习")
+        self.assess.hide()
+        self.enqueue.setText('加入学习')
         for btn,delay in self.grades:
             btn.setEnabled(False)
-            btn.setVisible(bool(r) and not blind)
-            delay.setVisible(bool(r) and not blind)
+            btn.hide()
+            delay.hide()
             delay.setText('')
         for btn in (self.original,self.audio,self.toggle,self.stop_button):
+            btn.setVisible(not studying or bool(r and r['sound']))
             btn.setEnabled(bool(r and r['sound']))
         if not r:
-            self.cover_title.setText('收藏回听')
+            self.cover_title.setText('学习' if studying else '收藏回听')
             self.cover_hint.setText('絵星☆放送部')
             self.state.setStyleSheet('')
             self.state.setText('学习卡片')
             self.next_due.clear()
-            self.answer.setPlainText('选中左侧的收藏，查看原句、释义和复习记录。')
+            if not studying:
+                self.answer.setPlainText('选中左侧的收藏，查看原句、释义和复习记录。')
             return
         at = int(r['a'])
         source = self.program(r)
@@ -456,6 +543,8 @@ class ReviewPage(QWidget):
         self.source.setToolTip(source)
         listening = self.mode==3 and not self.words_only.isChecked() and bool(r['sound'])
         title = '听力练习' if listening else r['word'] or '收藏回听'
+        if studying:
+            title = '原声回听' if r['sound'] else '文字卡片'
         self.cover_title.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         self.cover_title.setText(title)
         self.cover_title.setToolTip(title)
@@ -475,22 +564,27 @@ class ReviewPage(QWidget):
         if not r or self.db is None:
             return
         if self.reveal.hasFocus():
-            self.list.setFocus()
+            self.setFocus()
         self.reveal.hide()
         self.answer.show()
         for action in (self.examples,self.enqueue,self.delete):
-            action.show()
-        self.delete.setEnabled(True)
+            action.setVisible(self.mode!=review.STUDY)
+        if self.mode==review.STUDY:
+            self.study_hint.setText('对照答案，按 1–4 评价回忆情况')
+        self.delete.setEnabled(self.mode!=review.STUDY)
         self.assess.setText('这个词记得怎么样？' if r['word'] else '本句记得怎么样？')
-        self.assess.show()
-        self.examples.setEnabled(True)
-        self.enqueue.setEnabled(r['due']>time.time())
-        self.enqueue.setText('加入今日复习' if self.enqueue.isEnabled() else '已在今日复习')
+        self.assess.setVisible(self.mode!=1)
+        self.examples.setEnabled(self.mode!=review.STUDY)
+        self.enqueue.setEnabled(self.mode!=review.STUDY and r['due']>time.time())
+        self.enqueue.setText('加入学习' if self.enqueue.isEnabled() else '已在学习队列')
+        self.enqueue.setToolTip('提前加入「学习」和「今日复习」，保留原间隔')
         for grade,(b,delay) in enumerate(self.grades):
+            if self.mode==1:
+                continue
             b.show()
             delay.show()
             b.setEnabled(True)
-            delay.setText(review.delay_text(*review.schedule(r['days'],grade,word=bool(r['word']))))
+            delay.setText(review.delay_text(*review.schedule(r['days'],grade)))
         group = self.groups.get(review.key(r),[])
         if len(group)>1 and self.mode in (0,1):
             self.occurrence.blockSignals(True)
@@ -578,15 +672,19 @@ class ReviewPage(QWidget):
             self.host.shelf.find_examples(r['base'] or r['word'] or r['line'])
 
     def grade(self, grade):
-        if not self.card or self.db is None or not self.grades[grade][0].isEnabled():
+        if self.mode==1 or not self.card or self.db is None or not self.grades[grade][0].isEnabled():
             return
-        i = self.list.currentRow()
-        following = self.ids[(i+1)%len(self.ids)]
+        studying = self.mode==review.STUDY
+        following = None if studying else self.ids[(self.list.currentRow()+1)%len(self.ids)]
         try:
             delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()))
+            if studying:
+                self.completed += 1
             self.host.refresh_vocabulary()
             self.refresh(following)
-            if self.ids:
+            if studying:
+                self.setFocus()
+            elif self.ids:
                 self.list.setFocus()
             self.host.status.setText(f'{review.GRADES[grade]}    ·    下次复习间隔  {delay}')
         except (sqlite3.Error, ValueError):
@@ -599,9 +697,9 @@ class ReviewPage(QWidget):
             with self.db:
                 self.db.execute('UPDATE cards SET due=? WHERE id=?',(int(time.time()),self.selected_id))
             self.refresh(self.selected_id)
-            self.host.status.setText('本句已加入今日复习，原复习间隔保留')
+            self.host.status.setText('已加入学习队列，原复习间隔保留')
         except sqlite3.Error:
-            self.host.status.setText('加入今日复习失败，请检查收藏库')
+            self.host.status.setText('加入学习队列失败，请检查收藏库')
 
     def remove(self):
         card_id = self.selected_id
@@ -625,7 +723,7 @@ class ReviewPage(QWidget):
         elif self.finished_clip or self.player.mediaStatus()==QMediaPlayer.EndOfMedia:
             self.replay(self.archived)
         elif self.player.source().isEmpty():
-            self.replay(self.mode==3)
+            self.replay(self.mode in (3,review.STUDY))
         else:
             self.player.play()
 

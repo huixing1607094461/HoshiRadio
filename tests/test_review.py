@@ -24,19 +24,19 @@ class Schedule(library.Fixtures):
         return db
 
     def test_four_delays_and_cap(self):
-        self.assertEqual([review.schedule(0,i)[1] for i in range(4)],[600,86400,172800,345600])
-        self.assertEqual([review.schedule(4,i)[0] for i in range(4)],[0,5,8,12])
+        self.assertEqual([review.schedule(0,i)[1] for i in range(4)],[600,1800,86400,172800])
+        self.assertEqual([review.schedule(4,i)[0] for i in range(4)],[0,2,7,15])
         self.assertEqual(review.schedule(64,3),(90,90*86400))
 
     def test_expanding_word_intervals(self):
         days = 0
         for expected in (1,2,4,7,15,30,60,90,90):
-            days = review.schedule(days,2,word=True)[0]
+            days = review.schedule(days,2)[0]
             self.assertEqual(days,expected)
-        self.assertEqual([review.schedule(0,i,word=True)[1] for i in range(4)],
+        self.assertEqual([review.schedule(0,i)[1] for i in range(4)],
                          [600,1800,86400,172800])
-        self.assertEqual([review.schedule(8,i,word=True)[0] for i in range(4)],[0,7,15,30])
-        self.assertEqual(review.schedule(7,1,word=True)[0],4)
+        self.assertEqual([review.schedule(8,i)[0] for i in range(4)],[0,7,15,30])
+        self.assertEqual(review.schedule(7,1)[0],4)
 
     def test_local_day_and_retry(self):
         db = self.old_db()
@@ -53,7 +53,7 @@ class Schedule(library.Fixtures):
         with db:
             db.execute("UPDATE cards SET word='',days=4")
         review.grade_card(db,1,2,late)
-        self.assertEqual(review.entries(db)[0]['due'],late+8*86400)
+        self.assertEqual(datetime.fromtimestamp(review.entries(db)[0]['due']),datetime(2027,1,7))
 
     def test_legacy_and_atomic_write(self):
         db = self.old_db()
@@ -122,21 +122,26 @@ class Page(library.Fixtures):
         self.assertIn('1 句',p.learned.text())
         p.filters[1][0].click()
         self.assertEqual(len(p.ids),1)
-        p.reveal.click()
+        self.assertFalse(p.reveal.isVisible())
         self.assertEqual(p.occurrence.count(),2)
         self.assertIn('食べる',p.answer.toPlainText())
         self.assertIn('语法讲解',p.answer.toPlainText())
         p.occurrence.setCurrentIndex(1)
-        p.reveal.click()
         self.assertTrue(p.card['sound'])
         audio_id = p.selected_id
+        p.grade(3)
+        self.assertFalse(review.log_exists(p.db))
+        p.choose_mode(0)
+        p.list.setCurrentRow(p.ids.index(audio_id))
+        p.reveal.click()
         p.grades[3][0].click()
         cards = {r['id']:r for r in review.entries(p.db)}
         self.assertEqual(cards[audio_id]['days'],2)
         self.assertEqual(sum(r['days'] for r in cards.values()),2)
         self.assertEqual(p.due_count,1)
+        p.choose_mode(1)
+        p.occurrence.setCurrentIndex(p.occurrence.findData(audio_id))
         self.assertEqual(p.selected_id,audio_id)
-        p.reveal.click()
         p.enqueue.click()
         self.assertEqual(p.due_count,2)
         self.assertEqual(p.card['days'],2)
@@ -148,8 +153,9 @@ class Page(library.Fixtures):
         self.assertEqual(w.lines.currentRow(),1)
         self.assertEqual(w.edit.text(),'ご飯を食べた。')
         w.nav[3].click()
+        p.choose_mode(1)
+        p.occurrence.setCurrentIndex(p.occurrence.findData(audio_id))
         self.assertEqual(p.selected_id,audio_id)
-        p.reveal.click()
         self.assertIn('很简单',p.answer.toPlainText())
         p.examples.click()
         self.assertEqual(w.pages.currentIndex(),2)
@@ -185,9 +191,7 @@ class Page(library.Fixtures):
         w.keep_note(1,'后来保存的讲解')
         w.switch(3)
         p.filters[1][0].click()
-        p.reveal.click()
         p.occurrence.setCurrentIndex(1)
-        p.reveal.click()
         self.assertIn('后来保存的讲解',p.answer.toPlainText())
         p.open_line(QUrl('lesson'))
         self.wait_for(lambda:w.player.isPlaying() and w.player.position()>4050)
@@ -201,7 +205,7 @@ class Page(library.Fixtures):
         from PySide6.QtCore import Qt,QPoint
         self.seed()
         p = self.page
-        for mode in (0,1):
+        for mode in (3,0):
             p.choose_mode(mode)
             self.app.processEvents()
             self.assertTrue(p.reveal.isVisible())
@@ -253,6 +257,9 @@ class Page(library.Fixtures):
     def test_empty_and_search(self):
         self.w.nav[3].click()
         p = self.page
+        self.assertTrue(p.study_box.isVisible())
+        self.assertIn('暂无',p.prompt.toPlainText())
+        p.choose_mode(1)
         self.assertTrue(p.empty.isVisible())
         self.assertFalse(p.delete.isEnabled())
         self.w.nav[0].click()
@@ -266,25 +273,88 @@ class Page(library.Fixtures):
         p.search.clear()
         self.assertEqual(len(p.ids),2)
 
-    def test_open_vocabulary_each_time(self):
+    def test_default_study_and_book(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
         self.seed()
         p = self.page
-        self.assertTrue(p.filters[1][0].isChecked())
+        self.assertTrue(p.filters[review.STUDY][0].isChecked())
+        self.assertEqual(len(p.ids),2)
+        p.choose_mode(1)
         self.assertEqual(len(p.ids),1)
-        p.choose_mode(3)
+        self.assertIn('吃',p.list.item(0).text())
+        self.assertIn('吃',p.answer.toPlainText())
+        self.assertFalse(p.assess.isVisible())
+        self.assertTrue(all(not b.isEnabled() and not b.isVisible() for b,_ in p.grades))
+        p.answer.setFocus()
+        QTest.keyClick(p.answer,Qt.Key_1)
+        self.assertFalse(review.log_exists(p.db))
         p.search.setText('不存在')
         self.w.switch(1)
         self.w.switch(3)
-        self.assertTrue(p.filters[1][0].isChecked())
+        self.assertTrue(p.filters[review.STUDY][0].isChecked())
         self.assertEqual(p.search.text(),'')
-        self.assertEqual(len(p.ids),1)
+        self.assertEqual(len(p.ids),2)
         self.assertTrue(p.reveal.isVisible())
+
+    def test_one_card_and_retries(self):
+        w,p = self.w,self.page
+        w.save_card('manual','',0,0,'今日は晴れ。','今天晴。','',b'')
+        for text in ('雨','雲','風'):
+            w.save_card('manual','',0,0,text,'','',b'',(text,'',text,'名词','释义'))
+        with closing(w.connect_cards()) as db,db:
+            db.execute("UPDATE cards SET due=?,days=2 WHERE word='風'",(int(time.time())+3600,))
+        with patch('review354.shuffle',side_effect=lambda cards:cards.sort()) as shuffled:
+            w.switch(3)
+            shuffled.assert_called_once()
+        self.assertEqual(len(p.ids),3)
+        self.assertIn('今日は晴れ',p.prompt.toPlainText())
+        self.assertNotIn('今天晴',p.prompt.toPlainText())
+        self.assertFalse(p.list.count())
+        self.assertFalse(p.search.isVisible())
+        order = p.ids.copy()
+        for i,card in enumerate(order):
+            self.assertEqual(p.selected_id,card)
+            self.assertTrue(p.reveal.isVisible())
+            self.assertEqual(p.answer.toPlainText(),'')
+            p.reveal.click()
+            self.assertFalse(p.occurrence.isVisible())
+            self.assertFalse(p.enqueue.isVisible())
+            self.assertEqual(p.grades[2][1].text(),'1 天')
+            p.grade(0 if i==0 else 2)
+        self.assertEqual(p.completed,3)
+        self.assertIsNone(p.card)
+        self.assertFalse(p.details_box.isVisible())
+        self.assertIn('下次复习',p.study_hint.text())
+        self.assertFalse(p.answer.toPlainText())
+        with patch('review_ui.time.time',return_value=time.time()+601):
+            p.check_due()
+            self.assertEqual(p.ids,order[:1])
+            self.assertTrue(p.reveal.isVisible())
+
+    def test_keep_current_on_refresh(self):
+        self.seed()
+        p = self.page
+        first,second = p.ids
+        p.reveal.click()
+        with p.db:
+            p.db.execute('UPDATE cards SET due=? WHERE id=?',(int(time.time())+60,second))
+        p.refresh(first)
+        p.reveal.click()
+        with patch('review_ui.time.time',return_value=time.time()+61):
+            p.check_due()
+            self.assertEqual(p.ids,[first,second])
+            self.assertTrue(p.answer.isVisible())
+            self.assertFalse(p.list.count())
 
     def test_review_keyboard_and_keypad(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         self.seed()
         w,p = self.w,self.page
+        for i in range(7):
+            w.save_card('manual','',0,0,str(i),'','',b'')
+        p.refresh()
         expected = ['1  很简单','2  记住了','3  有点难','4  忘记了']
         for enter,mod in ((Qt.Key_Return,Qt.NoModifier),(Qt.Key_Enter,Qt.KeypadModifier)):
             for key,grade in zip((Qt.Key_1,Qt.Key_2,Qt.Key_3,Qt.Key_4),(3,2,1,0)):
@@ -311,6 +381,7 @@ class Page(library.Fixtures):
         from PySide6.QtTest import QTest
         self.seed()
         p = self.page
+        p.choose_mode(0)
         p.search.setFocus()
         QTest.keyClick(p.search,Qt.Key_Return)
         self.assertTrue(p.reveal.isVisible())
