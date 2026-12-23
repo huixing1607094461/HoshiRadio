@@ -1,8 +1,11 @@
-"""Original, resolution-independent station artwork and control glyphs."""
+"""Station artwork, backgrounds and control glyphs."""
+from functools import lru_cache
+from pathlib import Path
+import sys
 import math
 import random
 from PySide6.QtCore import Qt, QRectF, QPointF
-from PySide6.QtGui import (QColor, QPainter, QPainterPath, QPen, QPolygonF, QPixmap,
+from PySide6.QtGui import (QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF, QPixmap,
                            QIcon, QLinearGradient, QRadialGradient)
 from PySide6.QtWidgets import QWidget, QLabel
 
@@ -202,6 +205,43 @@ def scene(p, k, wide):
         p.fillRect(QRectF(-1200,0,2410,280),shade)
 
 
+@lru_cache(maxsize=1)
+def feather_background():
+    root = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
+    return QImage(str(root / 'assets' / 'rainbow-feather.png'))
+
+
+def draw_background(p, image, w, h):
+    # Keep the stage near the right edge. Extend the night sky on panoramic banners.
+    height = max(h, min(w * image.height() / image.width(), h * 1.12))
+    width = height * image.width() / image.height()
+    x = w-width if w>=width else max((w-width)*.83, w*.5-width*.59)
+    bounds = QRectF(0,0,w,h)
+    if x>0:
+        p.fillRect(bounds,QColor('#141341'))
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawImage(QRectF(x,(h-height)*.65,width,height),image)
+    if x>0:
+        blend = QLinearGradient(x-1,0,x+width*.24,0)
+        blend.setColorAt(0,QColor('#141341'))
+        blend.setColorAt(1,QColor('#00141341'))
+        p.fillRect(bounds,blend)
+        # Continue the star field across the title area on wide displays.
+        sky = QLinearGradient(0,0,x,0)
+        sky.setColorAt(0,QColor('#1d1a50'))
+        sky.setColorAt(.65,QColor('#27215f'))
+        sky.setColorAt(1,QColor('#141341'))
+        p.fillRect(QRectF(0,0,x,h),sky)
+        rng = random.Random(35)
+        for _ in range(int(x*h/4100)):
+            sx,sy = rng.uniform(.08*x,x),rng.uniform(0,h)
+            star(p,sx,sy,rng.uniform(.6,2.7),QColor('#65d8dbff'))
+    shade = QLinearGradient(0,h,0,0)
+    shade.setColorAt(0,QColor('#77100e32'))
+    shade.setColorAt(.5,QColor('#00100e32'))
+    p.fillRect(bounds,shade)
+
+
 class Landscape(QLabel):
     def __init__(self, palette=0, wide=False):
         super().__init__()
@@ -223,21 +263,22 @@ class Landscape(QLabel):
             clip=QPainterPath()
             clip.addRoundedRect(QRectF(0,0,w,h),18 if self.wide else 11,18 if self.wide else 11)
             p.setClipPath(clip)
-            scale=h/280
-            if self.wide:
-                p.scale(w/1200,scale)
-            else:
-                p.translate(w/2-280*scale,0)
-                p.scale(scale,scale)
             photo=getattr(self,'photo',None)
-            if photo is None:
-                scene(p,self.palette,True) if self.wide else album(p,self.palette)
-            else:
-                p.resetTransform()
+            if photo is not None:
                 p.setRenderHint(QPainter.SmoothPixmapTransform)
                 factor=max(w/photo.width(),h/photo.height())
                 a,b=photo.width()*factor,photo.height()*factor
                 p.drawImage(QRectF((w-a)/2,(h-b)/2,a,b),photo)
+            elif self.wide and not feather_background().isNull():
+                draw_background(p,feather_background(),w,h)
+            elif self.wide:
+                p.scale(w/1200,h/280)
+                scene(p,self.palette,True)
+            else:
+                scale=h/280
+                p.translate(w/2-280*scale,0)
+                p.scale(scale,scale)
+                album(p,self.palette)
             p.end()
         q=QPainter(self)
         q.drawPixmap(0,0,self.pix)

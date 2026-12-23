@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_data_files
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
-datas = [('assets/HoshiRadio.ico','assets')] + collect_data_files('sudachipy') + collect_data_files('sudachidict_core')
+datas = [('assets/HoshiRadio.ico','assets'), ('assets/rainbow-feather.png','assets')] + collect_data_files('sudachipy') + collect_data_files('sudachidict_core')
 binaries = []
 datas += collect_data_files('faster_whisper')
 datas += collect_data_files('playwright')
