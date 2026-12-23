@@ -54,7 +54,7 @@ class Workspace:
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.new_program=button(' 导入节目',self.import_now,'go','plus')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.2','tag'),None,*self.nav,
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.3','tag'),None,*self.nav,
             button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences,self.new_program)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
@@ -134,6 +134,8 @@ class Workspace:
         foot.setContentsMargins(26,0,26,0)
         foot.addWidget(self.status,1)
         foot.addWidget(self.pending)
+        foot.addWidget(self.task_bar,2)
+        foot.addWidget(self.task_button)
         outer.addLayout(foot)
         self.focus_mode=button('专注',None,'ghost','focus')
         self.focus_mode.setCheckable(True)
@@ -158,6 +160,10 @@ class Workspace:
         self.device=Choice()
         self.device.addItems(['GPU · Turbo','CPU · Turbo'])
         self.force=Check('重新分析')
+        self.redo=Choice()
+        self.redo.addItems(['全部步骤','仅日语转写','仅中文 OCR'])
+        self.redo.setEnabled(False)
+        self.force.toggled.connect(self.redo.setEnabled)
         self.vocal=Check('分离人声（较慢）')
         self.ocr=Choice()
         self.ocr.addItems(['中文字幕 OCR · 下方 30%','字幕在下方 50%','字幕在全画面','关闭字幕 OCR'])
@@ -169,7 +175,8 @@ class Workspace:
         self.audio_only.toggled.connect(self.ocr.setDisabled)
         v.addWidget(label('导入与识别','title'))
         row(v,self.device,self.ocr,self.audio_only)
-        row(v,self.vocal,self.force,self.precise,None,label('词库范围'),self.group)
+        row(v,self.vocal,self.force,self.redo,self.precise,None)
+        row(v,label('词库范围'),self.group,None,label('重做单项时请沿用原人声设置','hint'))
         row(v,self.example_btn,self.open_download,button('学习缓存',self.folder),button('查词 / 编辑词库',self.dictionary))
         v.addSpacing(10)
         self.provider=Choice()
@@ -202,7 +209,7 @@ class Workspace:
         self.teaching.flush()
 
     def switch(self,index):
-        if (self.downloading or self.processing) and index!=1:
+        if (self.downloading or self.processing or self.analyzing) and index!=1:
             self.nav[1].setChecked(True)
             if index<len(self.nav):self.nav[index].setChecked(False)
             self.status.setText('当前任务完成或取消后可切换页面')
@@ -338,7 +345,7 @@ class Workspace:
             QMessageBox.warning(self,'课程未能打开',str(e)[:180])
 
     def prepare_course(self,wav,active,origin,clean,opening):
-        self.lesson_dir=wav.parent if wav.name=='audio.wav' and (wav.parent/'turbo10.json').exists() else None
+        self.lesson_dir=wav.parent if wav.name=='audio.wav' and (self.streaming or (wav.parent/'turbo10.json').exists()) else None
         self.info={}
         self.book={}
         self.saved_marks=set()
@@ -395,7 +402,7 @@ class Workspace:
         self.resume_at=(int(self.info.get('position',0)),target)
         self.media_ready(self.player.mediaStatus())
         self.checkpoint()
-        self.reader.loaded(auto)
+        self.reader.loaded(auto and not self.streaming)
 
     def media_ready(self,status):
         if self.resume_at is None or status not in (QMediaPlayer.LoadedMedia,QMediaPlayer.BufferedMedia):

@@ -51,3 +51,10 @@ offset32.txt
 context35.json
 *.info.json
 timeline351.json
+
+# Local task state
+preferences353.json
+asr353.json
+ocr353.json
+.hoshi-part-*/
+*.resume

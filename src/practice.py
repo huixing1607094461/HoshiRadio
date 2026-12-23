@@ -395,7 +395,7 @@ class Practice:
     def bookmark(self,word=None,*,quick=False):
         i=self.lines.currentRow()
         manual=bool(word and 0<=i<len(self.rows) and i not in self.cues)
-        if (not manual and i not in self.cues) or not self.start.isEnabled():
+        if (not manual and i not in self.cues) or (not self.streaming and not self.start.isEnabled()):
             self.status.setText('请先选择一句台词并等待分析完成');return False
         line=self.edit.text().strip()
         if line!=self.rows[i][1]:

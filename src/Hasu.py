@@ -49,7 +49,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.5.2'
+APP_VERSION = '3.5.3'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -172,7 +172,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         i=self.lines.currentRow()
         if i not in self.cues:return
         a,b=self.bounds(i)
-        if not self.player.source().isEmpty() and not clean and self.start.isEnabled():
+        if not self.player.source().isEmpty() and not clean and (self.streaming or self.start.isEnabled()):
             if self.player.duration()>0 and a*1000>=self.player.duration():
                 self.status.setText('已超出媒体长度，请减小字幕偏移');return
             start=max(0,int(a*1000)-220);self.segment=(start,int(b*1000)+200,loop)
@@ -197,15 +197,22 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.stop.set();self.status.setText('正在取消并清理临时文件…' if self.downloading else '正在停止，最后一小段可能未识别')
     def closeEvent(self,e):
         if self.archiving:e.ignore();return
+        if self.analyzing:
+            self.close_after=True
+            self.stop.set()
+            self.status.setText('正在保存断点，结束当前计算后关闭…')
+            e.ignore();return
         if self.checking_account:
             self.close_after=True;self.status.setText('正在关闭登录验证窗口…');e.ignore();return
         if self.logging_in:
             self.close_after=True;self.stop.set();self.status.setText('正在关闭登录窗口…');e.ignore();return
         if self.downloading:
-            self.close_after=True;self.halt();e.ignore();return
+            self.stop.keep=True;self.close_after=True;self.halt();e.ignore();return
         self.checkpoint()
         if getattr(self,'book_dirty',False) and QMessageBox.question(self,'保存未完成','讲解或字幕尚未写入磁盘。放弃本次更改并退出？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+            self.close_after=False
             e.ignore();return
+        self.queue_timer.stop()
         if self.reader.job:self.reader.job.set()
         self.pulse.stop()
         self.shelf.stopped_search();self.shelf.serial+=1
@@ -218,7 +225,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.rows.append([t,line,note,prev])
         self.lines.addItem(t+'   '+line)
         if i<len(self.zh):self.lines.item(i).setToolTip(self.zh[i])
-        if self.follow.isChecked() or not auto or not i:self.lines.setCurrentRow(i)
+        if (self.follow.isChecked() and not self.streaming) or not auto or not i:self.lines.setCurrentRow(i)
     def demo(self):
         self.add('示例','え、もう始まったの？','【意思】咦，已经开始了吗？听起来有些意外。\n\n【跟读】え / もう / はじまったの？\n\n【词语】もう　已经\n始まる（はじまる）　开始\n\n【语法】始まる → 始まった，表示已经发生。句尾的「の？」用来向熟人确认情况。\n\n【试说】え、もう終（お）わったの？\n咦，已经结束了吗？')
     def showrow(self,i):
@@ -251,6 +258,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.tasks.put((i,None,tuple(x.text().strip() for x in (self.url,self.model,self.key)),self.edit.text(),self.rows[i][3],self.context(i),True,self.issue(i,'candidate')))
     def manual(self):
         if self.reader.job:return
+        if self.analyzing and self.lines.currentRow() not in self.cues:return
         s=self.edit.text().strip()
         if not s:return
         i=self.lines.currentRow()
@@ -297,9 +305,13 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
                 continue
             if k=='read_done':self.reader.finish(*v);continue
             if k=='archive':self.archive_done(*v);continue
+            if k=='analysis_progress':self.task_progress(*v);continue
+            if k=='transcript':self.transcript(*v);continue
+            if k=='translations':self.translations(*v);continue
             if k=='download_progress':
                 if self.downloading and not self.stop.is_set():
                     self.download_panel.transfer(*v)
+                    self.task_progress('正在下载',v[1],v[2],0)
                 continue
             if k=='download_stage':
                 if self.downloading and not self.stop.is_set():
@@ -310,7 +322,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
             if k in ('saved','download_error'):self.download_result(k,v);continue
             if k=='import_title':self.imported_title=v;continue
             if k=='crop_done':self.crop_done(*v);continue
-            if k=='lesson':self.load(*v)
+            if k=='lesson' and not self.close_after:self.accept_lesson(v)
             if k=='candidate':
                 i,ticket,old,candidate=v
                 if not self.current_request(i,'candidate',ticket):continue
@@ -320,6 +332,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
                 else:self.status.setText('没有可用候选，或已切换、修改台词。')
             if k=='status':self.status.setText(v)
             if k=='done':
+                self.finish_analysis()
                 aborted=self.processing
                 self.processing=False
                 self.busy(False)
@@ -380,7 +393,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.5.2 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.5.3 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -391,7 +404,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.5.2 OK · official QR and password login controls, guest status'
+                    result='3.5.3 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -405,7 +418,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.5.2 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.5.3 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -450,7 +463,7 @@ if __name__=='__main__':
                 if dialog.player.position()>200:break
             assert dialog.player.hasVideo() and dialog.player.position()>0
             dialog.stop();dialog.close();db.close()
-            result=str(('3.5.2 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str(('3.5.3 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:

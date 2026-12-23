@@ -119,7 +119,7 @@ class Studio(Timing):
         else:self.reset_step();self.player.play()
     def pick(self,item):
         i=self.lines.row(item)
-        if i in self.cues and self.wav and self.start.isEnabled():self.seek(int(self.bounds(i)[0]*1000))
+        if i in self.cues and self.wav and (self.streaming or self.start.isEnabled()):self.seek(int(self.bounds(i)[0]*1000))
     def advance(self,pos):
         if not self.track.isSliderDown():self.track.setValue(pos)
         self.timecode.setText(clock(pos)+' / '+clock(self.player.duration()))
@@ -129,7 +129,7 @@ class Studio(Timing):
                 if loop:self.player.setPosition(start)
                 else:self.player.pause();self.segment=None
             return
-        if not self.starts or not self.start.isEnabled() or self.processing:return
+        if not self.starts or (not self.start.isEnabled() and not self.streaming) or self.processing:return
         if self.timing_tick(pos):return
         if not self.follow.isChecked() or self.review.isChecked():return
         i=bisect.bisect_right(self.starts,pos/1000-self.offset.value())-1

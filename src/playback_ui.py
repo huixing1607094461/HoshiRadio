@@ -1,4 +1,6 @@
 """Playback keys and download feedback for the main window."""
+import time
+from resume353 import speed_text
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
     QSlider, QStyle, QStyleOptionSlider,
@@ -39,7 +41,7 @@ class PlaybackKeys(QObject):
         elif not event.isAutoRepeat() and not w.downloading:
             if key == Qt.Key_Space:
                 w.toggle_video()
-            elif w.start.isEnabled() and w.cues:
+            elif (w.streaming or w.start.isEnabled()) and w.cues:
                 w.step(-1 if key == Qt.Key_Left else 1)
         return True
 
@@ -55,6 +57,7 @@ class DownloadPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 12, 28, 12)
         layout.addStretch()
+        self.baseline = None
         self.stage = QLabel()
         self.stage.setStyleSheet('font-size:13pt;font-weight:bold')
         self.bar = QProgressBar()
@@ -68,12 +71,21 @@ class DownloadPanel(QWidget):
         layout.addStretch()
 
     def waiting(self, stage):
+        self.baseline = None
         self.stage.setText(stage)
         self.bar.setRange(0, 0)
         self.detail.setText('请稍候…')
 
     def transfer(self, label, received, total):
         self.stage.setText('正在下载  ·  ' + label)
+        now=time.monotonic()
+        if label=="音视频" or self.baseline is None or received<self.baseline[1]:
+            self.baseline=(now,received)
+            self.rate=''
+        dt=now-self.baseline[0]
+        if dt>=.35:
+            self.rate=speed_text((received-self.baseline[1])/dt,total-received)
+            if dt>=3:self.baseline=(now,received)
         if total:
             percent = min(100, received * 100 // total)
             self.bar.setRange(0, 100)
@@ -82,6 +94,8 @@ class DownloadPanel(QWidget):
         else:
             self.bar.setRange(0, 0)
             self.detail.setText(f'已下载 {received/1e6:.1f} MB  ·  总大小待确认')
+        if self.rate and received!=total:
+            self.detail.setText(self.detail.text()+'   '+self.rate)
 
 
 class SeekBar(QSlider):

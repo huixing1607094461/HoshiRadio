@@ -36,7 +36,7 @@ class Timing:
         if status==QMediaPlayer.EndOfMedia and self.ab_toggle.isChecked():
             self.player.setPosition(self.ab_a);self.player.play()
     def mark_ab(self,first):
-        if self.player.source().isEmpty() or not self.start.isEnabled() or not self.cues:self.status.setText('先导入录播，再在播放位置设定 A 和 B');return
+        if self.player.source().isEmpty() or (not self.start.isEnabled() and not self.streaming) or not self.cues:self.status.setText('先导入录播，再在播放位置设定 A 和 B');return
         ms=self.player.position()
         if not first and (self.ab_a is None or ms<self.ab_a+200):
             self.status.setText('请先设 A，再在至少 0.2 秒后设 B');return
@@ -81,9 +81,9 @@ class Timing:
             self.status.setText(f'本期字幕偏移 {value:+.1f} 秒 · 设为 0 恢复原始时间')
         except OSError as e:self.status.setText('时间偏移仅本次生效 '+str(e))
         self.refresh_times()
-    def refresh_times(self):
+    def refresh_times(self, first=0):
         def stamp(t):return f"{int(t)//3600:02d}:{int(t)//60%60:02d}:{int(t)%60:02d}"
-        for i in self.cues:
+        for i in range(first,len(self.cues)):
             self.rows[i][0]=stamp(self.bounds(i)[0])
             self.lines.item(i).setText(('⚑ ' if self.cues[i][-1] else '')+self.rows[i][0]+'   '+self.rows[i][1])
         self.ends=sorted((round(self.bounds(i)[1]*1000),i) for i in self.cues if self.cues[i][1]+self.offset.value()>0)

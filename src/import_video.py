@@ -9,7 +9,9 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QPushButton,QLabe
 from design import Choice
 from media_title import candidate
 from recording import HOME,run,public_url
-from download import parse_link,worker,BILI,list_qualities,TIERS
+from download import parse_link,BILI,list_qualities,TIERS
+from tasks353 import TaskCenter, Transfer
+from resume353 import Control
 from urllib.parse import urlsplit
 
 VIDEO,AUDIO,SAVE=range(3)
@@ -58,8 +60,9 @@ class SaveDialog(QDialog):
         self.is_bili=urlsplit(url).hostname in BILI
         if not self.is_bili:return
         bar=QHBoxLayout();box.addLayout(bar);bar.addWidget(QLabel('视频画质'))
-        for q in (80,112,116,120,127,64,32,16):
+        for q in (80,112,116,120,125,126,127,74,64,32,16,6):
             self.quality.addItem(TIERS[q]+'  ·  按指定档位下载',q)
+        self.quality.setCurrentIndex(max(0,self.quality.findData(self.parent().preferred_quality)))
         bar.addWidget(self.quality,1)
         self.detect=QPushButton('读取画质')
         self.detect.clicked.connect(self.scan);bar.addWidget(self.detect)
@@ -135,11 +138,12 @@ class SaveDialog(QDialog):
             self.custom_path=True
             self.path.setText(path);self.path.setToolTip(path);self.refresh()
 
-class VideoImport(BiliAccount):
+class VideoImport(TaskCenter,BiliAccount):
     def init_download(self,btn):
         self.init_account(btn)
         self.downloading=False;self.close_after=False
         self.location=HOME/'下载视频'
+        self.init_tasks(HOME)
         self.save_video=btn('下载视频…',self.choose_download)
         self.save_video.setToolTip('粘贴 B 站链接或 MP4 直链后点击，选择保存位置与处理方式')
         self.open_download=btn('下载目录',self.open_location)
@@ -181,7 +185,7 @@ class VideoImport(BiliAccount):
         quality=dialog.quality.currentData()
         if dialog.is_bili and dest.exists():
             self.status.setText('同名文件已存在，请换一个保存位置');return
-        self.location=dest.parent
+        self.remember_download(dest.parent,quality if dialog.is_bili else self.preferred_quality)
         if dest.exists() and mode==SAVE:self.open_location();return
         if mode!=SAVE and not self.allow_switch():return
         self.download_mode=mode
@@ -189,35 +193,33 @@ class VideoImport(BiliAccount):
         if dest.exists():
             if not dest.is_file():self.status.setText('该位置是文件夹，请指定 MP4 文件名');return
             self.source.setText(str(dest));self.launch_analysis(str(dest),mode,self.options);return
-        self.silence()
-        self.switch(1)
-        self.focus_mode.setChecked(False)
-        self.previous_page = self.stack.currentWidget()
-        self.download_panel.waiting('正在准备下载…')
-        self.stack.setCurrentWidget(self.download_panel)
-        self.downloading=True
-        self.busy(True)
-        self.end.setText('取消下载')
-        self.status.setText('准备下载 · '+dest.name)
-        threading.Thread(target=worker,args=(url,dest,self.stop,self.emit,quality,self.profile(),not dialog.custom_path),daemon=True).start()
+        job=Transfer(url,dest,quality,mode,not dialog.custom_path)
+        self.transfers.append(job)
+        self.start_transfer(job)
     def busy(self,on):
-        if on:self.stop=threading.Event()
+        if on:self.stop=Control()
         for control in (self.lines,self.start,self.source,self.save_video,self.local_btn,
                         self.example_btn,self.login_btn,self.device,self.force,self.audio_only,self.vocal):
             control.setEnabled(not on)
         self.account_controls()
+        self.pending.setVisible(not on)
+        self.redo.setEnabled(not on and self.force.isChecked())
         self.ocr.setEnabled(not on and not self.audio_only.isChecked())
         self.end.setEnabled(on)
         self.end.setText('停止识别')
     def download_result(self,kind,value):
         cancelled=self.stop.is_set()
+        batch=bool(self.transfer and self.transfer.batch)
+        self.end_transfer(kind,value)
         self.downloading=False
         self.stack.setCurrentWidget(self.previous_page)
         self.busy(False)
         if self.close_after:
             QTimer.singleShot(0,self.close);return
-        if kind=='download_error':self.status.setText(value);return
-        self.source.setText(str(value))
+        if kind=='download_error':
+            self.status.setText('下载已暂停，点「任务」继续' if getattr(self.stop,'keep',False) else value+'  ·  可在「任务」重试')
+            return
+        if not batch:self.source.setText(str(value))
         if cancelled or self.download_mode==SAVE:
             self.status.setText('已保存到 '+str(value)+'  ·  可点「下载目录」查看');return
         self.launch_analysis(str(value),self.download_mode,self.options)
@@ -250,5 +252,13 @@ class VideoImport(BiliAccount):
         self.audio_only.setChecked(mode==AUDIO)
         self.open_video('' if mode==AUDIO or s.startswith(('http://','https://')) else s)
         self.busy(True)
+        self.analyzing=True
+        self.streaming=False
+        self.live_source='' if s.startswith(('https://','http://')) else s
+        self.live_video=self.live_source if mode==VIDEO else ''
+        self.pause_job.setEnabled(True)
+        self.pause_job.setText('暂停分析')
+        self.task_progress('准备分析',0,0,0)
+        self.task_bar.show()
         self.status.setText('正在读取音轨，跳过画面 OCR…' if mode==AUDIO else '正在导入录播…')
-        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO,self.last_precision,subtitles),daemon=True).start()
+        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO,self.last_precision,subtitles,self.redo.currentIndex()),daemon=True).start()

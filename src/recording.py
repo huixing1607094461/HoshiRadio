@@ -9,6 +9,7 @@ import av,wave
 HOME=Path(sys.executable).parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parents[1]
 os.environ['PATH']=str(HOME/'gpu')+os.pathsep+os.environ['PATH']
 def check(stop):
+    if hasattr(stop,'gate'):stop.gate()
     if stop.is_set():raise InterruptedError()
 def public_url(s):
     u=urllib.parse.urlsplit(s)
@@ -66,88 +67,138 @@ def fetch(url,path,stop,emit,limit=0):
                     buf=base64.b64decode(data)
                     if not buf:raise ValueError('空音轨')
                     f.write(buf);size+=len(buf)
+                    emit('analysis_progress',('读取音轨',size,total or 0,0))
                     emit('status',f'音轨已读取 {size/1e6:.1f} MB')
                     if (limit and size>=limit) or (total and size>=total) or len(buf)<4000000:break
                     if size>1500000000:raise ValueError('超长节目请使用本地文件')
         finally:b.close()
-def decode(path,out,stop,limit=0):
+def decode(path,out,stop,limit=0,emit=None):
     with av.open(str(path)) as f,wave.open(str(out),'wb') as w:
         if not f.streams.audio:raise ValueError('没有音轨')
         w.setparams((1,2,16000,0,'NONE',''))
         res=av.AudioResampler(format='s16',layout='mono',rate=16000)
+        duration=int((f.duration or 0)*16000/1e6)
+        last=0
         for frame in f.decode(audio=0):
             check(stop)
             for a in res.resample(frame):w.writeframesraw(a.to_ndarray().tobytes())
+            if emit and time.monotonic()-last>.4:
+                emit("analysis_progress",("提取音频",w.tell(),duration,0))
+                last=time.monotonic()
             if limit and w.tell()>=limit*16000:return
         for a in res.resample(None):w.writeframesraw(a.to_ndarray().tobytes())
         if w.tell()<1600:raise ValueError('音频过短')
-def analyze(wav,stop,emit,device):
+def analyze(wav,stop,emit,device,job):
+    with wave.open(str(wav),'rb') as source:
+        total=source.getnframes()
+    if not 0 <= job.frame <= total:
+        raise ValueError('转写断点无效，请重新分析')
+    if job.frame:
+        job.checkpoint(job.frame,total,True)
+        if job.frame==total:return job.rows
+    check(stop)
+    emit('analysis_progress',('加载日语识别模型',0,0,len(job.rows)))
     emit('status','加载 Large-v3-Turbo  ·  '+device.upper())
     model=WhisperModel(str(HOME/'model'),device=device,compute_type='float16' if device=='cuda' else 'int8',cpu_threads=8)
-    result=[]
+    result=job.rows
     with wave.open(str(wav),'rb') as w:
-        duration=w.getnframes()/16000
-        while w.tell()<w.getnframes():
-            check(stop)
-            offset=w.tell()/16000
-            a=np.frombuffer(w.readframes(16000*180),dtype='<i2').astype('float32')/32768
-            if len(a)<1600:break
-            segs,_=model.transcribe(a,language='ja',beam_size=5,temperature=[0,0.2,0.4],no_repeat_ngram_size=8,repetition_penalty=1.05,condition_on_previous_text=False,vad_filter=True,vad_parameters=dict(max_speech_duration_s=12,min_silence_duration_ms=350,speech_pad_ms=300),word_timestamps=False,chunk_length=10)
-            for s in segs:
+        w.setpos(job.frame)
+        saved=job.frame
+        try:
+            while w.tell()<w.getnframes():
                 check(stop)
-                txt=s.text.strip()
-                if not txt:continue
-                start=round(offset+s.start,2);end=round(offset+s.end,2)
-                uncertain=bool(s.avg_logprob<-.8 or end-start>9 or end-start<.15 or re.search(r'(.{2,12})\1\1',txt) or (result and result[-1][2]==txt) or re.search('さゆか|サユカ|サヨカ',txt))
-                result.append([start,end,txt,uncertain])
-                emit('status',f'{device.upper()}  ·  已分析 {min(100,int(end/duration*100))}%   /   {len(result)} 段')
+                offset=w.tell()/16000
+                a=np.frombuffer(w.readframes(16000*180),dtype='<i2').astype('float32')/32768
+                if len(a)<1600:break
+                segs,_=model.transcribe(a,language='ja',beam_size=5,temperature=[0,0.2,0.4],no_repeat_ngram_size=8,repetition_penalty=1.05,condition_on_previous_text=False,vad_filter=True,vad_parameters=dict(max_speech_duration_s=12,min_silence_duration_ms=350,speech_pad_ms=300),word_timestamps=False,chunk_length=10)
+                for s in segs:
+                    check(stop)
+                    txt=s.text.strip()
+                    if not txt:continue
+                    start=round(offset+s.start,2);end=round(offset+s.end,2)
+                    uncertain=bool(s.avg_logprob<-.8 or end-start>9 or end-start<.15 or re.search(r'(.{2,12})\1\1',txt) or (result and result[-1][2]==txt) or re.search('さゆか|サユカ|サヨカ',txt))
+                    result.append([start,end,txt,uncertain])
+                    saved=max(saved,min(w.tell(),round((offset+s.end)*16000)))
+                    job.checkpoint(saved,total)
+                saved=w.tell()
+                job.checkpoint(saved,total,True)
+        finally:
+            if saved!=job.frame:job.checkpoint(saved,total,True)
     return result
-def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed=None):
+def folder_for(source,limit=0,vocals=False):
     isweb=source.startswith(('https://','http://'))
     if isweb:key=public_url(source)
     else:
         p=Path(source).resolve()
         key=str(p)+str(p.stat().st_mtime_ns)+str(p.stat().st_size)
-    folder=HOME/'lessons'/hashlib.sha256((key+str(limit)+('v3voc' if vocals else 'v2')).encode()).hexdigest()[:20]
+    return HOME/'lessons'/hashlib.sha256((key+str(limit)+('v3voc' if vocals else 'v2')).encode()).hexdigest()[:20]
+def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed=None,
+            redo=0,live=False,defer=False):
+    from resume353 import Transcript
+    from courses import write
+    isweb=source.startswith(('https://','http://'))
+    folder=folder_for(source,limit,vocals)
     folder.mkdir(parents=True,exist_ok=True)
     wav=folder/'audio.wav';db=folder/'turbo10.json'
     media=folder/'stream.m4s'
     temp=folder/'new.wav'
-    if not wav.exists() or force:
+    if redo and (not wav.exists() or (redo==2 and not db.exists())):
+        raise ValueError('此模式需要已有缓存，请核对人声分离选项，或先按常规方式导入')
+    if not wav.exists() or (force and not redo):
+        emit('analysis_progress',('提取音频',0,0,0))
         try:
             if isweb:fetch(source,media,stop,emit,4000000 if limit else 0)
             emit('status','正在提取单声道原音…')
             if vocals:
                 from study import separate
                 separate(media if isweb else source,temp,stop,emit)
-            else:decode(media if isweb else source,temp,stop,limit)
+            else:decode(media if isweb else source,temp,stop,limit,emit)
             check(stop);temp.replace(wav)
         finally:
             media.unlink(missing_ok=True);temp.unlink(missing_ok=True)
+    emit('analysis_progress',('音频就绪',1,1,0))
     if db.exists() and not force:return wav,json.loads(db.read_text(encoding='utf8')),'本地缓存'
     if seed:
-        from courses import write
         check(stop)
         lines=[r[:4] for r in seed]
         write(db, lines)
         return wav,lines,'外挂字幕'
-    try:lines=analyze(wav,stop,emit,device)
+    job=Transcript(wav,emit,live,restart=force and not redo)
+    try:lines=analyze(wav,stop,emit,device,job)
     except (RuntimeError,ValueError) as e:
         if device!='cuda':raise
         check(stop);emit('status','显卡不可用，转用 CPU')
-        lines=analyze(wav,stop,emit,'cpu');device='CPU 回退'
+        lines=analyze(wav,stop,emit,'cpu',job);device='CPU 回退'
     check(stop)
     if not lines:raise ValueError('没有识别到日语对白')
-    tmp=folder/'new.json';tmp.write_text(json.dumps(lines,ensure_ascii=False),encoding='utf8');tmp.replace(db)
+    if not defer:
+        write(db,lines)
+        job.path.unlink(missing_ok=True)
     return wav,lines,device.upper()
-def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,precise=False,sidecar=None):
+def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,precise=False,sidecar=None,redo=0):
     try:
         from courses import timeline, write, content, read
         from captions351 import attach, original, revision
+        from resume353 import recognize_zh
+        folder=folder_for(source,vocals=vocals)
+        data=timeline(folder)
         seed = sidecar if sidecar and sidecar[0][2] else None
-        wav,lines,mode=prepare(source,stop,emit,device,force and sidecar is None,vocals=vocals,seed=seed)
+        if sidecar:
+            force=False
+        redo=redo if force else 0
+        if redo==2 and (audio_only or top is None or source.startswith(('https://','http://'))):
+            raise ValueError('仅重做 OCR 需要本地视频，请开启画面识别')
+        previous=content(dict(read(folder/'course35.json',{}),folder=folder),True) if (
+            redo and (folder/'turbo10.json').exists()) else []
+        replace=force and redo!=2
+        defer=replace and (folder/'turbo10.json').exists()
+        live=not (sidecar or data or defer)
+        wav,lines,mode=prepare(source,stop,emit,device,replace,vocals=vocals,
+                               seed=seed,redo=redo,live=live,defer=defer)
+        cached=mode=='本地缓存'
         seeded=mode=='外挂字幕'
-        data=timeline(wav.parent)
+        if redo==2 and data:
+            lines=[r[:4] for r in previous]
         hints=['']*len(lines)
         local=not source.startswith(('https://','http://'))
         if vocals:mode+=' · 人声'
@@ -177,25 +228,49 @@ def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,pre
             if data:
                 write(wav.with_name('timeline351.json'), data)
             mode+=' · 字幕已载入'
+        elif redo==1:
+            # Preserve Chinese on the new timeline by overlap. Never apply by row number.
+            rows=original(lines,hints)
+            translations=[r[:2]+['',False,r[4]] for r in previous if r[4]]
+            if translations:
+                try:rows=attach(rows,translations)
+                except ValueError:pass
+            hints=[r[4] for r in rows]
+            mode+=' · 仅重做日语'
         elif data and not force:
             mode+=' · 已编辑字幕'
         elif top is not None and local and not audio_only:
-            from study import subtitles
             prefix='precise-' if precise else ''
             cache=wav.with_name(f'ocr-{prefix}{top}.json')
             try:
                 if cache.exists() and not force:hints=json.loads(cache.read_text('utf8'))
                 if force or not cache.exists() or len(hints)!=len(lines):
-                    hints=subtitles(source,lines,stop,emit,top,precise)
-                    write(cache,hints)
+                    if cached and live:
+                        emit('transcript',(wav,lines))
+                    emit('analysis_progress',('加载中文字幕模型',0,0,0))
+                    emit('status','加载本地中文字幕识别模型…')
+                    hints=recognize_zh(source,wav,lines,stop,emit,top,precise,
+                                       restart=force and not redo,live=live)
+                    check(stop)
+                    if not data:write(cache,hints)
+                    wav.with_name('ocr353.json').unlink(missing_ok=True)
                 mode+=f' · OCR {sum(bool(x) for x in hints)} 段'
             except InterruptedError:raise
-            except Exception as e:mode+=' · OCR 失败 '+str(e)[:70]
+            except Exception as e:
+                if redo==2:raise
+                hints=['']*len(lines)
+                mode+=' · OCR 未完成，可重试 '+str(e)[:60]
         check(stop)
-        if force and not sidecar and data:
-            rows=original(lines,hints)
-            write(wav.with_name('timeline351.json'), revision(data, data['rows'], 'analyze', rows))
+        if force and (data or (redo==1 and previous)):
+            current=data.get('rows',previous)
+            rows=([r[:4]+[zh,r[5]] for r,zh in zip(current,hints,strict=True)]
+                  if redo==2 else original(lines,hints))
+            changed=revision(data,current,'analyze',rows)
+            if changed:write(wav.with_name('timeline351.json'),changed)
+        if defer:
+            write(wav.with_name('turbo10.json'),lines)
+            wav.with_name('asr353.json').unlink(missing_ok=True)
         emit('lesson',(wav,lines,mode,source if local and not audio_only else '',hints,vocals,source if local else ''))
-    except InterruptedError:emit('status','已停止')
+    except InterruptedError:emit('status','已停止，已保留分析断点和原有学习记录')
     except Exception as e:emit('status','导入失败  '+str(e).splitlines()[0].split('?')[0][:140])
     finally:emit('done',None)

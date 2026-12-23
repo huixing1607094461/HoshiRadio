@@ -187,6 +187,9 @@ class SubtitleTools:
         return True
 
     def subtitle_action(self, action, path='', media=''):
+        if action!='pair' and not media and self.lesson_dir and not (self.lesson_dir/'turbo10.json').exists():
+            self.status.setText('请先重新导入原文件完成转写，再编辑字幕时间轴')
+            return
         if not self.available():
             return
         self.silence()

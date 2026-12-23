@@ -5,11 +5,12 @@ import base64
 import heapq
 import re
 import shutil
-import tempfile
+from courses import read, write
+from resume353 import stamp
 import time
 from urllib.parse import urlsplit,parse_qs,unquote
 from urllib.request import Request,urlopen
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 import av
 from playwright.sync_api import Error as BrowserError
 from bili_session import edge,login_flag
@@ -207,14 +208,31 @@ def transfer_tracks(page, video, audio, vpath, apath, stop, emit):
     total = vsize + asize
     if shutil.disk_usage(vpath.parent).free < total * 2:
         raise ValueError('磁盘空间不足，请换一个下载目录')
-    received = len(vfirst) + len(afirst)
-    progress(emit, '音视频', received, total)
+    tracks = []
     for track, path, label, first, size in (
             (video, vpath, vlabel, vfirst, vsize),
             (audio, apath, '音频轨', afirst, asize)):
-        with path.open('xb') as output:
-            output.write(first)
+        meta = path.with_suffix('.resume')
+        identity = stamp([qid(track), track.get('codecs'), size])
+        n = path.stat().st_size if path.is_file() else 0
+        reuse = False
+        if len(first) <= n <= size and meta.is_file() and meta.read_bytes() == identity.encode('ascii'):
+            with path.open('rb') as partial:
+                reuse = partial.read(len(first)) == first
+                if reuse and n > len(first):
+                    at = max(0,n-16384)
+                    partial.seek(at)
+                    tail, _ = track_chunk(page,track,stop,label,at,n-at,size)
+                    reuse = partial.read() == tail
+        if not reuse:
+            path.write_bytes(first)
+            meta.write_text(identity,'ascii')
             n = len(first)
+        tracks.append((track,path,label,n,size))
+    received = sum(item[3] for item in tracks)
+    progress(emit, '音视频', received, total)
+    for track, path, label, n, size in tracks:
+        with path.open('ab') as output:
             while n < size:
                 buf, _ = track_chunk(page, track, stop, label, n, min(CHUNK, size - n), size)
                 output.write(buf)
@@ -239,14 +257,53 @@ def remux(video,audio,dest,stop,title=''):
             out.mux(packet)
 
 def direct(url,path,stop,emit):
+    """Use If-Range only with a strong ETag or server-provided HTTP modification date."""
     check(stop)
-    with urlopen(Request(url,headers={'Accept':'video/mp4'}),timeout=20) as r:
-        if r.status!=200 or r.headers.get_content_type() in ('text/html','application/json'):
-            raise ValueError('此链接没有返回完整 MP4 视频，请复制视频文件直链')
-        total=int(r.headers.get('Content-Length') or 0)
-        if shutil.disk_usage(path.parent).free<total:raise ValueError('磁盘空间不足')
-        n=0;last=0
-        with path.open('xb') as f:
+    meta = path.with_suffix('.resume')
+    try:
+        info = read(meta,{})
+    except ValueError:
+        info = {}
+    n = path.stat().st_size if path.is_file() else 0
+    marker = info.get('validator','')
+    if (not isinstance(marker,str) or not marker or type(info.get('total'))!=int
+            or not 0 < n < info['total']):
+        n = 0
+    headers = {'Accept':'video/mp4','Accept-Encoding':'identity'}
+    if n:
+        headers.update({'Range':f'bytes={n}-','If-Range':marker})
+    try:
+        response = urlopen(Request(url,headers=headers),timeout=20)
+    except HTTPError as error:
+        if not n or error.code != 416:
+            raise
+        error.close()
+        meta.unlink(missing_ok=True)
+        return direct(url,path,stop,emit)
+    with response as r:
+        if r.headers.get_content_type() in ('text/html','application/json'):
+            raise ValueError('此链接没有返回 MP4 视频')
+        etag = r.headers.get('ETag','')
+        validator = etag if etag.startswith('"') else r.headers.get('Last-Modified','')
+        length = int(r.headers.get('Content-Length') or 0)
+        if r.status == 206 and n:
+            m = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)',r.headers.get('Content-Range',''))
+            if (not m or int(m[1])!=n or int(m[2])+1!=int(m[3]) or int(m[3])!=info['total']
+                    or (length and length+n!=info['total']) or (validator and validator!=marker)):
+                meta.unlink(missing_ok=True)
+                raise ValueError('分段信息改变，请重试以重新下载')
+            total = info['total']
+        elif r.status == 200:
+            n,total = 0,length
+        else:
+            raise ValueError('链接未返回可验证的完整视频')
+        if shutil.disk_usage(path.parent).free<total-n:
+            raise ValueError('磁盘空间不足')
+        last = 0
+        with path.open('ab' if n else 'wb') as f:
+            if not n:
+                write(meta,dict(validator=validator,total=total))
+            progress(emit,'MP4',n,total)
             while True:
                 check(stop)
                 buf=r.read(256*1024)
@@ -256,6 +313,32 @@ def direct(url,path,stop,emit):
                     progress(emit,'MP4',n,total);last=time.monotonic()
         if total and n!=total:raise ValueError('视频传输不完整')
         progress(emit,'MP4',n,total)
+
+
+@contextmanager
+def staging(directory, url, quality, stop):
+    key = stamp([url,quality if urlsplit(url).hostname in BILI else 0])[:24]
+    root = directory/('.hoshi-part-'+key)
+    root.mkdir(exist_ok=True)
+    names = ('video.m4s','audio.m4s','video.resume','audio.resume','ready.mp4','ready.resume')
+    if root.resolve().parent != directory.resolve() or root.is_symlink() or root.is_junction():
+        raise ValueError('下载暂存目录不安全')
+    for name in names:
+        path = root/name
+        if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
+            raise ValueError('下载暂存文件异常')
+    clear = False
+    try:
+        yield root
+        clear = True
+    finally:
+        if clear or (stop.is_set() and not getattr(stop,'keep',False)):
+            for name in names:
+                try:(root/name).unlink(missing_ok=True)
+                except OSError:pass
+            try:root.rmdir()
+            except OSError:pass
+
 
 def validate(path,expected=0):
     with path.open('rb') as f:
@@ -277,8 +360,8 @@ def download(url,dest,stop,emit,quality=0,profile=None,auto_name=False):
     if dest.exists():raise FileExistsError()
     dest.parent.mkdir(parents=True,exist_ok=True)
     expected=0
-    with tempfile.TemporaryDirectory(prefix='.hasu-',dir=dest.parent) as tmp:
-        root=Path(tmp);final=root/'ready.mp4'
+    with staging(dest.parent,url,quality,stop) as root:
+        final=root/'ready.mp4'
         check(stop)
         if urlsplit(url).hostname in BILI:
             with public_media(url,stop,emit,quality,profile) as (page,video,audio,expected,_):
@@ -286,14 +369,24 @@ def download(url,dest,stop,emit,quality=0,profile=None,auto_name=False):
                 transfer_tracks(page,video,audio,v,a,stop,emit)
             emit('download_stage','正在合并音视频轨道…')
             title=video.get('_title','')
-            remux(v,a,final,stop,title)
+            try:
+                remux(v,a,final,stop,title)
+            except (av.error.FFmpegError, ValueError, IndexError):
+                for marker in ('video.resume','audio.resume'):
+                    (root/marker).unlink(missing_ok=True)
+                raise
         else:
             direct(url,final,stop,emit)
             title=local_title(final) if auto_name else ''
         if auto_name and title:
             dest=candidate(dest.parent,title)
         check(stop);emit('download_stage','正在检查 MP4 的画面和音轨…')
-        validate(final,expected)
+        try:
+            validate(final,expected)
+        except (av.error.FFmpegError, ValueError, IndexError):
+            for marker in ('video.resume','audio.resume','ready.resume'):
+                (root/marker).unlink(missing_ok=True)
+            raise
         if urlsplit(url).hostname in BILI:
             with av.open(str(final)) as media:
                 actual=media.streams.video[0]

@@ -9,6 +9,7 @@ def session(name):
 def infer(net,x):
     return net.run(None,{net.get_inputs()[0].name:np.ascontiguousarray(x,dtype=np.float32)})[0]
 def check(stop):
+    if hasattr(stop,'gate'):stop.gate()
     if stop.is_set():raise InterruptedError()
 def separate(src,out,stop,emit):
     emit('status','加载 Kim Vocal 2 · 本地人声分离')
@@ -45,6 +46,7 @@ def separate(src,out,stop,emit):
             done+=count
             pcm=rate.resample_chunk(snd,last=last)
             w.writeframesraw((pcm.clip(-1,1)*32767).astype('<i2').tobytes())
+            emit('analysis_progress',('分离人声',done,int((container.duration or 0)*44100/1e6),0))
             emit('status',f'正在分离人声 · 已处理 {done/44100:.0f} 秒 / {int((container.duration or 0)/1e6)} 秒')
         block=[];size=0
         for f in frames():
@@ -108,10 +110,11 @@ def frames(container, start, stop):
             yield frame.time-origin, frame
 
 
-def subtitles(src,lines,stop,emit,top,precise=False,region=None):
+def subtitles(src,lines,stop,emit,top,precise=False,region=None,reader=None):
     check(stop)
-    emit('status','加载本地中文字幕识别模型…')
-    reader=Reader()
+    if reader is None:
+        emit('status','加载本地中文字幕识别模型…')
+        reader=Reader()
     fractions=(.5,.24,.76) if precise else (.52,)
     samples=[[[] for _ in fractions] for _ in lines]
     times=sorted((a+(b-a)*ratio if precise else a+min((b-a)*ratio,3.5),i,k)
