@@ -125,6 +125,8 @@ class Popup(library.Fixtures):
         view = w.collection
         view.filters[1][0].click()
         self.assertEqual(len(view.ids), 1)
+        self.assertTrue(view.reveal.isVisible())
+        view.reveal.click()
         self.assertIn('食べる', view.answer.toPlainText())
         w.switch(1)
 

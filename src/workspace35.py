@@ -55,7 +55,7 @@ class Workspace:
         self.preferences.setToolTip('导入选项与讲解设置')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.4','tag'),None,*self.nav,None,self.tools,self.preferences)
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.4.1','tag'),None,*self.nav,None,self.tools,self.preferences)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)

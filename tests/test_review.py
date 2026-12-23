@@ -28,6 +28,33 @@ class Schedule(library.Fixtures):
         self.assertEqual([review.schedule(4,i)[0] for i in range(4)],[0,5,8,12])
         self.assertEqual(review.schedule(64,3),(90,90*86400))
 
+    def test_expanding_word_intervals(self):
+        days = 0
+        for expected in (1,2,4,7,15,30,60,90,90):
+            days = review.schedule(days,2,word=True)[0]
+            self.assertEqual(days,expected)
+        self.assertEqual([review.schedule(0,i,word=True)[1] for i in range(4)],
+                         [600,1800,86400,172800])
+        self.assertEqual([review.schedule(8,i,word=True)[0] for i in range(4)],[0,7,15,30])
+        self.assertEqual(review.schedule(7,1,word=True)[0],4)
+
+    def test_local_day_and_retry(self):
+        db = self.old_db()
+        late = int(datetime(2026,12,31,23,56).timestamp())
+        review.grade_card(db,1,1,late)
+        entry = review.entries(db)[0]
+        self.assertEqual(datetime.fromtimestamp(entry['due']),datetime(2027,1,2))
+        self.assertFalse(list(review.matches([entry],3,'',entry['due']-1)))
+        self.assertEqual(len(list(review.matches([entry],3,'',entry['due']))),1)
+        review.grade_card(db,1,0,late)
+        self.assertEqual(review.entries(db)[0]['due'],late+600)
+        review.grade_card(db,1,1,late+600)
+        self.assertEqual(review.entries(db)[0]['due'],late+2400)
+        with db:
+            db.execute("UPDATE cards SET word='',days=4")
+        review.grade_card(db,1,2,late)
+        self.assertEqual(review.entries(db)[0]['due'],late+8*86400)
+
     def test_legacy_and_atomic_write(self):
         db = self.old_db()
         self.assertEqual(review.stats(db),([0]*7,0,0))
@@ -35,13 +62,13 @@ class Schedule(library.Fixtures):
         self.assertFalse(review.log_exists(db))
         review.grade_card(db,1,2,500)
         r = db.execute('SELECT * FROM cards').fetchone()
-        self.assertEqual((r['days'],r['due'],r['sound'],r['note']),(8,500+8*86400,b'\1\2\3','笔记'))
+        self.assertEqual((r['days'],r['due'],r['sound'],r['note']),(7,int(datetime.combine(date.fromtimestamp(500)+timedelta(days=7),datetime.min.time()).timestamp()),b'\1\2\3','笔记'))
         db.execute("""CREATE TRIGGER reject BEFORE UPDATE ON cards
                       BEGIN SELECT RAISE(ABORT,'test'); END""")
         with self.assertRaises(sqlite3.Error):
             review.grade_card(db,1,0,1000)
         self.assertEqual(len(review.history(db,1)),1)
-        self.assertEqual(review.entries(db)[0]['days'],8)
+        self.assertEqual(review.entries(db)[0]['days'],7)
 
     def test_history_and_streak_survive_backup(self):
         db = self.old_db()
@@ -95,21 +122,24 @@ class Page(library.Fixtures):
         self.assertIn('1 句',p.learned.text())
         p.filters[1][0].click()
         self.assertEqual(len(p.ids),1)
+        p.reveal.click()
         self.assertEqual(p.occurrence.count(),2)
         self.assertIn('食べる',p.answer.toPlainText())
         self.assertIn('语法讲解',p.answer.toPlainText())
         p.occurrence.setCurrentIndex(1)
+        p.reveal.click()
         self.assertTrue(p.card['sound'])
         audio_id = p.selected_id
         p.grades[3][0].click()
         cards = {r['id']:r for r in review.entries(p.db)}
-        self.assertEqual(cards[audio_id]['days'],4)
-        self.assertEqual(sum(r['days'] for r in cards.values()),4)
+        self.assertEqual(cards[audio_id]['days'],2)
+        self.assertEqual(sum(r['days'] for r in cards.values()),2)
         self.assertEqual(p.due_count,1)
         self.assertEqual(p.selected_id,audio_id)
+        p.reveal.click()
         p.enqueue.click()
         self.assertEqual(p.due_count,2)
-        self.assertEqual(p.card['days'],4)
+        self.assertEqual(p.card['days'],2)
         p.audio.click()
         self.wait_for(p.player.isPlaying)
         w.nav[1].click()
@@ -119,6 +149,7 @@ class Page(library.Fixtures):
         self.assertEqual(w.edit.text(),'ご飯を食べた。')
         w.nav[3].click()
         self.assertEqual(p.selected_id,audio_id)
+        p.reveal.click()
         self.assertIn('很简单',p.answer.toPlainText())
         p.examples.click()
         self.assertEqual(w.pages.currentIndex(),2)
@@ -154,7 +185,9 @@ class Page(library.Fixtures):
         w.keep_note(1,'后来保存的讲解')
         w.switch(3)
         p.filters[1][0].click()
+        p.reveal.click()
         p.occurrence.setCurrentIndex(1)
+        p.reveal.click()
         self.assertIn('后来保存的讲解',p.answer.toPlainText())
         p.open_line(QUrl('lesson'))
         self.wait_for(lambda:w.player.isPlaying() and w.player.position()>4050)
@@ -162,6 +195,60 @@ class Page(library.Fixtures):
         self.assertEqual(w.lines.currentRow(),1)
         self.assertIsNone(p.db)
         w.release_media()
+
+    def test_click_blank_area(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import Qt,QPoint
+        self.seed()
+        p = self.page
+        for mode in (0,1):
+            p.choose_mode(mode)
+            self.app.processEvents()
+            self.assertTrue(p.reveal.isVisible())
+            self.assertGreater(p.reveal.height(),200)
+            self.assertFalse(p.answer.toPlainText())
+            self.assertNotIn('吃',p.list.item(0).text()+p.list.item(0).toolTip())
+            self.assertFalse(p.grades[2][0].isEnabled())
+            p.grade(2)
+            self.assertFalse(review.log_exists(p.db))
+            QTest.mouseClick(p.reveal,Qt.LeftButton,pos=QPoint(18,25))
+            self.assertIn('语法讲解',p.answer.toPlainText())
+            self.assertTrue(all(b.isEnabled() and b.isVisible() for b,_ in p.grades))
+        p.occurrence.setCurrentIndex(1)
+        self.assertTrue(p.reveal.isVisible())
+        self.assertFalse(p.answer.toPlainText())
+        self.assertFalse(p.grades[2][0].isEnabled())
+
+    def test_missing_meaning(self):
+        w,p = self.w,self.page
+        w.save_card('manual','',0,0,'食べる。','','',b'',('食べる','たべる','食べる','动词',''))
+        with patch.object(w,'definitions',return_value=([('食べる','たべる','吃')],'')) as lookup:
+            w.switch(3)
+            lookup.assert_not_called()
+            p.reveal.click()
+            self.assertIn('词典参考 · 吃',' '.join(p.answer.toPlainText().split()))
+            self.assertEqual(p.card['meaning'],'')
+
+    def test_daily_word_filter(self):
+        self.seed()
+        p = self.page
+        self.w.save_card('manual','',0,0,'文章','','',b'')
+        p.refresh()
+        p.choose_mode(3)
+        self.assertEqual(len(p.ids),3)
+        p.words_only.click()
+        self.assertEqual(len(p.ids),2)
+        for _ in range(2):
+            self.assertTrue(p.reveal.isVisible())
+            self.assertEqual(p.cover_title.text(),p.card['word'])
+            p.reveal.click()
+            self.assertEqual([d.text() for _,d in p.grades],['10 分钟','30 分钟','1 天','2 天'])
+            p.grades[2][0].click()
+        self.assertFalse(p.ids)
+        self.assertIn('下次复习',p.empty.text())
+        p.words_only.click()
+        self.assertEqual(len(p.ids),1)
+        self.assertFalse(p.card['word'])
 
     def test_empty_and_search(self):
         self.w.nav[3].click()

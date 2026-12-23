@@ -13,7 +13,7 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QStackedWidget, QListWidget, QTextBrowser, QSizePolicy,
                                QMessageBox, QApplication, QComboBox)
-from design import panel, label, button, row, Choice
+from design import panel, label, button, row, Choice, Check
 from twilight import Landscape, icon, IRIS
 from examples352 import STATES, learning_state, lines
 from word_forms import forms
@@ -138,6 +138,8 @@ class ReviewPage(QWidget):
         image.setContentsMargins(20,14,20,16)
         image.addStretch()
         self.cover_title = label('收藏回听','heroTitle')
+        self.cover_title.setWordWrap(True)
+        self.cover_title.setMaximumHeight(88)
         image.addWidget(self.cover_title)
         self.cover_hint = label('空格  ·  播放或暂停','white')
         image.addWidget(self.cover_hint)
@@ -161,7 +163,10 @@ class ReviewPage(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.setPlaceholderText('搜日语、读音、原形或中文')
         self.search.addAction(icon('search'),QLineEdit.LeadingPosition)
-        row(v,self.heading,self.search).setStretch(1,1)
+        self.words_only = Check('只练单词')
+        self.words_only.setToolTip('只看已到期的单词和表达，按日语词面回忆意思')
+        self.words_only.toggled.connect(self.filter_rows)
+        row(v,self.heading,self.search,self.words_only).setStretch(1,1)
         self.list = QListWidget()
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
@@ -189,8 +194,15 @@ class ReviewPage(QWidget):
         self.answer.setOpenLinks(False)
         self.answer.anchorClicked.connect(self.open_line)
         v.addWidget(self.answer,1)
-        self.reveal = button('看答案',self.show_answer,'go')
-        v.addWidget(self.reveal)
+        self.reveal = button('点击空白处查看意思',self.show_answer)
+        self.reveal.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
+        self.reveal.setStyleSheet('''
+            QPushButton {background:white;color:#74789a;border:1px dashed #e2e3f1;
+                         border-radius:14px;font-size:15px;padding:8px}
+            QPushButton:hover, QPushButton:focus {background:#f8f8ff;color:#5752c6;border-color:#c2bfed}
+            QPushButton:pressed {background:#f0efff}
+        ''')
+        v.addWidget(self.reveal,1)
         self.examples = button('查真实例句',self.find_examples,'ghost')
         self.enqueue = button('加入今日复习',self.add_today,'ghost')
         self.delete = button('移除',self.remove,'ghost')
@@ -266,6 +278,7 @@ class ReviewPage(QWidget):
         self.by_id = {r['id']:r for r in self.rows}
         now = int(time.time())
         self.due_count = sum(r['due']<=now for r in self.rows)
+        self.words_only.setText(f"只练单词 {sum(bool(r['word']) and r['due']<=now for r in self.rows)}")
         self.future = min((r['due'] for r in self.rows if r['due']>now),default=None)
         counts = (len(self.rows),len(self.groups),sum(not r['word'] for r in self.rows),
                   self.due_count,sum(bool(r['due']) and not r['days'] for r in self.rows),
@@ -289,7 +302,11 @@ class ReviewPage(QWidget):
                     or self.player.playbackState()==QMediaPlayer.PausedState and not self.finished_clip):
                 return
             try:
-                self.refresh(self.selected_id)
+                current = self.selected_id
+                revealed = self.answer.isVisible()
+                self.refresh(current)
+                if revealed and current is not None and self.selected_id==current and self.reveal.isVisible():
+                    self.show_answer()
             except sqlite3.Error:
                 self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
 
@@ -303,6 +320,8 @@ class ReviewPage(QWidget):
     def filter_rows(self, *_, preferred=None):
         if self.db is None:
             return
+        self.words_only.setVisible(self.mode==3)
+        only_words = self.mode==3 and self.words_only.isChecked()
         for i,(btn,count) in enumerate(self.filters):
             btn.setChecked(i==self.mode)
         self.stop()
@@ -311,16 +330,21 @@ class ReviewPage(QWidget):
         self.ids = []
         index = 0
         preferred_row = self.by_id.get(preferred)
-        for i,r in enumerate(review.matches(self.rows,self.mode,self.search.text(),int(time.time()))):
-            if self.mode==3:
+        now = int(time.time())
+        for i,r in enumerate(review.matches(self.rows,self.mode,self.search.text(),now,only_words)):
+            if only_words:
+                text = f"{i+1:02d}    {r['word']}"
+            elif self.mode==3:
                 text = f'听力练习  {i+1:02d}' if r['lesson']!='manual' else f'文字练习  {i+1:02d}'
             elif self.mode==1:
                 n = len(self.groups[review.key(r)])
-                text = f"{r['base'] or r['word']}    ·    {n} 句    {r['meaning'] or r['line']}"
+                text = f"{r['base'] or r['word']}    ·    {n} 句"
                 if preferred_row and review.key(preferred_row)==review.key(r):
                     r = preferred_row
             else:
-                text = ('词   '+r['word']+'     ·     ' if r['word'] else '句   ')+r['line']
+                text = '词   '+r['word'] if r['word'] else '句   '+r['line']
+                if r['word'] and r['lesson']!='manual':
+                    text += '    ·    '+r['line']
             if r['id']==preferred:
                 index = i
             self.ids.append(r['id'])
@@ -341,9 +365,11 @@ class ReviewPage(QWidget):
             if not self.rows:
                 text = '在精听室收藏单词或句子，回到这里复习。'
             elif self.mode==3 and not self.search.text().strip():
-                text = '已完成当前复习'
-                if self.future:
-                    text += '\n下次复习  '+review.when(self.future,time.time())
+                text = '当前没有到期单词' if only_words else '已完成当前复习'
+                future = min((r['due'] for r in self.rows if r['due']>now
+                              and (not only_words or r['word'])),default=None)
+                if future:
+                    text += '\n下次复习  '+review.when(future,now)
             self.empty.setText(text)
             self.selected_id = self.card = None
             self.display()
@@ -379,11 +405,19 @@ class ReviewPage(QWidget):
 
     def display(self):
         r = self.card
-        blind = self.mode==3 and bool(r)
+        blind = bool(r and (r['word'] or self.mode==3))
+        self.answer.clear()
+        self.answer.setVisible(not blind)
+        for action in (self.examples,self.enqueue,self.delete):
+            action.setVisible(not blind)
         self.target = None
         self.source.clear()
+        self.cover_title.setToolTip('')
         self.source.setToolTip("")
         self.occurrence.hide()
+        self.occurrence.blockSignals(True)
+        self.occurrence.clear()
+        self.occurrence.blockSignals(False)
         self.reveal.setVisible(blind)
         self.examples.setEnabled(False)
         self.delete.setEnabled(bool(r) and not blind)
@@ -411,17 +445,18 @@ class ReviewPage(QWidget):
             source = f'{at//60:02d}:{at%60:02d}   ·   '+source
         self.source.setText(source)
         self.source.setToolTip(source)
-        self.cover_title.setText('听力练习' if blind and r['sound'] else '收藏回听' if r['sound'] else '文字卡片')
+        listening = self.mode==3 and not self.words_only.isChecked() and bool(r['sound'])
+        title = '听力练习' if listening else r['word'] or '收藏回听'
+        self.cover_title.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        self.cover_title.setText(title)
+        self.cover_title.setToolTip(title)
         self.cover_hint.setText('空格  ·  播放或暂停' if r['sound'] else '此条没有关联音频')
         state = learning_state(r['days'],r['due'])
         self.state.setText(state)
         self.state.setStyleSheet(f'background:{STATES[state]};color:#343451;padding:5px 10px;border-radius:6px')
         self.next_due.setText(review.when(r['due'],time.time()))
         if blind:
-            tip = '先听存档，试着回忆原句和意思。' if r['sound'] else '试着回忆这个词的意思。'
-            prompt = '听一听，这句说了什么？' if r['sound'] else r['word']
-            self.answer.setHtml(paragraph('今日复习',IRIS,14,True)+paragraph(prompt,size=20,bold=True)
-                                +paragraph(tip,'#666c8c'))
+            self.reveal.setText('点击空白处查看意思' if r['word'] else '点击空白处查看原句和意思')
         else:
             self.show_answer()
 
@@ -430,7 +465,11 @@ class ReviewPage(QWidget):
         if not r or self.db is None:
             return
         self.reveal.hide()
+        self.answer.show()
+        for action in (self.examples,self.enqueue,self.delete):
+            action.show()
         self.delete.setEnabled(True)
+        self.assess.setText('这个词记得怎么样？' if r['word'] else '本句记得怎么样？')
         self.assess.show()
         self.examples.setEnabled(True)
         self.enqueue.setEnabled(r['due']>time.time())
@@ -439,7 +478,7 @@ class ReviewPage(QWidget):
             b.show()
             delay.show()
             b.setEnabled(True)
-            delay.setText(review.delay_text(*review.schedule(r['days'],grade)))
+            delay.setText(review.delay_text(*review.schedule(r['days'],grade,word=bool(r['word']))))
         group = self.groups.get(review.key(r),[])
         if len(group)>1 and self.mode in (0,1):
             self.occurrence.blockSignals(True)
@@ -456,7 +495,13 @@ class ReviewPage(QWidget):
         if r['word']:
             body += paragraph(r['word'],size=23,bold=True)
             body += paragraph('    '.join(x for x in (r['kana'],r['pos']) if x),'#6b718f',13)
-            body += paragraph(r['meaning'])
+            meaning = r['meaning']
+            if not meaning:
+                word = tuple(r[k] or '' for k in ('word','kana','base','pos','meaning'))
+                hits,_ = self.host.definitions(word,word[2] or word[0])
+                meaning = ('词典参考  ·  '+hits[0][2].splitlines()[0] if hits and hits[0][2]
+                           else '暂无中文释义，可结合例句回忆。')
+            body += paragraph(meaning)
             body += heading('收藏原句')
         body += paragraph(r['line'],size=17,bold=True)+paragraph(r['zh'],'#555b80')
         note = '' if r['note']=='等待讲解…' else r['note']
@@ -488,7 +533,7 @@ class ReviewPage(QWidget):
         if log:
             for at,grade,days in log:
                 stamp = datetime.fromtimestamp(at).strftime('%m/%d %H:%M')
-                body += paragraph(f'{stamp}    {review.GRADES[grade]}    ·    '+review.delay_text(days,600),
+                body += paragraph(f'{stamp}    {review.GRADES[grade]}    ·    '+review.delay_text(days,review.HARD_RETRY if grade==1 else review.RETRY),
                                   '#666c8c',13)
         else:
             body += paragraph(f"原复习间隔 {r['days']} 天" if r['days'] else '尚无评分记录','#717692',13)
@@ -529,7 +574,7 @@ class ReviewPage(QWidget):
             delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()))
             self.host.refresh_vocabulary()
             self.refresh(following)
-            self.host.status.setText(f'{review.GRADES[grade]}    ·    {delay}后再次复习')
+            self.host.status.setText(f'{review.GRADES[grade]}    ·    下次复习间隔  {delay}')
         except (sqlite3.Error, ValueError):
             self.host.status.setText('复习进度保存失败，请检查收藏库')
 
