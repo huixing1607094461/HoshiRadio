@@ -45,7 +45,8 @@ import re
 import shutil
 import threading
 from PySide6.QtCore import QLockFile,QTimer
-from PySide6.QtWidgets import QCheckBox,QMessageBox
+from PySide6.QtWidgets import QMessageBox
+from design import Check
 
 def data_root():
     return Path(os.environ['LOCALAPPDATA'])/'Hasu'/'BiliLogin'
@@ -144,7 +145,7 @@ class BiliAccount:
         self.logging_in=self.checking_account=False
         self.profile_lock=None
         self.account_state=None
-        self.remember=QCheckBox('记住登录')
+        self.remember=Check('记住登录')
         self.remember.setChecked(True)
         self.remember.setToolTip('在当前 Windows 用户下保留絵星☆放送部独立的 Edge 会话。共用电脑可在登录前取消勾选。')
         self.login_btn=btn('B 站登录',self.account_action)

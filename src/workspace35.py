@@ -1,0 +1,476 @@
+"""Library, player and notebook integration."""
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+from design import Choice, Check
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtWidgets import *
+from PySide6.QtMultimedia import QMediaPlayer
+
+from design import STYLE, label, panel, row, button
+from twilight import Emblem, icon, IRIS, INK
+from shelf import Library
+from courses import read, write, cue_key, content, update_info
+from archive35 import backup, restore
+from teaching_settings import TeachingSettings
+from recording import HOME
+
+
+class Workspace:
+    def layout35(self):
+        if QApplication.style().objectName().lower()!='fusion':
+            QApplication.setStyle('Fusion')
+        self.setObjectName('root')
+        self.setStyleSheet(STYLE)
+        size=self.screen().availableGeometry()
+        self.resize(min(1330,size.width()-36),min(880,size.height()-66))
+        self.book={}
+        self.lesson_dir=None
+        self.info={}
+        self.resume_at=None
+        self.processing=False
+        self.archiving=False
+        self.last_state=None
+        self.status=label('就绪','muted')
+        self.status.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        self.status.setToolTip('查看当前任务状态')
+        self.pending=label('','muted')
+        outer=QVBoxLayout(self)
+        outer.setContentsMargins(0,0,0,10)
+        outer.setSpacing(10)
+        nav,top=panel(0,0,'nav')
+        top.setContentsMargins(24,12,24,12)
+        outer.addWidget(nav)
+        self.nav=[]
+        for i,(title,symbol) in enumerate([('节目库','shelf'),('精听室','wave'),('搜台词','search')]):
+            b=button(' '+title,lambda _,j=i:self.switch(j),'navTab',symbol)
+            b.setCheckable(True)
+            self.nav.append(b)
+        self.preferences=button('',self.options_dialog,'icon','settings')
+        self.preferences.setToolTip('导入选项与讲解设置')
+        self.tools=button('',self.file_menu,'icon','archive')
+        self.tools.setToolTip('学习备份与导出')
+        self.new_program=button(' 导入节目',self.import_now,'go','plus')
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5','tag'),None,*self.nav,
+            button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences,self.new_program)
+        content_box=QVBoxLayout()
+        content_box.setContentsMargins(16,0,16,0)
+        outer.addLayout(content_box,1)
+        self.pages=QStackedWidget()
+        content_box.addWidget(self.pages,1)
+        self.shelf=Library(self,HOME)
+        self.pages.addWidget(self.shelf)
+        studio=QWidget()
+        self.pages.addWidget(studio)
+        self.pages.addWidget(self.shelf.search_page)
+        v=QVBoxLayout(studio)
+        v.setContentsMargins(0,0,0,0)
+        v.setSpacing(9)
+        self.source=QLineEdit()
+        self.source.setPlaceholderText('粘贴 B 站链接、MP4 直链，或拖入本地文件')
+        self.source.addAction(icon('link','#787ca1'),QLineEdit.LeadingPosition)
+        self.start=button('导入录播',self.begin,'go')
+        self.end=button('停止识别',self.halt)
+        self.end.setEnabled(False)
+        self.init_download(button)
+        self.options=()
+        self.sourcebar=QWidget()
+        bar=QVBoxLayout(self.sourcebar)
+        bar.setContentsMargins(0,0,0,0)
+        row(bar,self.source,self.local_btn,self.login_btn,self.remember,self.save_video,self.start,self.end).setStretch(0,1)
+        v.addWidget(self.sourcebar)
+        self.follow=Check('跟随播放')
+        self.follow.setChecked(True)
+        self.review=Check('只看待核对')
+        self.review.toggled.connect(self.filter)
+        self.make_settings()
+        self.base_split=sp=QSplitter()
+        sp.setHandleWidth(12)
+        v.addWidget(sp,1)
+        self.lines=QListWidget()
+        self.init_studio(sp,button)
+        side,box=panel(16,9)
+        self.ocrline=QLineEdit()
+        self.ocrline.setPlaceholderText('可补充中文，修改自动保存')
+        self.ocrline.textEdited.connect(self.save_zh)
+        self.termslabel=label('','muted')
+        self.termslabel.setMaximumHeight(24)
+        self.termslabel.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        self.edit=QLineEdit()
+        self.edit.setObjectName('jp')
+        self.edit.setPlaceholderText('选中一句台词，或输入日语')
+        self.edit.textChanged.connect(self.note_visibility)
+        self.learned=button('标为已学',self.mark)
+        self.learned.setCheckable(True)
+        self.learned.setEnabled(False)
+        row(box,label('本句精读','title'),None,self.learned,button('收藏本句',lambda:self.bookmark(),'ghost','save'))
+        box.addWidget(self.edit)
+        self.raw=label('编辑日文后，请点「保存校正」','hint')
+        self.raw.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        box.addWidget(self.raw)
+        box.addWidget(self.ocrline)
+        box.addWidget(self.termslabel)
+        self.init_practice(self.practice_bar,box,side,button)
+        row(box,button('回听',self.play),button('循环',lambda:self.play(True)),button('停止',self.silence),
+            button('重识别',self.retry),button('保存校正',self.correct))
+        self.lines.itemDoubleClicked.connect(lambda _:self.play())
+        self.explain=button('讲解此句',self.manual,'go')
+        row(box,label('句子讲解','head'),None,button('AI 校对',self.proof),self.explain)
+        self.notes=QPlainTextEdit()
+        self.notes.setReadOnly(True)
+        self.notes.setMinimumHeight(70)
+        self.notes.setPlaceholderText('选择台词，点击「讲解此句」。生成的讲解会保存在本机。\n\n使用云端服务会发送台词、上下文、字幕及匹配词条，可能计费。')
+        box.addWidget(self.notes,1)
+        row(box,button('讲解设置',self.options_dialog,'ghost'),button('复制提问词',self.copy,'ghost'),
+            button('听分离人声',self.clean_play,'ghost'))
+        sp.addWidget(side)
+        sp.setSizes([785,500])
+        sp.setChildrenCollapsible(False)
+        foot=QHBoxLayout()
+        foot.setContentsMargins(26,0,26,0)
+        foot.addWidget(self.status,1)
+        foot.addWidget(self.pending)
+        outer.addLayout(foot)
+        self.focus_mode=button('专注',None,'ghost','focus')
+        self.focus_mode.setCheckable(True)
+        self.focus_mode.toggled.connect(self.focus_layout)
+        self.practice_bar.addWidget(self.focus_mode)
+        self.player.mediaStatusChanged.connect(self.media_ready)
+        self.pulse=QTimer(self)
+        self.pulse.timeout.connect(self.checkpoint)
+        self.pulse.start(4000)
+        self.switch(0)
+        if self.teaching.failed_read:
+            self.status.setText('旧讲解设置暂时无法读取，请检查当前 Windows 用户。')
+
+    def make_settings(self):
+        self.settings=QDialog(self)
+        d=self.settings
+        d.setWindowTitle('节目与讲解设置')
+        d.resize(620,540)
+        v=QVBoxLayout(d)
+        v.setContentsMargins(24,22,24,22)
+        v.setSpacing(12)
+        self.device=Choice()
+        self.device.addItems(['GPU · Turbo','CPU · Turbo'])
+        self.force=Check('重新分析')
+        self.vocal=Check('分离人声（较慢）')
+        self.ocr=Choice()
+        self.ocr.addItems(['中文字幕 OCR · 下方 30%','字幕在下方 50%','字幕在全画面','关闭字幕 OCR'])
+        self.group=Choice()
+        self.audio_only=Check('仅分析音频')
+        self.audio_only.toggled.connect(self.ocr.setDisabled)
+        v.addWidget(label('导入与识别','title'))
+        row(v,self.device,self.ocr,self.audio_only)
+        row(v,self.vocal,self.force,None,label('词库范围'),self.group)
+        row(v,self.example_btn,self.open_download,button('学习缓存',self.folder),button('查词 / 编辑词库',self.dictionary))
+        v.addSpacing(10)
+        self.provider=Choice()
+        self.provider.addItems(['本机 Ollama','DeepSeek','自定义'])
+        self.url=QLineEdit()
+        self.url.setPlaceholderText('接口地址')
+        self.model=QLineEdit()
+        self.model.setPlaceholderText('模型名称')
+        self.key=QLineEdit()
+        self.key.setEchoMode(QLineEdit.Password)
+        self.auto=Check('自动逐句讲解')
+        row(v,label('讲解设置','title'),None,self.auto)
+        row(v,self.provider,self.model)
+        v.addWidget(self.url)
+        v.addWidget(self.key)
+        sl=QHBoxLayout()
+        v.addLayout(sl)
+        self.teaching=TeachingSettings(self,sl,button)
+        tips=label('API Key 由当前 Windows 用户加密保存。更改地址会清空该服务的密钥。\n云端讲解和校对会发送台词、前文、字幕参考及匹配词条，可能计费。','muted')
+        tips.setWordWrap(True)
+        v.addWidget(tips)
+        self.settings_msg=label('','muted')
+        self.settings_msg.setWordWrap(True)
+        row(v,self.settings_msg,None,button('完成',d.accept,'go'))
+
+    def options_dialog(self):
+        self.settings_msg.setText('原设置无法读取。填写后点保存可替换旧文件。' if self.teaching.failed_read else '')
+        self.settings.exec()
+        self.teaching.flush()
+
+    def switch(self,index):
+        if (self.downloading or self.processing) and index!=1:
+            self.nav[1].setChecked(True)
+            if index<len(self.nav):self.nav[index].setChecked(False)
+            self.status.setText('当前任务完成或取消后可切换页面')
+            return
+        if index!=1:
+            self.checkpoint()
+            self.silence()
+        if index==0:
+            self.shelf.refresh()
+            if not self.shelf.skipped:
+                self.status.setText('拖入本地文件，或点击「导入节目」粘贴视频链接')
+        self.pages.setCurrentIndex(index)
+        for j,b in enumerate(self.nav):
+            b.setChecked(j==index)
+            b.setIcon(icon(('shelf','wave','search')[j],IRIS if j==index else INK))
+        if index==2:
+            self.shelf.text.setFocus()
+        elif index==1:
+            self.lines.setFocus()
+
+    def import_now(self):
+        self.switch(1)
+        self.focus_mode.setChecked(False)
+        self.status.setText('拖入文件或粘贴链接。识别选项与自动讲解可在右上角设置中调整。')
+        self.source.setFocus()
+        self.source.selectAll()
+
+    def focus_layout(self,on):
+        self.sourcebar.setVisible(not on)
+        self.script_frame.setVisible(not on and not self.hidden_answers)
+        self.focus_mode.setText('退出专注' if on else '专注')
+
+    def captions(self,*_):
+        i=self.lines.currentRow()
+        mode=self.subtitle_mode.currentIndex()
+        show=not self.hidden_answers and i in self.cues and mode!=3
+        self.jp_caption.setText(self.rows[i][1] if show and mode!=2 else '')
+        self.zh_caption.setText(self.zh[i] if show and mode!=1 else '')
+        for w in (self.jp_caption,self.zh_caption):
+            w.setVisible(bool(w.text()))
+            w.setToolTip(w.text())
+
+    def file_menu(self):
+        menu=QMenu(self)
+        for name,fn in [('导出日语 SRT',self.srt),('导出讲解笔记',self.save),
+                        ('备份学习数据…',lambda:self.archive(False)),('恢复学习备份…',lambda:self.archive(True))]:
+            menu.addAction(name,fn)
+        menu.exec(self.tools.mapToGlobal(self.tools.rect().bottomLeft()))
+
+    def release_media(self):
+        self.silence()
+        self.resume_at=None
+        self.player.setSource(QUrl())
+
+    def archive(self, restoring):
+        if not self.available() or self.checking_account:
+            return
+        self.checkpoint()
+        if getattr(self,'book_dirty',False):return
+        self.shelf.stopped_search()
+        if restoring:
+            path=QFileDialog.getOpenFileName(self,'恢复本机学习备份','','学习备份 (*.zip)')[0]
+            if not path or QMessageBox.question(self,'确认恢复','仅打开自己创建的可信备份。将先备份当前数据，再覆盖同名文件（包括收藏库和词库）。其余课程保留。完成后请重新启动。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+                return
+            self.release_media()
+        else:
+            default=HOME/datetime.now().strftime('学习备份-%Y%m%d-%H%M%S.zip')
+            path=QFileDialog.getSaveFileName(self,'备份课程、讲解、收藏及词库，不含原片和密钥',str(default),'学习备份 (*.zip)')[0]
+            if not path:
+                return
+        self.archiving=True
+        self.progress=QProgressDialog('正在校验并恢复…' if restoring else '正在备份学习数据…','',0,0,self)
+        self.progress.setWindowTitle('本地学习数据')
+        self.progress.setCancelButton(None)
+        self.progress.setWindowModality(Qt.ApplicationModal)
+        self.progress.setWindowFlags(Qt.Dialog|Qt.CustomizeWindowHint|Qt.WindowTitleHint)
+        self.progress.show()
+        self.setEnabled(False)
+        def job():
+            try:
+                result=(restore if restoring else backup)(HOME,Path(path))
+                self.emit('archive',(restoring,result or path,None))
+            except Exception as e:
+                self.emit('archive',(restoring,None,str(e)[:160]))
+        threading.Thread(target=job,daemon=True).start()
+
+    def archive_done(self,restoring,path,error):
+        self.progress.close()
+        self.setEnabled(True)
+        self.archiving=False
+        if error:
+            QMessageBox.warning(self,'操作未完成',error)
+            if restoring and self.wav:
+                self.player.setSource(QUrl.fromLocalFile(str(Path(self.active or self.wav).resolve())))
+            return
+        if restoring:
+            self.lesson_dir=None
+            QMessageBox.information(self,'恢复完成',f'恢复前的自动备份位于\n{path}\n请重新启动程序。')
+            self.close()
+        else:
+            QMessageBox.information(self,'备份完成',f'已保存至\n{path}\n备份含个人学习资料，请妥善保管。')
+
+
+    def open_entry(self,entry,target=None):
+        if not self.available():
+            return
+        folder=entry['folder']
+        try:
+            lines,zh=content(entry)
+            path=entry.get('source','')
+            video=path if path and Path(path).is_file() and not entry.get('audio') else ''
+            wav=folder/'audio.wav'
+            if not wav.is_file():
+                raise ValueError('音频缓存已移动，请重新导入节目')
+            if not self.allow_switch():
+                return
+            self.source.setText(path)
+            self.processing=True
+            self.resume_at=None
+            self.open_video(video)
+            self.load(wav,lines,'节目库',video,zh,entry.get('clean',False),path,
+                      opening=entry,target=target)
+            if path and not video and not Path(path).is_file():
+                self.status.setText('原片已移动，正在使用音频缓存。可在节目卡片菜单中重新关联。')
+        except (OSError, ValueError, TypeError, IndexError) as e:
+            self.processing=False
+            QMessageBox.warning(self,'课程未能打开',str(e)[:180])
+
+    def prepare_course(self,wav,active,origin,clean,opening):
+        self.lesson_dir=wav.parent if wav.name=='audio.wav' and (wav.parent/'turbo10.json').exists() else None
+        self.info={}
+        self.book={}
+        self.saved_marks=set()
+        self.book_dirty=False
+        self.last_state=None
+        self.resume_at=None
+        if not self.lesson_dir:
+            return
+        try:
+            info=read(wav.with_name('course35.json'),{})
+            self.book=read(wav.with_name('notebook35.json'),{})
+            if not all(isinstance(v,dict) and isinstance(v.get('notes',{}),dict)
+                       and isinstance(v.get('zh',''),str) for v in self.book.values()):
+                raise ValueError('讲解文件格式无效')
+            if opening:
+                info.update({k:v for k,v in opening.items() if k in ('title','clean','source','audio')})
+                self.audio_only.setChecked(info.get('audio',False))
+                self.vocal.setChecked(clean)
+            else:
+                source=origin or active
+                if source and not str(source).startswith(('http:','https:')):
+                    info['source']=str(Path(source).resolve())
+                    info.setdefault('title',Path(source).stem)
+                info.update(clean=clean,audio=not bool(active))
+                if self.processing:
+                    top=self.options[-1] if self.options else self.analysis_options()[-1]
+                    info['ocr']=f'ocr-{top}.json' if top is not None and active else ''
+            self.info=info
+            self.saved_marks=set(info.get('learned',[]))
+            self.speed.setCurrentText(info.get('speed','1.0×'))
+            self.vol.setValue(int(info.get('volume',self.vol.value())))
+        except (OSError,ValueError,TypeError):
+            self.lesson_dir=None
+            QMessageBox.warning(self,'学习记录','节目资料读取异常。已暂停本期自动保存，原文件未改动。')
+
+    def started(self,target,auto):
+        self.processing=False
+        self.switch(1)
+        i=int(self.info.get('row',0)) if target is None else target
+        i=max(0,min(i,len(self.rows)-1))
+        self.syncing=True
+        self.lines.setCurrentRow(i)
+        self.syncing=False
+        title=self.info.get('title') or (Path(self.active).stem if self.active else '音频精听')
+        self.program_name.setText(title)
+        self.program_name.setToolTip(title)
+        self.showrow(i)
+        self.lines.scrollToItem(self.lines.item(i),QAbstractItemView.PositionAtCenter)
+        self.resume_at=(int(self.info.get('position',0)),target)
+        self.media_ready(self.player.mediaStatus())
+        self.checkpoint()
+        if auto and self.auto.isChecked():
+            for j in self.cues:
+                if not self.cues[j][-1] and not self.rows[j][2]:
+                    self.ask(j,True)
+
+    def media_ready(self,status):
+        if self.resume_at is None or status not in (QMediaPlayer.LoadedMedia,QMediaPlayer.BufferedMedia):
+            return
+        position,target=self.resume_at
+        self.resume_at=None
+        if target is not None:
+            course=self.course
+            def replay():
+                if (self.course==course and self.lines.currentRow()==target
+                        and self.pages.currentIndex()==1 and not self.archiving):
+                    self.play()
+            QTimer.singleShot(0,replay)
+        elif position:
+            self.syncing=True
+            follow=self.follow.isChecked()
+            self.follow.setChecked(False)
+            self.player.setPosition(min(position,max(0,self.player.duration()-1)))
+            self.follow.setChecked(follow)
+            self.syncing=False
+
+    def checkpoint(self):
+        if not self.lesson_dir or self.processing or self.archiving or not self.cues:
+            return
+        if self.book_dirty:
+            self.save_book()
+        i=self.lines.currentRow()
+        if i<0:
+            i=self.info.get('row',0)
+        position=self.resume_at[0] if self.resume_at else self.player.position()
+        state=dict(row=i, position=position, speed=self.speed.currentText(),
+                   volume=self.vol.value(), learned=sorted(self.saved_marks))
+        if state==self.last_state:
+            return
+        changes={k:v for k,v in self.info.items() if k in ('source','clean','title','audio','ocr')}
+        if self.last_state is not None:
+            changes={}
+        changes.update(state,updated=time.time(),updated_by_user=True)
+        try:
+            self.info=update_info(self.lesson_dir,changes)
+            self.last_state=state
+        except (OSError,ValueError):
+            self.status.setText('进度写入失败，请检查课程目录权限')
+
+    def key_at(self,i):
+        a,_,raw,_=self.cues[i]
+        return cue_key(a,raw)
+
+    def mark(self,on):
+        i=self.lines.currentRow()
+        if i in self.cues:
+            (self.saved_marks.add if on else self.saved_marks.discard)(self.key_at(i))
+            self.checkpoint()
+            self.line_labels(i)
+
+    def line_labels(self,i):
+        self.learned.setEnabled(i in self.cues)
+        known=i in self.cues and self.key_at(i) in self.saved_marks
+        self.learned.setChecked(known)
+        self.learned.setText('✓ 已学' if known else '标为已学')
+        self.explain.setText('重新讲解' if i>=0 and self.rows[i][2] else '讲解此句')
+        self.captions()
+
+    def save_zh(self,value):
+        i=self.lines.currentRow()
+        if i not in self.cues:
+            return
+        self.zh[i]=value
+        self.lines.item(i).setToolTip(value)
+        self.captions()
+        self.book.setdefault(self.key_at(i),{})['zh']=value
+        self.save_book()
+
+    def save_book(self):
+        if not self.lesson_dir:
+            return
+        try:
+            write(self.lesson_dir/'notebook35.json',self.book)
+            self.book_dirty=False
+        except OSError:
+            self.book_dirty=True
+            self.status.setText('讲解或中文字幕保存失败，将自动重试')
+
+    def note_for(self,i):
+        if i in self.cues:
+            return self.book.get(self.key_at(i),{}).get('notes',{}).get(self.rows[i][1],'')
+        return ''
+
+    def keep_note(self,i,note):
+        if i in self.cues:
+            self.book.setdefault(self.key_at(i),{}).setdefault('notes',{})[self.rows[i][1]]=note
+            self.save_book()

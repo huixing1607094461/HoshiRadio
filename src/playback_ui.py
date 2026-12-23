@@ -20,6 +20,7 @@ class PlaybackKeys(QObject):
                 (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
             return False
         w = self.parent()
+        if w.pages.currentIndex()!=1:return False
         if (not isinstance(obj, QWidget) or obj.window() is not w
                 or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
             return False

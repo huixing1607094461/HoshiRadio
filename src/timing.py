@@ -1,4 +1,5 @@
 """Playback timing is kept separate from original timestamps and correction keys."""
+from design import Offset, Check
 from PySide6.QtWidgets import QCheckBox,QDoubleSpinBox,QLabel,QHBoxLayout,QPushButton
 from PySide6.QtCore import QUrl
 from PySide6.QtMultimedia import QMediaPlayer
@@ -12,13 +13,13 @@ class Timing:
     def init_timing(self,col,btn):
         self.ab_a=self.ab_b=None
         self.paused_at=None;self.last_pos=None
-        self.offset=QDoubleSpinBox()
+        self.offset=Offset()
         self.offset.setRange(-60,60);self.offset.setDecimals(1);self.offset.setSingleStep(.1)
         self.offset.setSuffix(' 秒');self.offset.setKeyboardTracking(False)
         self.offset.setToolTip('整期字幕偏移。正数推迟，负数提前。同步影响回听、收藏及 SRT。')
         self.offset.valueChanged.connect(self.shift_changed)
         self.offset.setEnabled(False)
-        self.pause_each=QCheckBox('逐句停');self.pause_each.toggled.connect(self.reset_step)
+        self.pause_each=Check('逐句停');self.pause_each.toggled.connect(self.reset_step)
         self.set_a=btn('设 A',lambda:self.mark_ab(True))
         self.set_b=btn('设 B',lambda:self.mark_ab(False))
         self.ab_toggle=QPushButton('A–B');self.ab_toggle.setCheckable(True)
@@ -66,7 +67,7 @@ class Timing:
         self.offset.setEnabled(True)
         if not self.active:
             self.player.setSource(QUrl.fromLocalFile(str(self.wav.resolve())))
-            self.stack.widget(0).setText('音频精听  ·  可逐句停或设 A–B 循环\n\n拖入本地视频可同步查看画面')
+            self.stack.widget(0).setText('音频精听')
     def bounds(self,i):
         a,b=self.cues[i][:2];shift=self.offset.value()
         start=max(0,a+shift)
@@ -98,8 +99,7 @@ class Timing:
         if idx>=len(self.ends) or self.ends[idx][0]>pos:return False
         end,i=self.ends[idx]
         self.player.pause();self.paused_at=i
-        if not self.review.isChecked() and not self.edit.hasFocus():
+        if not self.review.isChecked() and not self.edit.hasFocus() and not self.ocrline.hasFocus():
             self.syncing=True;self.lines.setCurrentRow(i);self.syncing=False
         self.status.setText('已在句尾暂停 · 点播放继续，或点重听')
         return True
-

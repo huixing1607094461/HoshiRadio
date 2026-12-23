@@ -1,3 +1,4 @@
+from design import Choice
 from PySide6.QtWidgets import *
 from PySide6.QtCore import Qt,QUrl,QTimer
 from PySide6.QtGui import QDesktopServices
@@ -11,6 +12,7 @@ from pathlib import Path
 def clock(ms):
     t=int(ms/1000)
     return f'{t//60:02d}:{t%60:02d}'
+from design import panel, label, row
 from timing import Timing
 class Studio(Timing):
     def init_studio(self,split,btn):
@@ -19,25 +21,40 @@ class Studio(Timing):
         self.terms=Terms()
         self.group.addItems(['全部']+sorted({r[0] for r in self.terms.rows}))
         self.group.currentTextChanged.connect(lambda:self.help_line(self.lines.currentRow()))
-        left=QSplitter(Qt.Vertical);split.addWidget(left)
-        screen=QWidget();col=QVBoxLayout(screen);col.setContentsMargins(0,0,0,0)
+        left=QSplitter(Qt.Vertical);left.setHandleWidth(9);split.addWidget(left)
+        screen,col=panel(12,5)
         self.video=Screen();self.video.setMinimumSize(270,140)
         self.video.setStyleSheet('background:#111a29')
         self.video.setAcceptDrops(False)
         self.player=QMediaPlayer(self);self.audio=QAudioOutput(self)
         self.player.setAudioOutput(self.audio);self.player.setVideoOutput(self.video.item)
         self.stack=QStackedWidget()
-        empty=QLabel('拖入本地视频\n\n播放画面  ·  逐句精听  ·  中文字幕校对')
-        empty.setAlignment(Qt.AlignCenter);empty.setStyleSheet('background:#17263c;color:#c6e5e5;font-size:13pt;border-radius:9px')
+        from twilight import Landscape
+        empty=Landscape(wide=True)
+        empty.setText('拖入视频开始精听')
+        empty.setAlignment(Qt.AlignVCenter|Qt.AlignLeft);empty.setStyleSheet('padding-left:30px;color:white;font-size:21px;font-weight:700;background:transparent')
         self.stack.addWidget(empty);self.stack.addWidget(self.video)
         self.download_panel = DownloadPanel()
         self.stack.addWidget(self.download_panel)
         col.addWidget(self.stack,1)
+        self.subtitle_mode=Choice()
+        self.subtitle_mode.addItems(['双语字幕','日语字幕','中文字幕','隐藏字幕'])
+        self.subtitle_mode.currentIndexChanged.connect(self.captions)
+        self.jp_caption=label('')
+        self.zh_caption=label('')
+        for widget,style in [(self.jp_caption,'font:600 17px "Yu Gothic UI";color:#272845'),(self.zh_caption,'font-size:14px;color:#676b92')]:
+            widget.setAlignment(Qt.AlignCenter)
+            widget.setWordWrap(True)
+            widget.setMaximumHeight(54)
+            widget.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+            widget.setStyleSheet(style)
+            widget.hide()
+            col.addWidget(widget)
         self.track=QSlider(Qt.Horizontal);self.track.setRange(0,0)
         self.timecode=QLabel('00:00 / 00:00')
         seek=QHBoxLayout();seek.addWidget(self.track,1);seek.addWidget(self.timecode);col.addLayout(seek)
         ctl=QHBoxLayout();self.pause=btn('播放',self.toggle_video)
-        self.speed=QComboBox();self.speed.addItems(['0.6×','0.8×','1.0×','1.2×','1.5×']);self.speed.setCurrentIndex(2)
+        self.speed=Choice();self.speed.addItems(['0.6×','0.8×','1.0×','1.2×','1.5×']);self.speed.setCurrentIndex(2)
         self.speed.currentTextChanged.connect(lambda s:self.player.setPlaybackRate(float(s[:-1])))
         self.vol=QSlider(Qt.Horizontal);self.vol.setRange(0,100);self.vol.setValue(70);self.vol.setMaximumWidth(90)
         self.vol.valueChanged.connect(lambda v:self.audio.setVolume(v/100));self.audio.setVolume(.7)
@@ -45,7 +62,21 @@ class Studio(Timing):
         self.volume_text = QLabel('音量 70%')
         self.vol.valueChanged.connect(lambda n:self.volume_text.setText(f'音量 {n}%'))
         for w in [self.pause,btn('−5 秒',lambda:self.seek(self.player.position()-5000)),btn('+5 秒',lambda:self.seek(self.player.position()+5000)),self.speed,self.volume_text,self.vol]:ctl.addWidget(w)
-        col.addLayout(ctl);self.init_timing(col,btn);left.addWidget(screen);left.addWidget(self.lines);left.setSizes([395,205]);left.setChildrenCollapsible(False)
+        self.pause.setObjectName('go')
+        ctl.addWidget(self.subtitle_mode)
+        col.addLayout(ctl)
+        self.init_timing(col,btn)
+        self.practice_bar=QHBoxLayout()
+        col.addLayout(self.practice_bar)
+        left.addWidget(screen)
+        self.script_frame,script=panel(10,4)
+        self.program_name=label('','muted')
+        self.program_name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        row(script,label('节目台词','head'),self.program_name,self.follow,self.review).setStretch(1,1)
+        script.addWidget(self.lines)
+        left.addWidget(self.script_frame)
+        left.setSizes([520,200])
+        left.setChildrenCollapsible(False)
         self.player.durationChanged.connect(lambda d:self.track.setRange(0,d))
         self.player.positionChanged.connect(self.advance)
         self.player.playbackStateChanged.connect(lambda *_:self.pause.setText('暂停' if self.player.isPlaying() else '播放'))
@@ -65,7 +96,7 @@ class Studio(Timing):
         self.source.setText(urls[0].toLocalFile());e.acceptProposedAction();self.begin()
     def open_video(self,path):
         self.clear_ab();self.last_pos=None;self.segment=None;self.player.stop()
-        self.stack.widget(0).setText('拖入本地视频  ·  或导入录播音频')
+        self.stack.widget(0).setText('拖入视频开始精听')
         self.stack.setCurrentIndex(int(bool(path)))
         self.player.setSource(QUrl.fromLocalFile(str(Path(path).resolve())) if path else QUrl())
         self.player.setPlaybackRate(float(self.speed.currentText()[:-1]))
@@ -90,11 +121,11 @@ class Studio(Timing):
                 if loop:self.player.setPosition(start)
                 else:self.player.pause();self.segment=None
             return
-        if not self.starts or not self.start.isEnabled():return
+        if not self.starts or not self.start.isEnabled() or self.processing:return
         if self.timing_tick(pos):return
         if not self.follow.isChecked() or self.review.isChecked():return
         i=bisect.bisect_right(self.starts,pos/1000-self.offset.value())-1
-        if i>=0 and i!=self.lines.currentRow() and not self.edit.hasFocus():
+        if i>=0 and i!=self.lines.currentRow() and not self.edit.hasFocus() and not self.ocrline.hasFocus():
             self.syncing=True
             self.lines.setCurrentRow(i)
             self.syncing=False
@@ -102,7 +133,8 @@ class Studio(Timing):
         if not hasattr(self,'ocrline'):return
         self.ocrline.setText(self.zh[i] if 0<=i<len(self.zh) else '')
         hits=self.matches(i)
-        self.termslabel.setText('  ·  '.join(f'{x[2]} {x[3]}' for x in hits[:3]) or '暂无匹配 · 可打开词库检索')
+        self.termslabel.setText('  ·  '.join(f'{x[2]} {x[3]}' for x in hits[:3]) or '暂无词库匹配')
+        self.termslabel.setToolTip(self.termslabel.text())
     def matches(self,i):
         if i not in self.cues:return []
         return self.terms.match(self.rows[i][1],self.zh[i] if i<len(self.zh) else '',self.group.currentText())
@@ -111,7 +143,7 @@ class Studio(Timing):
     def dictionary(self):
         d=QDialog(self);d.resize(850,560);d.setWindowTitle('LoveLive! 词库')
         layout=QVBoxLayout(d);q=QLineEdit();q.setPlaceholderText('输入中文译名、日文、罗马音、昵称、声优或歌名…')
-        g=QComboBox();g.addItems([self.group.itemText(i) for i in range(self.group.count())]);g.setCurrentText(self.group.currentText())
+        g=Choice();g.addItems([self.group.itemText(i) for i in range(self.group.count())]);g.setCurrentText(self.group.currentText())
         bar=QHBoxLayout();bar.addWidget(g);bar.addWidget(q,1);layout.addLayout(bar)
         table=QTableWidget(0,5);table.setHorizontalHeaderLabels(['企划','类型','日文','读音 / 罗马音','别名 / 检索词'])
         table.horizontalHeader().setStretchLastSection(True);table.setColumnWidth(2,210);table.setColumnWidth(3,180)
@@ -126,5 +158,3 @@ class Studio(Timing):
         custom=QPushButton('编辑自定义词库');custom.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(ROOT/'自定义词库.tsv'))))
         layout.addWidget(custom);self.terms=Terms();q.textChanged.connect(fill);g.currentTextChanged.connect(fill);fill();d.exec()
         self.help_line(self.lines.currentRow())
-
-

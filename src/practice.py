@@ -2,6 +2,7 @@
 from lexicon import Lexicon
 import sqlite3, re, wave, io, time
 from pathlib import Path
+from design import Choice, Percent, Check
 from PySide6.QtCore import Qt,QUrl,QTimer,Signal,QRectF
 from PySide6.QtGui import QColor,QPainter,QFont,QFontMetrics,QShortcut,QKeySequence
 from PySide6.QtWidgets import *
@@ -69,16 +70,16 @@ class Words(QWidget):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
         for i,(rect,run) in enumerate(zip(self.cells,self.runs)):
             selected=self.anchor>=0 and min(self.anchor,self.hover)<=i<=max(self.anchor,self.hover)
-            p.setPen(Qt.NoPen);p.setBrush(QColor('#a9dfd6' if selected else '#ceeae7' if i==self.hover else '#eaf6f3'))
+            p.setPen(Qt.NoPen);p.setBrush(QColor('#c5bfff' if selected else '#dcd9ff' if i==self.hover else '#f1f0fc'))
             p.drawRoundedRect(rect,6,6)
             if i in self.marked:p.fillRect(rect.adjusted(4,rect.height()-3,-4,-1),QColor('#c5842e'))
             x=rect.x()+7
             for word,kana,width in run:
                 r=QRectF(x,rect.y(),width,rect.height())
                 if self.ruby:
-                    p.setFont(self.fonts[1]);p.setPen(QColor('#207568'))
+                    p.setFont(self.fonts[1]);p.setPen(QColor('#6357b7'))
                     p.drawText(r.adjusted(0,1,0,-27),Qt.AlignCenter,kana)
-                p.setFont(self.fonts[0]);p.setPen(QColor('#153e43'))
+                p.setFont(self.fonts[0]);p.setPen(QColor('#272853'))
                 p.drawText(r.adjusted(0,17 if self.ruby else 0,0,0),Qt.AlignCenter,word)
                 x+=width
         p.end()
@@ -137,25 +138,24 @@ class Practice:
         self.words.selected.connect(self.explain_range)
         self.hits=[]
         self.grammar=btn('语法',lambda:self.explain_range(0,len(self.words.data)-1))
-        self.fine=QCheckBox('汉字注音');self.fine.setChecked(True)
+        self.fine=Check('汉字注音');self.fine.setChecked(True)
         self.fine.setToolTip('关闭时整词注音。若读音无法可靠拆分，保留整词读音。')
         self.fine.toggled.connect(self.annotate)
         self.word_scroll=scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(self.words)
         scroll.setMinimumHeight(65);scroll.setMaximumHeight(122)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setStyleSheet('QScrollArea{border:1px solid #d4e4e5;border-radius:7px} QWidget{background:white}')
-        self.ruby=QCheckBox('假名');self.ruby.setChecked(True)
+        self.ruby=Check('假名');self.ruby.setChecked(True)
         self.ruby.toggled.connect(self.annotate)
         head=QHBoxLayout()
         head.addWidget(QLabel('点词 / 拖选'),1);head.addWidget(self.grammar);head.addWidget(self.ruby);head.addWidget(self.fine)
-        head.addWidget(btn('收藏本句',lambda:self.bookmark()))
         box.addLayout(head);box.addWidget(scroll)
         self.edit.textChanged.connect(self.annotate)
-        self.blind=QCheckBox('盲听  F8')
-        self.mask=QCheckBox('遮字幕')
-        self.top=QSpinBox();self.top.setRange(0,99);self.top.setValue(72);self.top.setSuffix('%')
-        self.height_pct=QSpinBox();self.height_pct.setRange(1,100);self.height_pct.setValue(28);self.height_pct.setSuffix('%')
-        bar=QHBoxLayout()
+        self.blind=Check('盲听  F8')
+        self.mask=Check('遮字幕')
+        self.top=Percent();self.top.setRange(0,99);self.top.setValue(72);self.top.setSuffix('%')
+        self.height_pct=Percent();self.height_pct.setRange(1,100);self.height_pct.setValue(28);self.height_pct.setSuffix('%')
+        bar=outer
         self.reveal=btn('按住看答案',lambda:None)
         self.reveal.setEnabled(False)
         self.reveal.pressed.connect(lambda:self.blind_view(False))
@@ -163,13 +163,16 @@ class Practice:
         self.blind.toggled.connect(self.switch_blind)
         for w in [self.mask,self.top,self.height_pct]:
             (w.toggled if w==self.mask else w.valueChanged).connect(self.update_band)
-        for w in [self.blind,self.reveal,self.mask,QLabel('上沿'),self.top,QLabel('高度'),self.height_pct]:
+        for w in [self.blind,self.reveal,self.mask]:
             bar.addWidget(w)
+        config=QHBoxLayout()
+        for w in [QLabel('遮罩上沿'),self.top,QLabel('高度'),self.height_pct]:
+            config.addWidget(w)
+        self.settings.layout().insertLayout(4,config)
         bar.addStretch()
-        for s,fn in [('上一句',lambda:self.step(-1)),('重听',lambda:self.play()),('下一句',lambda:self.step(1)),('收藏与复习',self.collection)]:
+        for s,fn in [('上一句',lambda:self.step(-1)),('重听',lambda:self.play()),('下一句',lambda:self.step(1))]:
             bar.addWidget(btn(s,fn))
-        outer.addLayout(bar)
-        QShortcut(QKeySequence('F8'),self,activated=self.blind.toggle)
+        QShortcut(QKeySequence('F8'),self,activated=lambda:self.blind.toggle() if self.pages.currentIndex()==1 else None)
         self.hidden_answers=False
         self.db_path=ROOT/'收藏.sqlite3'
     def step(self,delta):
@@ -181,7 +184,8 @@ class Practice:
         self.reveal.setEnabled(on);self.blind_view(on)
     def blind_view(self,on):
         self.hidden_answers=on
-        self.side.setVisible(not on);self.lines.setVisible(not on)
+        self.side.setVisible(not on);self.script_frame.setVisible(not on and not self.focus_mode.isChecked())
+        self.captions()
         self.mask.setEnabled(not self.blind.isChecked())
         self.update_band()
     def update_band(self,*_):
@@ -246,10 +250,17 @@ class Practice:
         content.append('句型按文字匹配，请结合原声判断。词典首义仅供参考。\nJMdict © EDRDG · 中文 © Y1Z · CC BY-SA 4.0')
         text.setPlainText('\n\n'.join(content))
         save_options.append((phrase,reading,phrase,'语块','\n'.join(lines)))
-        select=QComboBox();select.setMinimumContentsLength(15);select.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        select=Choice();select.setMinimumContentsLength(15);select.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         for s,_,base,pos,_ in save_options:select.addItem('收藏'+pos+'  ·  '+base[:48])
         v.addWidget(select)
         row=QHBoxLayout();v.addLayout(row)
+        find=QPushButton('在其他节目中查例句')
+        def elsewhere():
+            d.accept()
+            self.switch(2)
+            self.shelf.text.setText(phrase)
+            self.shelf.search()
+        find.clicked.connect(elsewhere);v.addWidget(find)
         play=QPushButton('回听原句');play.clicked.connect(lambda:self.play());row.addWidget(play)
         save=QPushButton('收藏所选与原句');save.setObjectName('go');row.addWidget(save)
         save.clicked.connect(lambda:d.accept() if self.bookmark(save_options[select.currentIndex()]) else None)
@@ -301,6 +312,13 @@ class Practice:
             if self.bookmark((*saved_word[:4],gloss)):d.accept()
         save=QPushButton('收藏生词和原句');save.setObjectName('go')
         save.clicked.connect(save_word);v.addWidget(save)
+        find=QPushButton('在其他节目中查例句')
+        def elsewhere():
+            d.accept()
+            self.switch(2)
+            self.shelf.text.setText(saved_word[2] or saved_word[0])
+            self.shelf.search()
+        find.clicked.connect(elsewhere);v.addWidget(find)
         play=QPushButton('回听原句');play.clicked.connect(lambda:self.play());v.addWidget(play)
         d.exec()
     def connect_cards(self):
@@ -351,7 +369,7 @@ class Cards(QDialog):
         self.db=db;self.setWindowTitle('收藏与复习');self.resize(860,650)
         v=QVBoxLayout(self)
         h=QHBoxLayout();v.addLayout(h)
-        self.kind=QComboBox();self.kind.addItems(['全部收藏','生词','句子','今日复习'])
+        self.kind=Choice();self.kind.addItems(['全部收藏','生词','句子','今日复习'])
         self.search=QLineEdit();self.search.setPlaceholderText('搜日语、读音、原形或中文')
         self.count=QLabel()
         for w in (self.kind,self.search,self.count):h.addWidget(w)

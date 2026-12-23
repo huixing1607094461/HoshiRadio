@@ -41,87 +41,20 @@ def cue(t):
     ms=round(t*1000);return stamp(ms//1000)+f',{ms%1000:03d}'
 from studio import Studio
 from playback_ui import PlaybackKeys
-from teaching_settings import TeachingSettings
+from workspace35 import Workspace
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.4.3'
+APP_VERSION = '3.5.0'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
-class Window(VideoImport,Practice,Studio,QWidget):
+class Window(Workspace,VideoImport,Practice,Studio,QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(WINDOW_TITLE)
-        self.resize(1300,880)
-        self.setStyleSheet('''QWidget{font: 10.5pt "Microsoft YaHei UI";color:#25334a;background:#f1f5f9}
-        QLineEdit,QListWidget,QPlainTextEdit,QComboBox{background:white;border:1px solid #ced8e5;border-radius:6px;padding:5px}
-        QPushButton{background:#e0e9f5;border:0;padding:5px 10px;border-radius:6px}
-        QPushButton:hover{background:#c9d9ee} QPushButton#go{background:#126d66;color:white}
-        QPushButton:disabled{color:#94a3b8;background:#e8edf3}
-        QListWidget::item{padding:9px} QListWidget::item:selected{background:#d5f2eb;color:#13574d}
-        QPlainTextEdit{font-size:12pt}''')
-        v=QVBoxLayout(self);v.setContentsMargins(14,9,14,9);v.setSpacing(6)
-        def row(*widgets):
-            h=QHBoxLayout()
-            for w in widgets:h.addWidget(w)
-            v.addLayout(h)
-        def btn(s,fn):
-            b=QPushButton(s);b.clicked.connect(fn);return b
-        title=QLabel(f'{APP_NAME} {APP_VERSION}   /   视频精学');title.setStyleSheet('font:bold 17pt "Microsoft YaHei UI";color:#11635d')
-        self.auto=QCheckBox('自动逐句讲解')
-        self.follow=QCheckBox('跟随播放');self.follow.setChecked(True)
-        row(title,self.follow,self.auto,btn('导出笔记',self.save))
-        self.source=QLineEdit();self.source.setPlaceholderText('拖入文件，或粘贴 B 站视频链接 / MP4 直链')
-        self.start=btn('导入录播',self.begin);self.start.setObjectName('go')
-        self.end=btn('停止识别',self.halt);self.end.setEnabled(False)
-        self.init_download(btn)
-        row(self.source,self.local_btn,self.login_btn,self.remember,self.save_video,self.start,self.end)
-        self.device=QComboBox();self.device.addItems(['GPU · Turbo','CPU · Turbo'])
-        self.force=QCheckBox('重新分析')
-        self.review=QCheckBox('只看待核对')
-        self.review.toggled.connect(self.filter)
         self.cues={};self.wav=None;self.tmp=tempfile.TemporaryDirectory()
-        row(self.device,self.force,self.example_btn,self.open_download,self.review,btn('导出 SRT',self.srt),btn('学习缓存',self.folder))
-        self.vocal=QCheckBox('分离人声（较慢）')
-        self.ocr=QComboBox();self.ocr.addItems(['中文字幕 OCR · 下方 30%','字幕在下方 50%','字幕在全画面','关闭字幕 OCR'])
-        self.group=QComboBox()
-        self.audio_only=QCheckBox('仅分析音频')
-        self.audio_only.setToolTip('选本地视频时，不加载画面或 OCR。取消勾选再导入可切回视频精学。')
-        self.audio_only.toggled.connect(self.ocr.setDisabled)
-        row(self.audio_only,self.ocr,self.vocal,QLabel('词库范围'),self.group,btn('查词 / 编辑词库',self.dictionary))
-        self.settings=QWidget();sl=QHBoxLayout(self.settings);sl.setContentsMargins(0,0,0,0)
-        cfg=btn('讲解设置',lambda:self.settings.setVisible(not self.settings.isVisible()))
-        v.itemAt(0).layout().insertWidget(1,cfg)
-        self.provider=QComboBox();self.provider.addItems(['本机 Ollama','DeepSeek','自定义'])
-        self.url=QLineEdit('http://127.0.0.1:11434/v1/chat/completions')
-        self.model=QLineEdit('qwen3:4b');self.model.setMaximumWidth(155)
-        self.key=QLineEdit();self.key.setEchoMode(QLineEdit.Password);self.key.setMaximumWidth(190)
-        for w in (self.provider,self.url,self.model,self.key):sl.addWidget(w)
-        v.addWidget(self.settings);self.settings.hide()
-        row(QLabel('双击台词回放  ·  橙色待核对  ·  OCR 和分离均在本地运行。云端讲解或校对将发送台词、上下文、OCR 及相关词条，可能计费。'))
-        sp=QSplitter();self.lines=QListWidget();self.init_studio(sp,btn)
-        side=QWidget();box=QVBoxLayout(side);box.setContentsMargins(10,0,0,0)
-        self.ocrline=QLineEdit();self.ocrline.setPlaceholderText('暂无硬字幕参考，可手动粘贴或修改本句中文')
-        self.termslabel=QLabel();self.termslabel.setWordWrap(True);self.termslabel.setStyleSheet('color:#117269')
-        box.addWidget(QLabel('中文字幕参考  /  仅供核对'));box.addWidget(self.ocrline);box.addWidget(self.termslabel)
-        box.addWidget(QLabel('日语听写  /  修改后点保存校正'))
-        self.edit=QLineEdit();self.edit.textChanged.connect(self.note_visibility);self.edit.setPlaceholderText('选中左侧台词后可修正听写，也可直接粘贴日语')
-        box.addWidget(self.edit)
-        self.init_practice(v,box,side,btn)
-        actions=QHBoxLayout()
-        for label,fn in [('▶ 回听',self.play),('循环',lambda:self.play(True)),('停止播放',self.silence),('单句重识别',self.retry),('保存校正',self.correct)]:
-            actions.addWidget(btn(label,fn))
-        box.addLayout(actions)
-        self.raw=QLabel('先选本地视频，再双击台词循环练习。');self.raw.setWordWrap(True)
-        box.addWidget(self.raw)
-        self.lines.itemDoubleClicked.connect(lambda _:self.play())
-        h=QHBoxLayout();h.addWidget(btn('AI 辅助校对',self.proof));h.addWidget(btn('讲解此句',self.manual));h.addWidget(btn('复制提问词',self.copy));h.addWidget(btn('听分离人声',self.clean_play));box.addLayout(h)
-        self.notes=QPlainTextEdit();self.notes.setMinimumHeight(60);self.notes.setReadOnly(True);self.notes.setPlaceholderText('在「讲解设置」里配置模型，再点「讲解此句」或「AI 辅助校对」。\n\n没有模型或 API Key 时，选一句台词，点击「复制提问词」，粘贴到聊天窗口即可。')
-        box.addWidget(self.notes,1);sp.addWidget(side);sp.setSizes([720,550]);sp.setChildrenCollapsible(False);v.addWidget(sp,1)
-        self.status=QLabel('拖入本地视频即可播放和分析 · 点击「讲解设置」配置模型');self.status.setWordWrap(True);self.pending=QLabel()
-        row(self.status,self.pending)
+        self.layout35()
         self.rows=[];self.events=queue.Queue();self.tasks=queue.Queue();self.stop=threading.Event()
-        self.teaching = TeachingSettings(self, sl, btn)
         self.playback_keys = PlaybackKeys(self)
         self.lines.currentRowChanged.connect(self.showrow)
         self.auto.toggled.connect(self.toggle)
@@ -136,13 +69,16 @@ class Window(VideoImport,Practice,Studio,QWidget):
         f=QFileDialog.getOpenFileName(self,'选择视频或音频')[0]
         if f:self.source.setText(f);self.begin()
     def example(self):
-        self.source.setText('https://www.bilibili.com/video/BV1q94y157fr/')
+        self.settings.accept();self.import_now();self.source.setText('https://www.bilibili.com/video/BV1q94y157fr/')
     def folder(self):
         d=HOME/'lessons';d.mkdir(exist_ok=True);QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
-    def load(self,wav,lines,mode,active="",zh=None,clean=False,origin=""):
+    def load(self,wav,lines,mode,active="",zh=None,clean=False,origin="",opening=None,target=None):
+        if not self.processing:self.checkpoint()
+        self.processing=True
+        self.prepare_course(wav,active,origin,clean,opening)
         self.card_source=origin or active
         self.course+=1;self.requests.clear()
-        self.active=active;self.zh=zh or [""]*len(lines);self.clean=clean;self.starts=[a[0] for a in lines]
+        self.active=active;self.zh=list(zh) if zh else [""]*len(lines);self.clean=clean;self.starts=[a[0] for a in lines]
         self.silence();self.lines.clear();self.rows.clear();self.cues.clear();self.boundary=0
         self.wav=wav;self.ends=[];self.restore_timing();self.review.setChecked(False);self.follow.setChecked(False)
         saved=wav.with_name('edits.json')
@@ -152,11 +88,14 @@ class Window(VideoImport,Practice,Studio,QWidget):
             key=str(a)+'|'+text
             line=edits.get(key,text)
             self.cues[i]=(a,b,text,flag and key not in edits)
-            self.add(stamp(a),line,auto=True)
+            record=self.book.get(key,{})
+            self.zh[i]=record.get('zh',self.zh[i])
+            self.add(stamp(a),line,record.get('notes',{}).get(line,''),auto=True)
             if self.cues[i][-1]:
                 item=self.lines.item(i);item.setText('⚑ '+item.text());item.setForeground(QColor('#b04915'))
-        self.refresh_times();self.showrow(0);self.follow.setChecked(True)
+        self.refresh_times();self.follow.setChecked(True)
         self.status.setText(f'{mode}  ·  {len(lines)} 段  /  {sum(c[-1] for c in self.cues.values())} 段待核对')
+        self.started(target,opening is None)
     def filter(self,on):
         for i in range(len(self.rows)):self.lines.item(i).setHidden(on and not self.cues.get(i,[False])[-1])
         j=next((i for i in range(len(self.rows)) if not self.lines.item(i).isHidden()),-1)
@@ -177,6 +116,7 @@ class Window(VideoImport,Practice,Studio,QWidget):
                 for kind in ('note','candidate'):self.requests.pop((j,kind),None)
                 if j<len(self.rows) and self.rows[j][2]=='等待讲解…':self.rows[j][2]=''
         self.rows[i][1]=line
+        self.rows[i][2]=self.note_for(i)
         if i+1<len(self.rows):self.rows[i+1][3]=line
         item=self.lines.item(i);item.setText(stamp(self.bounds(i)[0])+'   '+line);item.setForeground(QColor('#126d66'))
         self.showrow(i);self.status.setText('已保存到本机，原始听写保留在上方')
@@ -237,12 +177,18 @@ class Window(VideoImport,Practice,Studio,QWidget):
         if self.downloading:self.download_panel.waiting('正在取消下载…')
         self.stop.set();self.status.setText('正在取消并清理临时文件…' if self.downloading else '正在停止，最后一小段可能未识别')
     def closeEvent(self,e):
+        if self.archiving:e.ignore();return
         if self.checking_account:
             self.close_after=True;self.status.setText('正在关闭登录验证窗口…');e.ignore();return
         if self.logging_in:
             self.close_after=True;self.stop.set();self.status.setText('正在关闭登录窗口…');e.ignore();return
         if self.downloading:
             self.close_after=True;self.halt();e.ignore();return
+        self.checkpoint()
+        if getattr(self,'book_dirty',False) and QMessageBox.question(self,'保存未完成','讲解或字幕尚未写入磁盘。放弃本次更改并退出？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+            e.ignore();return
+        self.pulse.stop()
+        self.shelf.stopped_search();self.shelf.serial+=1
         self.teaching.flush()
         self.end_session()
         self.silence();self.player.setSource(QUrl());self.stop.set();self.generation+=1;e.accept()
@@ -253,7 +199,6 @@ class Window(VideoImport,Practice,Studio,QWidget):
         self.lines.addItem(t+'   '+line)
         if i<len(self.zh):self.lines.item(i).setToolTip(self.zh[i])
         if self.follow.isChecked() or not auto or not i:self.lines.setCurrentRow(i)
-        if auto and self.auto.isChecked() and not self.cues[i][-1]:self.ask(i,True)
     def demo(self):
         self.add('示例','え、もう始まったの？','【意思】咦，已经开始了吗？听起来有些意外。\n\n【跟读】え / もう / はじまったの？\n\n【词语】もう　已经\n始まる（はじまる）　开始\n\n【语法】始まる → 始まった，表示已经发生。句尾的「の？」用来向熟人确认情况。\n\n【试说】え、もう終（お）わったの？\n咦，已经结束了吗？')
     def showrow(self,i):
@@ -262,6 +207,7 @@ class Window(VideoImport,Practice,Studio,QWidget):
         self.raw.setText(('待核对  ·  ' if self.cues[i][-1] else '原稿  ·  ')+self.cues[i][2][:140] if i in self.cues else '')
         if i<0:self.edit.clear();self.notes.clear()
         if i>=0:self.edit.setText(self.rows[i][1]);self.notes.setPlainText(self.rows[i][2])
+        self.line_labels(i)
     def copy(self):
         QApplication.clipboard().setText(PROMPT+'\n目标句：'+self.edit.text()+'\n仅供核对：'+json.dumps(self.context(self.lines.currentRow()),ensure_ascii=False));self.status.setText('已复制提问词和台词')
     def note_visibility(self,text):
@@ -289,8 +235,10 @@ class Window(VideoImport,Practice,Studio,QWidget):
             self.correct()
             if self.rows[i][1]!=s:return
         elif i<0 or self.rows[i][1]!=s:self.add('手动',s);i=len(self.rows)-1
+        if self.note_for(i) and QMessageBox.question(self,'重新讲解','已保存本句讲解。重新请求可能产生费用，成功后会替换本句讲解。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         self.ask(i,False)
     def ask(self,i,auto):
+        if self.rows[i][2]=='等待讲解…':return
         self.rows[i][2]='等待讲解…'
         if i==self.lines.currentRow():self.notes.setPlainText('等待讲解…')
         self.tasks.put((i,self.generation if auto else None,tuple(x.text().strip() for x in (self.url,self.model,self.key)),self.rows[i][1],self.rows[i][3],self.context(i),False,self.issue(i,'note')))
@@ -301,17 +249,23 @@ class Window(VideoImport,Practice,Studio,QWidget):
                 try:self.emit('candidate',(i,ticket,s,teach(c,s,p,context,True)))
                 except Exception as e:self.emit('status','校对失败，请检查讲解设置 · '+type(e).__name__)
                 self.tasks.task_done();continue
+            ok=False
             if g is not None and g!=self.generation:out='已取消，可手动讲解'
             else:
-                try:out=teach(c,s,p,context)
+                try:out=teach(c,s,p,context);ok=True
                 except Exception as e:
                     out='讲解失败，请检查接口、模型名称和密钥，或使用「复制提问词」。\n'+type(e).__name__
                     if g is not None:self.generation+=1;self.emit('disable',None);g=None
-            self.emit('note',(i,ticket,out,g));self.tasks.task_done()
+            self.emit('note',(i,ticket,out,g,ok));self.tasks.task_done()
     def tick(self):
-        self.pending.setText(f'共 {len(self.rows)} 句   待讲解 {self.tasks.unfinished_tasks}')
+        if self.pages.currentIndex()==0:
+            self.pending.setText(f'本地节目  {len(self.shelf.entries)}  期')
+        else:
+            self.pending.setText(f'共 {len(self.rows)} 句   待讲解 {self.tasks.unfinished_tasks}')
+        if self.status.toolTip()!=self.status.text():self.status.setToolTip(self.status.text())
         while not self.events.empty():
             k,v=self.events.get()
+            if k=='archive':self.archive_done(*v);continue
             if k=='download_progress':
                 if self.downloading and not self.stop.is_set():
                     self.download_panel.transfer(*v)
@@ -333,6 +287,8 @@ class Window(VideoImport,Practice,Studio,QWidget):
                 else:self.status.setText('没有可用候选，或已切换、修改台词。')
             if k=='status':self.status.setText(v)
             if k=='done':
+                aborted=self.processing
+                self.processing=False
                 self.busy(False)
                 if self.wav and self.lines.isVisible() and self.focusWidget() in (self.source,None):
                     self.lines.setFocus()
@@ -341,11 +297,18 @@ class Window(VideoImport,Practice,Studio,QWidget):
                     if expected!=self.player.source():
                         self.open_video(self.active)
                         if not self.active:self.player.setSource(expected)
+                        if aborted:
+                            self.resume_at=(self.info.get('position',0),None)
+                            self.media_ready(self.player.mediaStatus())
             if k=='disable':self.auto.setChecked(False)
             if k=='note':
-                i,ticket,n,g=v
+                i,ticket,n,g,ok=v
                 if not self.current_request(i,'note',ticket):continue
-                if g is not None and g!=self.generation:n='已取消，可手动讲解'
+                if ok:self.keep_note(i,n)
+                else:
+                    self.status.setText(n)
+                    n=self.note_for(i) or n
+                if i==self.lines.currentRow():self.explain.setText('重新讲解' if ok or self.note_for(i) else '讲解此句')
                 self.rows[i][2]=n
                 if i==self.lines.currentRow() and self.edit.text().strip()==self.rows[i][1]:self.notes.setPlainText(n)
     def save(self):
@@ -384,7 +347,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.4.3 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.5.0 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -395,7 +358,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.4.3 OK · official QR and password login controls, guest status'
+                    result='3.5.0 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -409,7 +372,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.4.3 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.5.0 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -454,7 +417,7 @@ if __name__=='__main__':
                 if dialog.player.position()>200:break
             assert dialog.player.hasVideo() and dialog.player.position()>0
             dialog.stop();dialog.close();db.close()
-            result=str(('3.4.3 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str(('3.5.0 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:
@@ -471,6 +434,3 @@ if __name__=='__main__':
         (HOME/'test-result.txt').write_text(result,encoding='utf8')
     else:
         win.show();win.restore_account();sys.exit(app.exec())
-
-
-

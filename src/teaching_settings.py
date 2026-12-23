@@ -139,10 +139,14 @@ class TeachingSettings:
             save_settings(self.path, self.active, self.profiles)
         except (OSError, AttributeError, KeyError):
             self.window.status.setText('加密保存失败，当前设置仅在本次运行有效，请检查用户目录权限。')
+            self.window.settings_msg.setText(self.window.status.text())
             return
         self.failed_read = self.dirty = False
         if explicit:
             self.window.status.setText('讲解设置已加密保存到当前 Windows 用户。')
+
+        if explicit:
+            self.window.settings_msg.setText(self.window.status.text())
 
     def clear_key(self):
         self.window.key.setText('')
@@ -150,3 +154,4 @@ class TeachingSettings:
         self.flush(explicit=True)
         if not self.dirty:
             self.window.status.setText('已清除当前服务的 API Key。')
+            self.window.settings_msg.setText(self.window.status.text())

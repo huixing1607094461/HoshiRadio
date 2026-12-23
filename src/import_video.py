@@ -6,6 +6,7 @@ from PySide6.QtCore import QUrl,QTimer
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QPushButton,QLabel,
                                QLineEdit,QFileDialog,QComboBox,QMessageBox)
+from design import Choice
 from recording import HOME,run,public_url
 from download import parse_link,worker,BILI,list_qualities,TIERS
 from urllib.parse import urlsplit
@@ -27,7 +28,7 @@ class SaveDialog(QDialog):
         self.path.setToolTip(str(path));line.addWidget(self.path,1)
         change=QPushButton('更改位置…');change.clicked.connect(self.choose);line.addWidget(change)
         self.setup_quality(box,path,url)
-        self.mode=QComboBox()
+        self.mode=Choice()
         self.mode.addItems(['下载后进行视频精学','下载后仅分析音频','仅下载，稍后学习'])
         box.addWidget(self.mode)
         self.hint=QLabel();self.hint.setWordWrap(True);self.hint.setMinimumHeight(48)
@@ -50,7 +51,7 @@ class SaveDialog(QDialog):
         self.base_path=Path(path)
         self.custom_path=False
         self.checking=False;self.dismiss=False
-        self.quality=QComboBox()
+        self.quality=Choice()
         self.quality.addItem('可用最高（自动）',0)
         self.is_bili=urlsplit(url).hostname in BILI
         if not self.is_bili:return
@@ -155,7 +156,12 @@ class VideoImport(BiliAccount):
             self.status.setText('请先等当前下载、分析或讲解完成');return False
         return True
     def allow_switch(self):
-        return not self.rows or QMessageBox.question(self,'更换录播','导入成功后会替换当前笔记，确认已导出？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+        if self.lesson_dir:
+            self.checkpoint()
+            i=self.lines.currentRow()
+            if not self.book_dirty and (i<0 or self.edit.text()==self.rows[i][1]) and len(self.rows)==len(self.cues):
+                return True
+        return not self.rows or QMessageBox.question(self,'更换录播','存在未保存的文字或手动笔记，继续切换？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
     def choose_download(self):
         if self.checking_account:
             self.status.setText('正在验证 B 站登录，请稍后再试');return
@@ -179,6 +185,8 @@ class VideoImport(BiliAccount):
             if not dest.is_file():self.status.setText('该位置是文件夹，请指定 MP4 文件名');return
             self.source.setText(str(dest));self.launch_analysis(str(dest),mode,self.options);return
         self.silence()
+        self.switch(1)
+        self.focus_mode.setChecked(False)
         self.previous_page = self.stack.currentWidget()
         self.download_panel.waiting('正在准备下载…')
         self.stack.setCurrentWidget(self.download_panel)
@@ -225,9 +233,14 @@ class VideoImport(BiliAccount):
         self.launch_analysis(s,AUDIO if self.audio_only.isChecked() else VIDEO,self.analysis_options())
     def launch_analysis(self,s,mode,options):
         self.silence()
+        self.checkpoint()
+        self.processing=True
+        self.resume_at=None
+        self.options=options
+        self.switch(1)
+        self.focus_mode.setChecked(False)
         self.audio_only.setChecked(mode==AUDIO)
         self.open_video('' if mode==AUDIO or s.startswith(('http://','https://')) else s)
         self.busy(True)
         self.status.setText('正在读取音轨，跳过画面 OCR…' if mode==AUDIO else '正在导入录播…')
         threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO),daemon=True).start()
-
