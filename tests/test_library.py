@@ -171,7 +171,6 @@ class Interface(Fixtures):
         from PySide6.QtTest import QTest
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QPushButton
-        from practice import Cards
         w=self.launch()
         w.shelf.continue_top()
         self.wait_for(lambda:w.player.duration()>0)
@@ -180,11 +179,10 @@ class Interface(Fixtures):
         self.assertTrue(w.bookmark())
         db=w.connect_cards()
         self.addCleanup(db.close)
-        view=Cards(w,db)
-        self.addCleanup(view.close)
-        view.setAttribute(Qt.WA_DontShowOnScreen)
+        w.switch(3)
+        view=w.collection
+        self.assertIs(w.pages.currentWidget(),view)
         view.sound.setMuted(True)
-        view.show()
         buttons={b.text():b for b in view.findChildren(QPushButton)}
         for name in ('回看原片','听存档'):
             button=buttons[name]

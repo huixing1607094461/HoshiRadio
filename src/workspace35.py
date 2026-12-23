@@ -1,4 +1,5 @@
 """Library, player and notebook integration."""
+import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -12,6 +13,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from design import STYLE, label, panel, row, button
 from twilight import Emblem, icon, IRIS, INK
 from shelf import Library
+from review_ui import ReviewPage
 from courses import read, write, content, update_info
 from archive35 import backup, restore
 from teaching_settings import TeachingSettings
@@ -45,7 +47,7 @@ class Workspace:
         top.setContentsMargins(24,12,24,12)
         outer.addWidget(nav)
         self.nav=[]
-        for i,(title,symbol) in enumerate([('节目库','shelf'),('精听室','wave'),('搜台词','search')]):
+        for i,(title,symbol) in enumerate([('节目库','shelf'),('精听室','wave'),('搜台词','search'),('收藏与复习','save')]):
             b=button(' '+title,lambda _,j=i:self.switch(j),'navTab',symbol)
             b.setCheckable(True)
             self.nav.append(b)
@@ -53,8 +55,7 @@ class Workspace:
         self.preferences.setToolTip('导入选项与讲解设置')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.3.1','tag'),None,*self.nav,
-            button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences)
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.4','tag'),None,*self.nav,None,self.tools,self.preferences)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
@@ -131,6 +132,8 @@ class Workspace:
         sp.addWidget(side)
         sp.setSizes([785,500])
         sp.setChildrenCollapsible(False)
+        self.collection=ReviewPage(self)
+        self.pages.addWidget(self.collection)
         foot=QHBoxLayout()
         foot.setContentsMargins(26,0,26,0)
         foot.addWidget(self.status,1)
@@ -211,11 +214,16 @@ class Workspace:
         self.teaching.flush()
 
     def switch(self,index):
-        if (self.downloading or self.processing or self.analyzing) and index!=1:
-            self.nav[1].setChecked(True)
+        if (self.downloading or self.processing or self.analyzing) and index not in (1,3):
+            self.nav[self.pages.currentIndex()].setChecked(True)
             if index<len(self.nav):self.nav[index].setChecked(False)
             self.status.setText('当前任务完成或取消后可切换页面')
             return
+        if self.pages.currentIndex()==3:
+            if index==3:
+                self.nav[3].setChecked(True)
+                return
+            self.collection.leave()
         if index!=1:
             self.checkpoint()
             self.silence()
@@ -224,11 +232,22 @@ class Workspace:
             if not self.shelf.skipped:
                 self.status.setText('拖入本地文件，或在上方粘贴视频链接')
         if index!=2:self.shelf.stop_preview()
+        if index==3:
+            try:
+                self.collection.enter()
+                self.status.setText('空格播放或暂停  ·  双击回听  ·  每条例句独立复习')
+            except (sqlite3.Error,OSError,ValueError):
+                self.collection.leave()
+                self.nav[3].setChecked(False)
+                self.status.setText('收藏暂时无法打开，请检查收藏库与目录权限')
+                return
         self.pages.setCurrentIndex(index)
         for j,b in enumerate(self.nav):
             b.setChecked(j==index)
-            b.setIcon(icon(('shelf','wave','search')[j],IRIS if j==index else INK))
-        if index==2:
+            b.setIcon(icon(('shelf','wave','search','save')[j],IRIS if j==index else INK))
+        if index==3:
+            self.collection.list.setFocus()
+        elif index==2:
             self.status.setText('在例句库试听不会改变精听进度。双击台词可返回对应节目。')
             self.shelf.search_choices()
             self.shelf.text.setFocus()
@@ -288,6 +307,7 @@ class Workspace:
             if not path or QMessageBox.question(self,'确认恢复','仅打开自己创建的可信备份。将先备份当前数据，再覆盖同名文件（包括收藏库和词库）。其余课程保留。完成后请重新启动。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
                 return
             self.release_media()
+            self.collection.leave()
         else:
             default=HOME/datetime.now().strftime('学习备份-%Y%m%d-%H%M%S.zip')
             path=QFileDialog.getSaveFileName(self,'备份课程、讲解、收藏及词库，不含原片和密钥',str(default),'学习备份 (*.zip)')[0]
@@ -315,6 +335,7 @@ class Workspace:
         self.archiving=False
         if error:
             QMessageBox.warning(self,'操作未完成',error)
+            if restoring and self.pages.currentIndex()==3:self.collection.enter()
             if restoring and self.wav:
                 self.player.setSource(QUrl.fromLocalFile(str(Path(self.active or self.wav).resolve())))
             return
@@ -395,7 +416,8 @@ class Workspace:
 
     def started(self,target,auto):
         self.processing=False
-        self.switch(1)
+        if self.pages.currentIndex()!=3 or not self.analyzing:
+            self.switch(1)
         i=int(self.info.get('row',0)) if target is None else target
         i=max(0,min(i,len(self.rows)-1))
         self.syncing=True

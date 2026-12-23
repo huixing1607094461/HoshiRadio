@@ -49,7 +49,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.5.3.1'
+APP_VERSION = '3.5.4'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -212,6 +212,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         if getattr(self,'book_dirty',False) and QMessageBox.question(self,'保存未完成','讲解或字幕尚未写入磁盘。放弃本次更改并退出？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
             self.close_after=False
             e.ignore();return
+        self.collection.leave()
         self.queue_timer.stop()
         if self.reader.job:self.reader.job.set()
         self.pulse.stop()
@@ -291,6 +292,8 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
     def tick(self):
         if self.pages.currentIndex()==0:
             self.pending.setText(f'本地节目  {len(self.shelf.entries)}  期')
+        elif self.pages.currentIndex()==3:
+            self.pending.setText(f'到期 {self.collection.due_count} 条')
         elif self.pages.currentIndex()==2:
             self.pending.setText(f'本地例句  {len(self.shelf.result_set)}  条')
         else:
@@ -393,7 +396,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.5.3.1 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.5.4 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -404,7 +407,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.5.3.1 OK · official QR and password login controls, guest status'
+                    result='3.5.4 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -418,7 +421,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.5.3.1 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.5.4 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -452,18 +455,20 @@ if __name__=='__main__':
             win.blind.setChecked(True)
             assert win.video.cover.isVisible() and win.side.isHidden()
             win.blind.setChecked(False)
-            from practice import Cards
-            db=win.connect_cards()
-            dialog=Cards(win,db)
-            assert len(dialog.ids)==2
-            dialog.sound.setMuted(True)
-            dialog.replay()
+            win.switch(3)
+            review=win.collection
+            assert win.pages.currentWidget() is review and len(review.ids)==2
+            review.sound.setMuted(True)
+            review.replay()
             for _ in range(150):
                 app.processEvents();time.sleep(.02)
-                if dialog.player.position()>200:break
-            assert dialog.player.hasVideo() and dialog.player.position()>0
-            dialog.stop();dialog.close();db.close()
-            result=str(('3.5.3.1 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+                if review.player.position()>200:break
+            assert review.player.hasVideo() and review.player.position()>0
+            review.toggle_clip()
+            assert not review.player.isPlaying()
+            win.switch(1)
+            assert review.player.source().isEmpty()
+            result=str(('3.5.4 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:

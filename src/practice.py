@@ -2,14 +2,12 @@
 from lexicon import Lexicon
 from examples352 import STATES, vocabulary, highlights
 from word_forms import forms, selection_key
-import sqlite3, re, wave, io, time
-from pathlib import Path
+import sqlite3, re, wave, io
 from design import Choice, Percent, Check
-from PySide6.QtCore import QEvent,Qt,QUrl,QTimer,Signal,QRectF
+from PySide6.QtCore import Qt,Signal,QRectF
 from PySide6.QtGui import QColor,QPainter,QFont,QFontMetrics,QShortcut,QKeySequence
 from PySide6.QtWidgets import *
-from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
-from PySide6.QtMultimediaWidgets import QGraphicsVideoItem,QVideoWidget
+from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from study import ROOT
 
 class Screen(QGraphicsView):
@@ -418,146 +416,3 @@ class Practice:
             return True
         except Exception as e:
             QMessageBox.warning(self,'收藏失败',str(e));return False
-    def collection(self):
-        self.silence()
-        try:
-            db=self.connect_cards()
-            self.shelf.stop_preview()
-            dialog=Cards(self,db)
-            try:dialog.exec()
-            finally:db.close()
-            self.refresh_vocabulary()
-            if dialog.example_query:
-                self.shelf.find_examples(dialog.example_query)
-        except (sqlite3.Error,OSError) as e:QMessageBox.warning(self,'复习失败',str(e))
-
-class Cards(QDialog):
-    def __init__(self,parent,db):
-        super().__init__(parent)
-        self.db=db;self.setWindowTitle('收藏与复习');self.resize(860,650)
-        v=QVBoxLayout(self)
-        h=QHBoxLayout();v.addLayout(h)
-        self.example_query=''
-        self.kind=Choice();self.kind.addItems(['全部收藏','生词','句子','今日复习'])
-        self.search=QLineEdit();self.search.setPlaceholderText('搜日语、读音、原形或中文')
-        self.count=QLabel()
-        self.examples=QPushButton('查真实例句')
-        self.examples.setEnabled(False)
-        self.examples.clicked.connect(self.find_examples)
-        for w in (self.kind,self.search,self.count,self.examples):h.addWidget(w)
-        self.list=QListWidget();v.addWidget(self.list,2)
-        self.source=QLabel();self.source.setTextFormat(Qt.PlainText);v.addWidget(self.source)
-        self.video=QVideoWidget();self.video.setMinimumHeight(160);v.addWidget(self.video,3)
-        self.player=QMediaPlayer(self);self.sound=QAudioOutput(self)
-        self.player.setAudioOutput(self.sound);self.player.setVideoOutput(self.video)
-        self.player.positionChanged.connect(self.check_end)
-        self.player.mediaStatusChanged.connect(self.ready)
-        self.player.errorOccurred.connect(lambda *_:self.source.setText('无法播放原片，可选「听存档」'))
-        self.answer=QPlainTextEdit();self.answer.setReadOnly(True);v.addWidget(self.answer,2)
-        buttons=QHBoxLayout();v.addLayout(buttons)
-        for label,fn in [('回看原片',self.replay),('听存档',lambda:self.replay(True)),('停止',self.stop),('看答案',self.show_answer),('再练',lambda:self.grade(False)),('记住了',lambda:self.grade(True)),('移除',self.remove)]:
-            btn=QPushButton(label);btn.clicked.connect(fn);buttons.addWidget(btn)
-        self.list.currentRowChanged.connect(self.select)
-        self.kind.currentIndexChanged.connect(self.fill);self.search.textChanged.connect(self.fill)
-        self.end=None;self.pending=None;self.card=None
-        self.archived=False
-        self.pause_pending=False
-        self.finished_clip=False
-        # Intercept Space before focused buttons handle the press and release.
-        for widget in (self,self.list,self.answer,self.video,*self.findChildren(QPushButton)):
-            widget.installEventFilter(self)
-        self.video.setToolTip('空格键暂停或继续播放')
-        self.finished.connect(self.stop)
-        self.fill()
-    def eventFilter(self,obj,event):
-        kind=event.type()
-        if (kind in (QEvent.ShortcutOverride,QEvent.KeyPress,QEvent.KeyRelease)
-                and event.key()==Qt.Key_Space and event.modifiers()==Qt.NoModifier
-                and self.focusWidget() not in (self.search,self.kind)
-                and not QApplication.activePopupWidget()):
-            event.accept()
-            if kind==QEvent.KeyPress and not event.isAutoRepeat():
-                self.toggle_clip()
-            return True
-        return super().eventFilter(obj,event)
-
-    def toggle_clip(self):
-        if self.pending is not None:
-            self.pause_pending=not self.pause_pending
-        elif self.player.isPlaying():
-            self.player.pause()
-        elif self.finished_clip or self.player.mediaStatus()==QMediaPlayer.EndOfMedia:
-            self.replay(self.archived)
-        elif not self.player.source().isEmpty():
-            self.player.play()
-
-    def fill(self,*_):
-        self.stop();self.card=None;self.list.clear();self.answer.clear();self.source.clear()
-        k=self.kind.currentIndex();now=time.time()
-        rows=self.db.execute('SELECT id,word,kana,line,base,zh,meaning,due FROM cards ORDER BY due,id DESC').fetchall()
-        due=sum(r['due']<=now for r in rows)
-        self.ids=[]
-        for r in rows:
-            if k==1 and not r['word'] or k==2 and r['word'] or k==3 and r['due']>now:continue
-            if self.search.text().strip().lower() not in ' '.join(tuple(r)[1:-1]).lower():continue
-            self.ids.append(r['id'])
-            self.list.addItem(('听力练习  '+str(len(self.ids))) if k==3 else (('词  '+r['word']+'    ·    ') if r['word'] else '句  ')+r['line'])
-        self.count.setText(f'共 {len(self.ids)} 条   待复习 {due} 条')
-        if self.ids:self.list.setCurrentRow(0)
-        else:self.source.setText('暂无匹配的收藏。选中台词后点「收藏本句」，或点击词块收藏生词。')
-    def find_examples(self):
-        if self.card:
-            self.example_query=self.card['base'] or self.card['word'] or self.card['line']
-            self.accept()
-
-    def select(self,i):
-        self.examples.setEnabled(i>=0 and self.kind.currentIndex()!=3)
-        self.stop();self.card=None
-        if i<0:return
-        r=self.card=self.db.execute('SELECT * FROM cards WHERE id=?',(self.ids[i],)).fetchone()
-        a=int(r['a'])
-        self.source.setText(f"{Path(r['source']).name or '音频课程 '+r['lesson'][:8]}    {a//60:02d}:{a%60:02d}   ·   复习间隔 {r['days']} 天" if r['days'] else f"{Path(r['source']).name or '音频课程 '+r['lesson'][:8]}    {a//60:02d}:{a%60:02d}   ·   待练习")
-        if r['lesson']=='manual':self.source.setText('手动讲解  ·  无关联音频')
-        if self.kind.currentIndex()==3:self.answer.setPlainText('点「听存档」盲听，想好后点「看答案」。')
-        else:self.show_answer()
-    def show_answer(self):
-        r=self.card
-        if r:self.answer.setPlainText('\n'.join(t for t in ['   '.join(r[x] for x in ('word','kana','base','pos','meaning')).strip(),r['line'],r['zh'],r['note']] if t))
-    def stop(self,*_):
-        self.end=None;self.pending=None;self.player.stop();self.player.setSource(QUrl())
-        self.pause_pending=self.finished_clip=False
-    def replay(self,archive=False):
-        self.stop()
-        r=self.card
-        if not r:return
-        if not r['sound']:
-            self.source.setText('手动讲解中的生词，没有关联音频');return
-        path=Path(r['source'])
-        self.archived=archive or not path.is_file()
-        if self.archived:
-            path=Path(self.parent().tmp.name)/('card%d.wav'%r['id'])
-            if not path.exists():path.write_bytes(r['sound'])
-            self.pending=0
-            if not archive:self.source.setText('无本地原片，正在使用收藏时保存的音频')
-        else:
-            self.pending=max(0,int(r['a']*1000)-220);self.end=int(r['b']*1000)+200
-        self.player.setSource(QUrl.fromLocalFile(str(path.resolve())))
-    def ready(self,status):
-        if self.pending is not None and status==QMediaPlayer.LoadedMedia:
-            start,self.pending=self.pending,None
-            self.player.setPosition(start)
-            if not self.pause_pending:self.player.play()
-    def check_end(self,ms):
-        if self.end is not None and ms>=self.end:
-            self.end=None;self.finished_clip=True;self.player.pause()
-    def grade(self,known):
-        if not self.card:return
-        days=min(90,max(1,self.card['days']*2)) if known else 0
-        with self.db:self.db.execute('UPDATE cards SET days=?,due=? WHERE id=?',(days,int(time.time())+days*86400,self.card['id']))
-        graded=self.card['id']
-        self.fill()
-        if len(self.ids)>1 and self.ids[0]==graded:self.list.setCurrentRow(1)
-    def remove(self):
-        if self.card and QMessageBox.question(self,'移除收藏','只移除这张卡片及其存档音频？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
-            with self.db:self.db.execute('DELETE FROM cards WHERE id=?',(self.card['id'],))
-            self.fill()

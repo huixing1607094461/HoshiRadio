@@ -101,7 +101,6 @@ class Popup(library.Fixtures):
     def test_drag_save_review(self):
         from PySide6.QtTest import QTest
         from PySide6.QtCore import Qt
-        from practice import Cards
         w = self.launch()
         w.shelf.continue_top()
         self.wait_for(lambda:w.player.duration()>0)
@@ -122,11 +121,12 @@ class Popup(library.Fixtures):
         self.assertEqual(rows[0]['meaning'], '手动选择的释义')
         self.assertEqual(rows[0]['line'], w.rows[1][1])
         self.assertGreater(len(rows[0]['sound']), 44)
-        view = Cards(w, db)
-        view.kind.setCurrentIndex(1)
+        w.switch(3)
+        view = w.collection
+        view.filters[1][0].click()
         self.assertEqual(len(view.ids), 1)
         self.assertIn('食べる', view.answer.toPlainText())
-        view.close()
+        w.switch(1)
 
     def test_word_and_phrase_actions(self):
         from PySide6.QtWidgets import QDialog, QLabel, QPushButton

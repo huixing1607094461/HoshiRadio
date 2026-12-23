@@ -1,0 +1,179 @@
+"""Use private temporary databases and generated lessons for the review page."""
+import sqlite3
+import sys
+import time
+import unittest
+from contextlib import closing
+from datetime import date, datetime, timedelta
+from unittest.mock import patch
+
+import test_library as library
+from archive35 import backup, restore
+import review354 as review
+
+
+class Schedule(library.Fixtures):
+    def old_db(self):
+        db = self.enterContext(closing(sqlite3.connect(self.home/'收藏.sqlite3')))
+        db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE cards(id INTEGER PRIMARY KEY, lesson,source,a,b,line,
+                   zh,note,word,kana,base,pos,meaning,sound,due,days)""")
+        db.execute("""INSERT INTO cards VALUES(1,'manual','',0,0,'食べた。','吃了','笔记',
+                   '食べた','たべた','食べる','动词','吃',X'010203',123,4)""")
+        db.commit()
+        return db
+
+    def test_four_delays_and_cap(self):
+        self.assertEqual([review.schedule(0,i)[1] for i in range(4)],[600,86400,172800,345600])
+        self.assertEqual([review.schedule(4,i)[0] for i in range(4)],[0,5,8,12])
+        self.assertEqual(review.schedule(64,3),(90,90*86400))
+
+    def test_legacy_and_atomic_write(self):
+        db = self.old_db()
+        self.assertEqual(review.stats(db),([0]*7,0,0))
+        self.assertEqual(review.entries(db)[0]['due'],123)
+        self.assertFalse(review.log_exists(db))
+        review.grade_card(db,1,2,500)
+        r = db.execute('SELECT * FROM cards').fetchone()
+        self.assertEqual((r['days'],r['due'],r['sound'],r['note']),(8,500+8*86400,b'\1\2\3','笔记'))
+        db.execute("""CREATE TRIGGER reject BEFORE UPDATE ON cards
+                      BEGIN SELECT RAISE(ABORT,'test'); END""")
+        with self.assertRaises(sqlite3.Error):
+            review.grade_card(db,1,0,1000)
+        self.assertEqual(len(review.history(db,1)),1)
+        self.assertEqual(review.entries(db)[0]['days'],8)
+
+    def test_history_and_streak_survive_backup(self):
+        db = self.old_db()
+        today = date.today()
+        for delta in (7,2,1,0,0):
+            at = datetime.combine(today-timedelta(days=delta),datetime.min.time())+timedelta(hours=12)
+            review.grade_card(db,1,1,int(at.timestamp()))
+        expected = ([0,0,0,0,1,1,2],3,5)
+        self.assertEqual(review.stats(db),expected)
+        db.close()
+        target = self.home/'review.zip'
+        backup(self.home,target)
+        with closing(sqlite3.connect(self.home/'收藏.sqlite3')) as db:
+            review.remove_card(db,1)
+            self.assertEqual(review.history(db,1),[])
+            self.assertEqual(review.stats(db),expected)
+        restore(self.home,target)
+        with closing(sqlite3.connect(self.home/'收藏.sqlite3')) as db:
+            self.assertEqual(len(review.history(db,1)),5)
+            self.assertEqual(review.stats(db),expected)
+
+
+@unittest.skipUnless(sys.platform=='win32','Windows desktop')
+class Page(library.Fixtures):
+    launch = library.Interface.launch
+    wait_for = library.Interface.wait_for
+
+    def setUp(self):
+        super().setUp()
+        from Hasu import QApplication
+        self.app = QApplication.instance() or QApplication([])
+        self.enterContext(patch('workspace35.HOME',self.home))
+        self.enterContext(patch('teaching_settings.settings_path',return_value=self.home/'fake.dpapi'))
+        self.w = self.launch()
+        self.page = self.w.collection
+
+    def seed(self):
+        self.w.shelf.continue_top()
+        self.wait_for(lambda:self.w.player.duration()>0)
+        self.w.lines.setCurrentRow(1)
+        self.w.learned.click()
+        self.assertTrue(self.w.bookmark(('食べた','たべた','食べる','动词','吃')))
+        self.w.save_card('manual','',0,0,'また食べます。','再吃。','语法讲解',b'',
+                         ('食べます','たべます','食べる','动词','吃'))
+        self.w.nav[3].click()
+
+    def test_groups_own_schedules_and_return(self):
+        self.seed()
+        w,p = self.w,self.page
+        self.assertIs(w.pages.currentWidget(),p)
+        self.assertIn('1 句',p.learned.text())
+        p.filters[1][0].click()
+        self.assertEqual(len(p.ids),1)
+        self.assertEqual(p.occurrence.count(),2)
+        self.assertIn('食べる',p.answer.toPlainText())
+        self.assertIn('语法讲解',p.answer.toPlainText())
+        p.occurrence.setCurrentIndex(1)
+        self.assertTrue(p.card['sound'])
+        audio_id = p.selected_id
+        p.grades[3][0].click()
+        cards = {r['id']:r for r in review.entries(p.db)}
+        self.assertEqual(cards[audio_id]['days'],4)
+        self.assertEqual(sum(r['days'] for r in cards.values()),4)
+        self.assertEqual(p.due_count,1)
+        self.assertEqual(p.selected_id,audio_id)
+        p.enqueue.click()
+        self.assertEqual(p.due_count,2)
+        self.assertEqual(p.card['days'],4)
+        p.audio.click()
+        self.wait_for(p.player.isPlaying)
+        w.nav[1].click()
+        self.assertTrue(p.player.source().isEmpty())
+        self.assertIsNone(p.db)
+        self.assertEqual(w.lines.currentRow(),1)
+        self.assertEqual(w.edit.text(),'ご飯を食べた。')
+        w.nav[3].click()
+        self.assertEqual(p.selected_id,audio_id)
+        self.assertIn('很简单',p.answer.toPlainText())
+        p.examples.click()
+        self.assertEqual(w.pages.currentIndex(),2)
+        self.assertEqual(w.shelf.text.text(),'食べる')
+
+    def test_blind_due_and_reappearance(self):
+        self.seed()
+        p = self.page
+        p.filters[3][0].click()
+        self.assertFalse(p.grades[0][0].isEnabled())
+        self.assertNotIn('语法讲解',p.answer.toPlainText())
+        self.assertNotIn('食べます',p.list.item(0).text())
+        p.reveal.click()
+        self.assertIn('语法讲解',p.answer.toPlainText())
+        p.grades[0][0].click()
+        self.assertEqual(len(p.ids),1)
+        self.assertNotIn('ご飯',p.answer.toPlainText())
+        p.reveal.click()
+        p.grades[2][0].click()
+        self.assertFalse(p.ids)
+        self.assertFalse(p.original.isEnabled())
+        with patch('review_ui.time.time',return_value=time.time()+601):
+            p.check_due()
+            self.assertEqual(len(p.ids),1)
+            self.assertEqual(p.card['days'],0)
+            self.assertEqual(p.chart.values[-1],2)
+
+    def test_original_line_and_later_note(self):
+        from PySide6.QtCore import QUrl
+        self.seed()
+        w,p = self.w,self.page
+        w.switch(1)
+        w.keep_note(1,'后来保存的讲解')
+        w.switch(3)
+        p.filters[1][0].click()
+        p.occurrence.setCurrentIndex(1)
+        self.assertIn('后来保存的讲解',p.answer.toPlainText())
+        p.open_line(QUrl('lesson'))
+        self.wait_for(lambda:w.player.isPlaying() and w.player.position()>4050)
+        self.assertEqual(w.pages.currentIndex(),1)
+        self.assertEqual(w.lines.currentRow(),1)
+        self.assertIsNone(p.db)
+        w.release_media()
+
+    def test_empty_and_search(self):
+        self.w.nav[3].click()
+        p = self.page
+        self.assertTrue(p.empty.isVisible())
+        self.assertFalse(p.delete.isEnabled())
+        self.w.nav[0].click()
+        self.seed()
+        p.search.setText('再吃')
+        self.assertEqual(len(p.ids),1)
+        p.search.setText('不存在')
+        self.assertFalse(p.ids)
+        self.assertFalse(p.audio.isEnabled())
+        p.search.clear()
+        self.assertEqual(len(p.ids),2)

@@ -23,7 +23,8 @@ class PlaybackKeys(QObject):
                 (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
             return False
         w = self.parent()
-        if w.pages.currentIndex()!=1:return False
+        page = w.pages.currentIndex()
+        if page not in (1,3) or (page==3 and key!=Qt.Key_Space):return False
         if (not isinstance(obj, QWidget) or obj.window() is not w
                 or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
             return False
@@ -31,10 +32,15 @@ class PlaybackKeys(QObject):
         # Only handle the first delivery, never its propagated copies.
         if obj is not w.focusWidget() and not (obj is w and w.focusWidget() is None):
             return False
-        if isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit, QTextEdit)):
+        if isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit)):
+            return False
+        if isinstance(obj,QTextEdit) and (page!=3 or not obj.isReadOnly()):
             return False
         event.accept()
         if kind != QEvent.KeyPress:
+            return True
+        if page==3:
+            if not event.isAutoRepeat():w.collection.toggle_clip()
             return True
         if key in (Qt.Key_Up, Qt.Key_Down):
             w.vol.setValue(w.vol.value() + (5 if key == Qt.Key_Up else -5))

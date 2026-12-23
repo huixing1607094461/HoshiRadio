@@ -1,0 +1,618 @@
+"""Collection page. One active player and a separate schedule for each example."""
+from functools import lru_cache
+from datetime import date, datetime, timedelta
+from html import escape
+from pathlib import Path
+import sqlite3
+import time
+
+from PySide6.QtCore import Qt, QTimer, QUrl, QBuffer, QIODevice, QRectF
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
+                               QStackedWidget, QListWidget, QTextBrowser, QSizePolicy,
+                               QMessageBox, QApplication, QComboBox)
+from design import panel, label, button, row, Choice
+from twilight import Landscape, icon, IRIS
+from examples352 import STATES, learning_state, lines
+from word_forms import forms
+import review354 as review
+
+
+class Week(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(84)
+        self.values = [0]*7
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        width = self.width()/7
+        peak = max(1, max(self.values))
+        for i, n in enumerate(self.values):
+            x = width*i
+            h = 4+37*n/peak
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor('#efeffa' if not n else IRIS if i==6 else '#b2acef'))
+            p.drawRoundedRect(QRectF(x+width/2-6,60-h,12,h),4,4)
+            p.setPen(QColor('#777898'))
+            day = date.today()-timedelta(days=6-i)
+            p.drawText(QRectF(x,63,width,18),Qt.AlignCenter,'今' if i==6 else '一二三四五六日'[day.weekday()])
+            if n:
+                p.drawText(QRectF(x,41-h,width,18),Qt.AlignCenter,str(n))
+        p.end()
+
+
+def flexible(widget):
+    widget.setMinimumWidth(0)
+    widget.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+    return widget
+
+
+def paragraph(text, color='#242847', size=15, bold=False):
+    safe = escape(text or '').replace('\n','<br>')
+    return (f'<p style="margin:5px 0;color:{color};font-size:{size}px;'
+            f'font-weight:{600 if bold else 400}">{safe}</p>' if safe else '')
+
+
+class ReviewPage(QWidget):
+    def __init__(self, host):
+        super().__init__()
+        self.host = host
+        self.db = self.card = None
+        self.selected_id = None
+        self.tokenizer = None
+        self.rows = self.ids = []
+        self.mode = self.due_count = 0
+        self.badges = {name:icon('save',color) for name,color in (
+            ('已收藏','#d49b1b'),('学习中','#568ad2'),('待加强','#d65468'),('已掌握','#259870'))}
+        self.end = self.pending = None
+        self.archived = self.pause_pending = self.finished_clip = False
+        self.buffer = QBuffer(self)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0,0,0,0)
+        layout.setSpacing(12)
+        self.sidebar(layout)
+        self.center(layout)
+        self.details(layout)
+        self.timer = QTimer(self)
+        self.timer.setInterval(15000)
+        self.timer.timeout.connect(self.check_due)
+        self.search.textChanged.connect(self.filter_rows)
+        self.list.currentRowChanged.connect(self.select)
+        self.occurrence.currentIndexChanged.connect(self.choose_example)
+        self.player = QMediaPlayer(self)
+        self.sound = QAudioOutput(self)
+        self.player.setAudioOutput(self.sound)
+        self.player.setVideoOutput(self.video)
+        self.player.positionChanged.connect(self.check_end)
+        self.player.mediaStatusChanged.connect(self.ready)
+        self.player.hasVideoChanged.connect(lambda video:self.stage.setCurrentIndex(int(video)))
+        self.player.playbackStateChanged.connect(self.play_state)
+        self.player.errorOccurred.connect(lambda *_:self.host.status.setText('播放失败，可试试「听存档」'))
+
+    def sidebar(self, layout):
+        box, v = panel(14,7)
+        box.setFixedWidth(194)
+        layout.addWidget(box)
+        v.addWidget(label('收藏与复习','title'))
+        self.filters = []
+        for i,name in enumerate(review.FILTERS):
+            b = button('',lambda _,j=i:self.choose_mode(j),'navTab',
+                       ('save','notes','wave','play','focus','shelf')[i])
+            b.setCheckable(True)
+            b.setAccessibleName(name)
+            b.setStyleSheet('text-align:left;padding:9px 7px')
+            count = label('','muted')
+            count.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
+            count.setAttribute(Qt.WA_TransparentForMouseEvents)
+            counts = QHBoxLayout(b)
+            counts.setContentsMargins(0,0,8,0)
+            counts.addStretch()
+            counts.addWidget(count)
+            b.setText('  '+name)
+            self.filters.append((b,count))
+            v.addWidget(b)
+        v.addStretch()
+        self.learned = label('','muted')
+        self.summary = label('','head')
+        self.days = label('','muted')
+        self.chart = Week()
+        self.week = label('','hint')
+        for item in (self.learned,self.summary,self.days,self.chart,self.week):
+            v.addWidget(item)
+        self.chart.setToolTip('最近七天的评分次数，重复练习计入次数')
+
+    def center(self, layout):
+        middle = QVBoxLayout()
+        middle.setSpacing(10)
+        layout.addLayout(middle, 6)
+        box, v = panel(12,7)
+        middle.addWidget(box, 5)
+        self.stage = QStackedWidget()
+        self.stage.setMinimumHeight(122)
+        self.cover = Landscape(wide=True)
+        image = QVBoxLayout(self.cover)
+        image.setContentsMargins(20,14,20,16)
+        image.addStretch()
+        self.cover_title = label('收藏回听','heroTitle')
+        image.addWidget(self.cover_title)
+        self.cover_hint = label('空格  ·  播放或暂停','white')
+        image.addWidget(self.cover_hint)
+        self.video = QVideoWidget()
+        self.video.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        self.stage.addWidget(self.cover)
+        self.stage.addWidget(self.video)
+        v.addWidget(self.stage,1)
+        self.source = flexible(label('','muted'))
+        v.addWidget(self.source)
+        self.original = button('回看原片',lambda:self.replay(False),'go','play')
+        self.audio = button('听存档',lambda:self.replay(True))
+        self.toggle = button('播放',self.toggle_clip)
+        self.toggle.setToolTip('空格键暂停或继续')
+        self.stop_button = button('停止',self.stop)
+        row(v,self.original,self.audio,self.toggle,self.stop_button)
+        box, v = panel(14,8)
+        middle.addWidget(box, 4)
+        self.heading = label('','head')
+        self.search = QLineEdit()
+        self.search.setClearButtonEnabled(True)
+        self.search.setPlaceholderText('搜日语、读音、原形或中文')
+        self.search.addAction(icon('search'),QLineEdit.LeadingPosition)
+        row(v,self.heading,self.search).setStretch(1,1)
+        self.list = QListWidget()
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.ElideRight)
+        self.list.itemDoubleClicked.connect(lambda _:self.replay(self.mode==3))
+        v.addWidget(self.list,1)
+        self.empty = label('','muted')
+        self.empty.setWordWrap(True)
+        self.empty.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.empty,1)
+
+    def details(self, layout):
+        box, v = panel(16,9)
+        layout.addWidget(box, 5)
+        self.state = label('','tag')
+        self.next_due = flexible(label('','muted'))
+        self.next_due.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
+        row(v,self.state,self.next_due).setStretch(1,1)
+        self.occurrence = Choice()
+        self.occurrence.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.occurrence.setMinimumContentsLength(8)
+        self.occurrence.setToolTip('切换同一词条下的收藏例句，每句独立复习')
+        v.addWidget(self.occurrence)
+        self.answer = QTextBrowser()
+        self.answer.setStyleSheet('QTextBrowser{background:white;border:none;padding:0}')
+        self.answer.setOpenLinks(False)
+        self.answer.anchorClicked.connect(self.open_line)
+        v.addWidget(self.answer,1)
+        self.reveal = button('看答案',self.show_answer,'go')
+        v.addWidget(self.reveal)
+        self.examples = button('查真实例句',self.find_examples,'ghost')
+        self.enqueue = button('加入今日复习',self.add_today,'ghost')
+        self.delete = button('移除',self.remove,'ghost')
+        row(v,self.examples,self.enqueue,None,self.delete,gap=3)
+        self.assess = label('本句记得怎么样？','head')
+        v.addWidget(self.assess)
+        self.grades = []
+        grid = QHBoxLayout()
+        grid.setSpacing(5)
+        v.addLayout(grid)
+        for i, (name, bg, color) in enumerate(zip(review.GRADES,
+                ('#ffeaeb','#fff1d8','#eaeaff','#def5ed'),('#ab384a','#966319','#4941bc','#137354'))):
+            column = QVBoxLayout()
+            grid.addLayout(column,1)
+            b = button(name,lambda _,j=i:self.grade(j))
+            b.setStyleSheet(f'QPushButton:enabled{{background:{bg};color:{color};padding:8px 3px;font-weight:600}}'
+                            f'QPushButton:hover{{border:1px solid {color}}} QPushButton:disabled{{padding:8px 3px}}')
+            delay = label('','hint')
+            delay.setAlignment(Qt.AlignCenter)
+            column.addWidget(b)
+            column.addWidget(delay)
+            self.grades.append((b,delay))
+
+    def enter(self):
+        if self.db is None:
+            self.db = self.host.connect_cards()
+        self.sound.setVolume(self.host.vol.value()/100)
+        self.sound.setMuted(self.host.audio.isMuted())
+        # One program may have several audio variants. Count identical learned lines once.
+        active = self.host.lesson_dir
+        learned = 0
+        seen = False
+        self.titles = {}
+        self.lessons = {}
+
+        @lru_cache(maxsize=3)
+        def transcript(lesson):
+            return lines(self.lessons[lesson])
+
+        self.transcript = transcript
+        for group in self.host.shelf.entries:
+            marks = set()
+            for entry in group.get('variants',[group]):
+                self.titles[entry['folder'].name] = group['title']
+                self.lessons[entry['folder'].name] = entry
+                if entry['folder']==active:
+                    seen = True
+                    marks.update(self.host.saved_marks)
+                else:
+                    marks.update(entry.get('learned',[]))
+            learned += len(marks)
+        if active and not seen:
+            learned += len(self.host.saved_marks)
+            self.titles[active.name] = self.host.program_name.text()
+        if active:
+            self.lessons[active.name] = dict(self.host.info,folder=active)
+        self.learned.setText(f'已学台词  {learned} 句')
+        self.refresh(self.selected_id)
+        self.timer.start()
+        self.list.setFocus()
+
+    def leave(self):
+        self.timer.stop()
+        self.stop()
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+        self.card = None
+
+    def refresh(self, preferred=None):
+        self.rows = review.entries(self.db)
+        self.groups = review.groups(self.rows)
+        self.by_id = {r['id']:r for r in self.rows}
+        now = int(time.time())
+        self.due_count = sum(r['due']<=now for r in self.rows)
+        self.future = min((r['due'] for r in self.rows if r['due']>now),default=None)
+        counts = (len(self.rows),len(self.groups),sum(not r['word'] for r in self.rows),
+                  self.due_count,sum(bool(r['due']) and not r['days'] for r in self.rows),
+                  sum(r['days']>=8 for r in self.rows))
+        for (_,count),n in zip(self.filters,counts):
+            count.setText(str(n))
+        self.today = date.today()
+        week,streak,total = review.stats(self.db,self.today)
+        self.summary.setText(f'今日复习  {week[-1]} 次')
+        self.days.setText(f'连续 {streak} 天   ·   累计 {total} 次')
+        self.week.setText(f'近 7 天  ·  {sum(week)} 次')
+        self.chart.values = week
+        self.chart.update()
+        self.filter_rows(preferred=preferred)
+
+    def check_due(self):
+        if self.db is None or self.host.archiving:
+            return
+        if self.today!=date.today() or (self.future and self.future<=time.time()):
+            if (self.player.isPlaying() or self.pending is not None or QApplication.activeModalWidget()
+                    or self.player.playbackState()==QMediaPlayer.PausedState and not self.finished_clip):
+                return
+            try:
+                self.refresh(self.selected_id)
+            except sqlite3.Error:
+                self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
+
+    def choose_mode(self, mode):
+        self.mode = mode
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self.filter_rows()
+
+    def filter_rows(self, *_, preferred=None):
+        if self.db is None:
+            return
+        for i,(btn,count) in enumerate(self.filters):
+            btn.setChecked(i==self.mode)
+        self.stop()
+        self.list.blockSignals(True)
+        self.list.clear()
+        self.ids = []
+        index = 0
+        preferred_row = self.by_id.get(preferred)
+        for i,r in enumerate(review.matches(self.rows,self.mode,self.search.text(),int(time.time()))):
+            if self.mode==3:
+                text = f'听力练习  {i+1:02d}' if r['lesson']!='manual' else f'文字练习  {i+1:02d}'
+            elif self.mode==1:
+                n = len(self.groups[review.key(r)])
+                text = f"{r['base'] or r['word']}    ·    {n} 句    {r['meaning'] or r['line']}"
+                if preferred_row and review.key(preferred_row)==review.key(r):
+                    r = preferred_row
+            else:
+                text = ('词   '+r['word']+'     ·     ' if r['word'] else '句   ')+r['line']
+            if r['id']==preferred:
+                index = i
+            self.ids.append(r['id'])
+            self.list.addItem(text.replace('\n',' '))
+            item = self.list.item(i)
+            if self.mode!=3:
+                state = learning_state(r['days'],r['due'])
+                item.setIcon(self.badges[state])
+            item.setToolTip(text)
+        self.list.blockSignals(False)
+        self.heading.setText(f'{review.FILTERS[self.mode]}  {len(self.ids)}')
+        self.list.setVisible(bool(self.ids))
+        self.empty.setVisible(not self.ids)
+        if self.ids:
+            self.list.setCurrentRow(index)
+        else:
+            text = '没有匹配的收藏' if self.search.text().strip() else '暂时没有这一类卡片'
+            if not self.rows:
+                text = '在精听室收藏单词或句子，回到这里复习。'
+            elif self.mode==3 and not self.search.text().strip():
+                text = '已完成当前复习'
+                if self.future:
+                    text += '\n下次复习  '+review.when(self.future,time.time())
+            self.empty.setText(text)
+            self.selected_id = self.card = None
+            self.display()
+
+    def program(self, r):
+        if r['lesson']=='manual':
+            return '手动讲解'
+        return self.titles.get(r['lesson']) or Path(r['source']).stem or '音频课程 '+r['lesson'][:8]
+
+    def select(self, index):
+        if index<0 or self.db is None:
+            return
+        self.load_card(self.ids[index])
+
+    def load_card(self, card_id):
+        self.stop()
+        try:
+            self.card = self.db.execute('SELECT * FROM cards WHERE id=?',(card_id,)).fetchone()
+            if self.mode==1 and self.card:
+                self.ids[self.list.currentRow()] = card_id
+            self.selected_id = card_id
+            self.display()
+        except (OSError,sqlite3.Error):
+            self.host.status.setText('无法读取这张卡片，请重新进入收藏页')
+
+    def choose_example(self, index):
+        if index>=0 and self.db is not None:
+            other = self.occurrence.itemData(index)
+            if self.mode!=1 and other in self.ids:
+                self.list.setCurrentRow(self.ids.index(other))
+            else:
+                self.load_card(other)
+
+    def display(self):
+        r = self.card
+        blind = self.mode==3 and bool(r)
+        self.target = None
+        self.source.clear()
+        self.source.setToolTip("")
+        self.occurrence.hide()
+        self.reveal.setVisible(blind)
+        self.examples.setEnabled(False)
+        self.delete.setEnabled(bool(r) and not blind)
+        self.enqueue.setEnabled(False)
+        self.assess.setVisible(bool(r) and not blind)
+        self.enqueue.setText("加入今日复习")
+        for btn,delay in self.grades:
+            btn.setEnabled(False)
+            btn.setVisible(bool(r) and not blind)
+            delay.setVisible(bool(r) and not blind)
+            delay.setText('')
+        for btn in (self.original,self.audio,self.toggle,self.stop_button):
+            btn.setEnabled(bool(r and r['sound']))
+        if not r:
+            self.cover_title.setText('收藏回听')
+            self.cover_hint.setText('絵星☆放送部')
+            self.state.setStyleSheet('')
+            self.state.setText('学习卡片')
+            self.next_due.clear()
+            self.answer.setPlainText('选中左侧的收藏，查看原句、释义和复习记录。')
+            return
+        at = int(r['a'])
+        source = self.program(r)
+        if r['sound']:
+            source = f'{at//60:02d}:{at%60:02d}   ·   '+source
+        self.source.setText(source)
+        self.source.setToolTip(source)
+        self.cover_title.setText('听力练习' if blind and r['sound'] else '收藏回听' if r['sound'] else '文字卡片')
+        self.cover_hint.setText('空格  ·  播放或暂停' if r['sound'] else '此条没有关联音频')
+        state = learning_state(r['days'],r['due'])
+        self.state.setText(state)
+        self.state.setStyleSheet(f'background:{STATES[state]};color:#343451;padding:5px 10px;border-radius:6px')
+        self.next_due.setText(review.when(r['due'],time.time()))
+        if blind:
+            tip = '先听存档，试着回忆原句和意思。' if r['sound'] else '试着回忆这个词的意思。'
+            prompt = '听一听，这句说了什么？' if r['sound'] else r['word']
+            self.answer.setHtml(paragraph('今日复习',IRIS,14,True)+paragraph(prompt,size=20,bold=True)
+                                +paragraph(tip,'#666c8c'))
+        else:
+            self.show_answer()
+
+    def show_answer(self):
+        r = self.card
+        if not r or self.db is None:
+            return
+        self.reveal.hide()
+        self.delete.setEnabled(True)
+        self.assess.show()
+        self.examples.setEnabled(True)
+        self.enqueue.setEnabled(r['due']>time.time())
+        self.enqueue.setText('加入今日复习' if self.enqueue.isEnabled() else '已在今日复习')
+        for grade,(b,delay) in enumerate(self.grades):
+            b.show()
+            delay.show()
+            b.setEnabled(True)
+            delay.setText(review.delay_text(*review.schedule(r['days'],grade)))
+        group = self.groups.get(review.key(r),[])
+        if len(group)>1 and self.mode in (0,1):
+            self.occurrence.blockSignals(True)
+            self.occurrence.clear()
+            for i,example in enumerate(group,1):
+                title = self.program(example)
+                self.occurrence.addItem(f"例句 {i}/{len(group)}   ·   {title}   {example['line']}",example['id'])
+            self.occurrence.setCurrentIndex(self.occurrence.findData(r['id']))
+            self.occurrence.blockSignals(False)
+            self.occurrence.show()
+        def heading(title):
+            return paragraph(title,IRIS,13,True)
+        body = ''
+        if r['word']:
+            body += paragraph(r['word'],size=23,bold=True)
+            body += paragraph('    '.join(x for x in (r['kana'],r['pos']) if x),'#6b718f',13)
+            body += paragraph(r['meaning'])
+            body += heading('收藏原句')
+        body += paragraph(r['line'],size=17,bold=True)+paragraph(r['zh'],'#555b80')
+        note = '' if r['note']=='等待讲解…' else r['note']
+        if r['lesson'] in self.lessons:
+            try:
+                track = self.transcript(r['lesson'])
+                for i,(a,_,jp,_,saved) in enumerate(track):
+                    if abs(a-r['a'])<.05 and jp==r['line']:
+                        self.target = (self.lessons[r['lesson']],i)
+                        note = note or saved
+                        body += '<p><a style="color:#5752c6" href="lesson">到精听室查看原句 →</a></p>'
+                        break
+            except (OSError,ValueError,KeyError,TypeError):
+                pass
+        if note:
+            body += heading('句子讲解')+paragraph(note)
+        if r['word'] and r['base']:
+            body += heading('原形  ·  '+r['base'])
+            detail,pairs = self.inflection(r['base'])
+            if pairs:
+                body += paragraph(detail,'#717692',13)
+                body += '<table width="100%" cellpadding="3" cellspacing="1">'
+                for name,text in pairs:
+                    body += ('<tr><td bgcolor="#f0effd"><span style="color:#655eb3;font-size:13px">'
+                             +escape(name)+'</span></td><td bgcolor="#f7f7fe">'+escape(text)+'</td></tr>')
+                body += '</table>'
+        body += heading('复习记录')
+        log = review.history(self.db,r['id'])
+        if log:
+            for at,grade,days in log:
+                stamp = datetime.fromtimestamp(at).strftime('%m/%d %H:%M')
+                body += paragraph(f'{stamp}    {review.GRADES[grade]}    ·    '+review.delay_text(days,600),
+                                  '#666c8c',13)
+        else:
+            body += paragraph(f"原复习间隔 {r['days']} 天" if r['days'] else '尚无评分记录','#717692',13)
+        self.answer.setHtml(body)
+        self.answer.verticalScrollBar().setValue(0)
+
+    def open_line(self, url):
+        if url.toString()=='lesson' and self.target is not None:
+            self.stop()
+            self.host.open_entry(*self.target)
+
+    def inflection(self, base):
+        try:
+            if self.tokenizer is None:
+                import sudachipy
+                self.tokenizer = self.host.tokenizer or sudachipy.Dictionary().tokenizer()
+            for part in self.tokenizer.tokenize(base):
+                if part.dictionary_form()==base:
+                    return forms(base,part.part_of_speech())
+        except (ImportError,OSError,RuntimeError):
+            pass
+        return '',[]
+
+    def find_examples(self):
+        if self.host.downloading or self.host.analyzing:
+            self.host.status.setText('请在下载或分析结束后查真实例句')
+            return
+        if self.card:
+            r = self.card
+            self.host.shelf.find_examples(r['base'] or r['word'] or r['line'])
+
+    def grade(self, grade):
+        if not self.card or self.db is None or not self.grades[grade][0].isEnabled():
+            return
+        i = self.list.currentRow()
+        following = self.ids[(i+1)%len(self.ids)]
+        try:
+            delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()))
+            self.host.refresh_vocabulary()
+            self.refresh(following)
+            self.host.status.setText(f'{review.GRADES[grade]}    ·    {delay}后再次复习')
+        except (sqlite3.Error, ValueError):
+            self.host.status.setText('复习进度保存失败，请检查收藏库')
+
+    def add_today(self):
+        if not self.card or self.db is None:
+            return
+        try:
+            with self.db:
+                self.db.execute('UPDATE cards SET due=? WHERE id=?',(int(time.time()),self.selected_id))
+            self.refresh(self.selected_id)
+            self.host.status.setText('本句已加入今日复习，原复习间隔保留')
+        except sqlite3.Error:
+            self.host.status.setText('加入今日复习失败，请检查收藏库')
+
+    def remove(self):
+        card_id = self.selected_id
+        if self.card is None or self.db is None:
+            return
+        if QMessageBox.question(self,'移除收藏','只移除当前例句及其存档音频？同词的其他例句会保留。',
+                                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+            return
+        try:
+            review.remove_card(self.db,card_id)
+            self.host.refresh_vocabulary()
+            self.refresh()
+        except sqlite3.Error:
+            self.host.status.setText('移除失败，请检查收藏库')
+
+    def toggle_clip(self):
+        if self.pending is not None:
+            self.pause_pending = not self.pause_pending
+        elif self.player.isPlaying():
+            self.player.pause()
+        elif self.finished_clip or self.player.mediaStatus()==QMediaPlayer.EndOfMedia:
+            self.replay(self.archived)
+        elif self.player.source().isEmpty():
+            self.replay(self.mode==3)
+        else:
+            self.player.play()
+
+    def play_state(self,*_):
+        self.toggle.setText('暂停' if self.player.isPlaying() else '继续' if
+                            self.player.playbackState()==QMediaPlayer.PausedState and not self.finished_clip
+                            else '播放')
+
+    def stop(self,*_):
+        self.end = self.pending = None
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.buffer.close()
+        self.buffer.setData(b'')
+        self.stage.setCurrentIndex(0)
+        self.pause_pending = self.finished_clip = False
+        self.play_state()
+
+    def replay(self, archive=False):
+        self.stop()
+        r = self.card
+        if not r or not r['sound']:
+            return
+        path = Path(r['source'])
+        self.archived = archive or not path.is_file()
+        if self.archived:
+            self.pending = 0
+            self.buffer.setData(r['sound'])
+            self.buffer.open(QIODevice.ReadOnly)
+            if not archive:
+                self.host.status.setText('无本地原片，正在播放收藏时保存的音频')
+            self.player.setSourceDevice(self.buffer,QUrl('review.wav'))
+        else:
+            self.pending = max(0,int(r['a']*1000)-220)
+            self.end = int(r['b']*1000)+200
+            self.player.setSource(QUrl.fromLocalFile(str(path.resolve())))
+
+    def ready(self,status):
+        if self.pending is not None and status==QMediaPlayer.LoadedMedia:
+            start,self.pending = self.pending,None
+            self.player.setPosition(start)
+            if not self.pause_pending:
+                self.player.play()
+
+    def check_end(self,ms):
+        if self.end is not None and ms>=self.end:
+            self.end = None
+            self.finished_clip = True
+            self.player.pause()

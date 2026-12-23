@@ -27,6 +27,16 @@ def read_db(path):
     return closing(db)
 
 
+def word_key(word, base, pos):
+    return norm(word if pos in ('语块', '语法', '表达') else base or word)
+
+
+def learning_state(days, due):
+    if days:
+        return '已掌握' if days >= 8 else '学习中'
+    return '待加强' if due else '已收藏'
+
+
 def vocabulary(path):
     result = {}
     if not path.is_file():
@@ -34,12 +44,8 @@ def vocabulary(path):
     with read_db(path) as db:
         for word, base, pos, days, due in db.execute(
                 "SELECT word,base,pos,days,due FROM cards WHERE word<>''"):
-            state = '已收藏'
-            if days:
-                state = '已掌握' if days >= 8 else '学习中'
-            elif due:
-                state = '待加强'
-            key = norm(word if pos in ('语块', '语法', '表达') else base or word)
+            state = learning_state(days, due)
+            key = word_key(word, base, pos)
             if not key:
                 continue
             # Multiple examples of the same word keep independent review intervals.
