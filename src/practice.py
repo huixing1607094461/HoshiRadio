@@ -1,5 +1,6 @@
 """Offline word reading, listening practice and source-linked review."""
 from lexicon import Lexicon
+from word_forms import forms, selection_key
 import sqlite3, re, wave, io, time
 from pathlib import Path
 from design import Choice, Percent, Check
@@ -108,11 +109,12 @@ class Words(QWidget):
         if a==b:self.clicked.emit(a)
         else:self.selected.emit(min(a,b),max(a,b))
 
-def tokenize(tokenizer,line,gloss,normalized=None):
+def tokenize(tokenizer,line,gloss,normalized=None,morphemes=None):
     result=[]
     for w in tokenizer.tokenize(line):
         s=w.surface()
         if not s.strip():continue
+        if morphemes is not None:morphemes.append(w)
         pos=w.part_of_speech()
         label={'名詞':'名词','動詞':'动词','形容詞':'形容词','助詞':'助词','助動詞':'助动词','形状詞':'形容动词词干','副詞':'副词','感動詞':'感叹词','接続詞':'接续词','代名詞':'代词','連体詞':'连体词','接頭辞':'前缀','接尾辞':'后缀','補助記号':'标点','記号':'符号'}.get(pos[0],pos[0])
         form=pos[-1].split('-')[0].replace('連用形','连用形').replace('終止形','终止形').replace('連体形','连体形').replace('仮定形','假定形')
@@ -200,7 +202,8 @@ class Practice:
                 self.gloss=dict(l.split(maxsplit=1) for l in (ROOT/'assets'/'日中词典.txt').read_text('utf-8-sig').splitlines() if len(l.split())>=2)
             self.word_scroll.verticalScrollBar().setValue(0)
             self.normalized=[]
-            self.words.data=tokenize(self.tokenizer,self.edit.text(),self.gloss,self.normalized)
+            self.morphemes=[]
+            self.words.data=tokenize(self.tokenizer,self.edit.text(),self.gloss,self.normalized,self.morphemes)
         except Exception as e:
             self.words.data=[]
             self.status.setText('注音失败 '+str(e))
@@ -267,18 +270,44 @@ class Practice:
         d.exec()
 
 
-    def lookup(self,i):
-        self.silence()
-        s,k,b,pos,meaning=self.words.data[i]
-        if pos in ('标点','符号'):return
-        items=[]
-        error=''
+    def definitions(self,word,normalized):
+        s,k,b,pos,_=word
         try:
-            if self.lexicon is None:self.lexicon=Lexicon(ROOT/'assets'/'ja-zh.sqlite3')
-            items=self.lexicon.find(s,b,self.normalized[i],k or s,pos)
-        except sqlite3.Error as exc:
-            error='扩展词典无法读取，已保留基础释义。'+str(exc)
-        d=QDialog(self);d.setWindowTitle('离线日汉词典');d.resize(540,470)
+            if self.lexicon is None:
+                self.lexicon=Lexicon(ROOT/'assets'/'ja-zh.sqlite3')
+            return self.lexicon.find(s,b,normalized,k or s,pos),''
+        except sqlite3.Error:
+            return (),'扩展词典无法读取，已保留基础释义。'
+
+    def selected_word(self,text):
+        if not self.tokenizer:
+            return
+        normalized,parts=[],[]
+        words=tokenize(self.tokenizer,text,self.gloss,normalized,parts)
+        if not words:
+            return
+        word,key,pos=selection_key(text,parts,words,normalized)
+        if len(words)>1 and word[2]!=text:
+            # A fixed expression can have its own entry, distinct from the first word.
+            exact=(text,word[1],text,'表达','')
+            hits,_=self.definitions(exact,text)
+            if hits:
+                return exact,None,hits,''
+        hits,error=self.definitions(word,key)
+        return word,pos,hits,error
+
+    def lookup(self,i):
+        word=self.words.data[i]
+        if word[3] in ('标点','符号'):
+            return
+        key=self.normalized[i]
+        self.show_word(word,self.morphemes[i].part_of_speech(),*self.definitions(word,key))
+
+    def show_word(self,saved_word,parts,items,error):
+        from word_popup import forms_panel
+        self.silence()
+        s,k,b,pos,meaning=saved_word
+        d=QDialog(self);d.setWindowTitle('离线日汉词典');d.resize(600,610)
         v=QVBoxLayout(d)
         def label(t,style=''):
             l=QLabel();l.setTextFormat(Qt.PlainText);l.setText(t);l.setWordWrap(True)
@@ -286,7 +315,7 @@ class Practice:
             if style:l.setStyleSheet(style)
             v.addWidget(l)
         label(s+('   '+k if k else ''),'font-size:18pt;color:#11635d;font-weight:bold')
-        label('原形   '+b+'    /    '+pos)
+        label(pos)
         if meaning:label('简释   '+meaning,'font-size:12pt;color:#11635d')
         if error:label(error)
         choices=QListWidget();choices.setWordWrap(True)
@@ -305,21 +334,25 @@ class Practice:
         else:
             label('点选符合原句的义项再收藏。未选时优先保存简释，否则保存首义。')
             label('JMdict © EDRDG  ·  中文 © Y1Z  ·  CC BY-SA 4.0','color:#56717a;font-size:9pt')
-        saved_word=self.words.data[i]
+        if parts:v.addWidget(forms_panel(b,*forms(b,parts)))
         def save_word():
             n=choices.currentRow()
             gloss=senses[n] if n>=0 else meaning or (senses[0] if senses else '')
             if self.bookmark((*saved_word[:4],gloss)):d.accept()
         save=QPushButton('收藏生词和原句');save.setObjectName('go')
-        save.clicked.connect(save_word);v.addWidget(save)
+        save.clicked.connect(save_word)
         find=QPushButton('在其他节目中查例句')
         def elsewhere():
             d.accept()
             self.switch(2)
             self.shelf.text.setText(saved_word[2] or saved_word[0])
             self.shelf.search()
-        find.clicked.connect(elsewhere);v.addWidget(find)
-        play=QPushButton('回听原句');play.clicked.connect(lambda:self.play());v.addWidget(play)
+        find.clicked.connect(elsewhere)
+        play=QPushButton('回听原句')
+        play.clicked.connect(lambda:self.play())
+        play.setEnabled(self.lines.currentRow() in self.cues)
+        from design import row
+        row(v,play,find,None,save)
         d.exec()
     def connect_cards(self):
         db=sqlite3.connect(self.db_path)
@@ -330,28 +363,34 @@ class Practice:
             sound BLOB,due INTEGER DEFAULT 0,days INTEGER DEFAULT 0,
             UNIQUE(lesson,a,b,line,word,base))""")
         return db
-    def bookmark(self,word=None):
+    def bookmark(self,word=None,*,quick=False):
         i=self.lines.currentRow()
-        if i not in self.cues or not self.start.isEnabled():
-            self.status.setText('请先导入录播并选择一句台词');return False
+        manual=bool(word and 0<=i<len(self.rows) and i not in self.cues)
+        if (not manual and i not in self.cues) or not self.start.isEnabled():
+            self.status.setText('请先选择一句台词并等待分析完成');return False
         line=self.edit.text().strip()
         if line!=self.rows[i][1]:
             QMessageBox.information(self,'请先确认台词','编辑框中有未确认的改动。核对后请先保存校正，再收藏。');return False
-        a,b=self.bounds(i)
+        a,b=(0,0) if manual else self.bounds(i)
+        lesson='manual' if manual else self.wav.parent.name
+        source='' if manual else self.card_source
         buf=io.BytesIO()
         try:
-            with wave.open(str(self.wav),'rb') as r,wave.open(buf,'wb') as w:
-                w.setparams(r.getparams())
-                start=max(0,int((a-.22)*r.getframerate()))
-                if start>=r.getnframes():raise ValueError("偏移后已超出音频，请减小字幕偏移")
-                r.setpos(start);w.writeframes(r.readframes(int((b+.2)*r.getframerate())-start))
+            if not manual:
+                with wave.open(str(self.wav),'rb') as r,wave.open(buf,'wb') as w:
+                    w.setparams(r.getparams())
+                    start=max(0,int((a-.22)*r.getframerate()))
+                    if start>=r.getnframes():raise ValueError("偏移后已超出音频，请减小字幕偏移")
+                    r.setpos(start);w.writeframes(r.readframes(int((b+.2)*r.getframerate())-start))
             with self.connect_cards() as db:
-                db.execute("""INSERT INTO cards(lesson,source,a,b,line,zh,note,word,kana,base,pos,meaning,sound)
+                conflict='NOTHING' if quick else (
+                    'UPDATE SET zh=excluded.zh,note=excluded.note,sound=excluded.sound,meaning=excluded.meaning')
+                saved=db.execute("""INSERT INTO cards(lesson,source,a,b,line,zh,note,word,kana,base,pos,meaning,sound)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(lesson,a,b,line,word,base)
-                DO UPDATE SET zh=excluded.zh,note=excluded.note,sound=excluded.sound,meaning=excluded.meaning""",
-                (self.wav.parent.name,self.card_source,a,b,line,self.ocrline.text(),self.rows[i][2],*(word or ('',)*5),buf.getvalue()))
+                DO """+conflict,
+                (lesson,source,a,b,line,self.ocrline.text(),self.rows[i][2],*(word or ('',)*5),buf.getvalue()))
             db.close()
-            self.status.setText('已收藏到本机 · 点击「收藏与复习」回看片段')
+            self.status.setText('已收藏到本机 · 点击「收藏与复习」查看' if saved.rowcount else '生词已收藏，沿用原有释义和复习进度')
             return True
         except Exception as e:
             QMessageBox.warning(self,'收藏失败',str(e));return False
@@ -410,6 +449,7 @@ class Cards(QDialog):
         r=self.card=self.db.execute('SELECT * FROM cards WHERE id=?',(self.ids[i],)).fetchone()
         a=int(r['a'])
         self.source.setText(f"{Path(r['source']).name or '音频课程 '+r['lesson'][:8]}    {a//60:02d}:{a%60:02d}   ·   复习间隔 {r['days']} 天" if r['days'] else f"{Path(r['source']).name or '音频课程 '+r['lesson'][:8]}    {a//60:02d}:{a%60:02d}   ·   待练习")
+        if r['lesson']=='manual':self.source.setText('手动讲解  ·  无关联音频')
         if self.kind.currentIndex()==3:self.answer.setPlainText('点「听存档」盲听，想好后点「看答案」。')
         else:self.show_answer()
     def show_answer(self):
@@ -421,6 +461,8 @@ class Cards(QDialog):
         self.stop()
         r=self.card
         if not r:return
+        if not r['sound']:
+            self.source.setText('手动讲解中的生词，没有关联音频');return
         path=Path(r['source'])
         if archive or not path.is_file():
             path=Path(self.parent().tmp.name)/('card%d.wav'%r['id'])

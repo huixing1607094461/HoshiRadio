@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, Q
     QMenu, QInputDialog, QFileDialog, QMessageBox, QSizePolicy)
 
 from media_title import local_title, platform_title, reference
-from courses import scan, update_info, examples
+from courses import scan, update_info, examples, programs
 from design import button, label, panel, row
 from twilight import Landscape, icon, IRIS
 
@@ -106,7 +106,8 @@ class Library(QWidget):
         return max(2,min(5,(self.width()-26)//285))
 
     def refresh(self):
-        self.entries, skipped=scan(self.home)
+        entries, skipped=scan(self.home)
+        self.entries=programs(entries)
         self.tags.blockSignals(True)
         old=self.tags.currentText()
         self.tags.clear()
@@ -302,7 +303,23 @@ class Library(QWidget):
         pin=menu.addAction('取消置顶' if e.get('pin') else '置顶节目')
         tag=menu.addAction('设置分类')
         link=menu.addAction('重新关联原片')
+        records={}
+        if e.get('variants'):
+            menu.addSeparator()
+            versions=menu.addMenu('学习记录  ·  '+str(len(e['variants']))+' 份')
+            for index,entry in enumerate(e['variants'],1):
+                kind='视频' if entry.get('source') and not entry.get('audio') else '音频'
+                if entry.get('clean'):
+                    kind+=' · 分离人声'
+                pos=stamp(entry.get('position',0))
+                progress=len(entry.get('learned',[]))
+                action=versions.addAction(f"{index}   {kind}    {pos}    已学 {progress} / {entry['count']} 句")
+                action.setToolTip(entry['title'])
+                records[action]=entry
         act=menu.exec(b.mapToGlobal(b.rect().bottomLeft()))
+        if act in records:
+            self.host.open_entry(records[act])
+            return
         changes={}
         if act in (rename,tag):
             key='title' if act==rename else 'tag'

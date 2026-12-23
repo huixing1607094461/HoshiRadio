@@ -54,7 +54,7 @@ class Workspace:
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.new_program=button(' 导入节目',self.import_now,'go','plus')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.1','tag'),None,*self.nav,
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.1.1','tag'),None,*self.nav,
             button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences,self.new_program)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
@@ -119,9 +119,9 @@ class Workspace:
             button('重识别',self.retry),button('保存校正',self.correct))
         self.lines.itemDoubleClicked.connect(lambda _:self.play())
         self.explain=button('讲解此句',self.manual,'go')
-        row(box,label('句子讲解','head'),None,self.reader.action,button('AI 校对',self.proof),self.explain)
-        self.notes=QPlainTextEdit()
-        self.notes.setReadOnly(True)
+        row(box,label('句子讲解','head'),label('划词查义','hint'),None,self.reader.action,button('AI 校对',self.proof),self.explain)
+        from word_popup import Explanation
+        self.notes=Explanation(self)
         self.notes.setMinimumHeight(70)
         self.notes.setPlaceholderText('选择台词，点击「讲解此句」。生成的讲解会保存在本机。\n\n使用云端服务会发送台词、上下文、字幕及匹配词条，可能计费。')
         box.addWidget(self.notes,1)

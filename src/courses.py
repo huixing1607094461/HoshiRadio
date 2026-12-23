@@ -164,3 +164,78 @@ def examples(entries, query, morphology, cancelled, limit=300):
                 n += 1
                 if n >= limit:
                     return
+
+
+def audio_signature(folder):
+    """Read five short PCM samples from legacy caches that lack a media ID."""
+    digest = hashlib.sha256()
+    try:
+        with wave.open(str(folder/'audio.wav'), 'rb') as sound:
+            rate = sound.getframerate()
+            size = sound.getnframes()
+            if size < 5*rate:
+                return None
+            distinct = set()
+            for pos in (1, 3, 5, 7, 9):
+                sound.setpos((size-rate)*pos//10)
+                block = sound.readframes(rate)
+                if block.strip(b'\0'):
+                    distinct.add(block)
+                digest.update(block)
+            if len(distinct) >= 3:
+                return size, rate, digest.digest()
+    except (OSError, EOFError, wave.Error):
+        pass
+    return None
+
+
+def programs(entries):
+    """Group only the library view. Every transcript and its progress keep their folder."""
+    from collections import Counter
+    from media_title import reference
+
+    durations = Counter(e['length'] for e in entries)
+    parent = list(range(len(entries)))
+    seen = {}
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def link(i, key):
+        other = seen.setdefault(key, i)
+        parent[root(i)] = root(other)
+
+    for i, entry in enumerate(entries):
+        source = entry.get('source')
+        if source:
+            link(i, ('path', os.path.normcase(os.path.normpath(source))))
+            ref = reference(Path(source).stem)
+            if ref:
+                link(i, ('media', ref))
+        if durations[entry['length']] > 1:
+            signature = audio_signature(entry['folder'])
+            if signature:
+                link(i, ('pcm', signature))
+
+    groups = {}
+    for i, entry in enumerate(entries):
+        groups.setdefault(root(i), []).append(entry)
+
+    def priority(e):
+        source = e.get('source', '')
+        video = bool(source and not e.get('audio') and Path(source).suffix.lower() not in
+                     ('.mp3', '.wav', '.m4a', '.ogg', '.aac', '.flac'))
+        return (video and Path(source).is_file(), video, bool(e.get('updated_by_user')), e['updated'])
+
+    result = []
+    for group in groups.values():
+        if len(group) == 1:
+            result.append(group[0])
+            continue
+        variants = sorted(group, key=priority, reverse=True)
+        card = dict(variants[0], variants=variants, updated=max(e['updated'] for e in variants))
+        result.append(card)
+    return result
