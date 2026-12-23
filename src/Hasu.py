@@ -49,11 +49,14 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.5.0.1'
+APP_VERSION = '3.5.1'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
-class Window(Workspace,VideoImport,Practice,Studio,QWidget):
+from subtitle_ui import SubtitleTools
+from courses import track
+
+class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(WINDOW_TITLE)
@@ -80,7 +83,16 @@ class Window(Workspace,VideoImport,Practice,Studio,QWidget):
     def load(self,wav,lines,mode,active="",zh=None,clean=False,origin="",opening=None,target=None):
         if not self.processing:self.checkpoint()
         self.processing=True
+        try:
+            timeline = track(wav.parent, lines, zh) if wav.name == 'audio.wav' else track(None, lines, zh)
+        except (OSError, ValueError) as exc:
+            self.processing=False
+            QMessageBox.warning(self,'字幕时间轴',str(exc))
+            return
         self.prepare_course(wav,active,origin,clean,opening)
+        self.timeline = timeline
+        lines = [r[:4] for r in timeline]
+        zh = [r[4] for r in timeline]
         self.card_source=origin or active
         self.course+=1;self.requests.clear()
         self.active=active;self.zh=list(zh) if zh else [""]*len(lines);self.clean=clean;self.starts=[a[0] for a in lines]
@@ -90,7 +102,7 @@ class Window(Workspace,VideoImport,Practice,Studio,QWidget):
         try:edits=json.loads(saved.read_text(encoding='utf8'))
         except (OSError,ValueError):edits={}
         for i,(a,b,text,flag) in enumerate(lines):
-            key=str(a)+'|'+text
+            key=self.key_at(i)
             line=edits.get(key,text)
             self.cues[i]=(a,b,text,flag and key not in edits)
             record=self.book.get(key,{})
@@ -111,7 +123,7 @@ class Window(Workspace,VideoImport,Practice,Studio,QWidget):
         a,b,text,_=self.cues[i];p=self.wav.with_name('edits.json')
         try:
             edits=json.loads(p.read_text(encoding='utf8')) if p.exists() else {}
-            edits[str(a)+'|'+text]=line
+            edits[self.key_at(i)]=line
             tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps(edits,ensure_ascii=False),encoding='utf8');tmp.replace(p)
         except (OSError,ValueError) as e:self.status.setText(str(e));return
         self.cues[i]=(a,b,text,False)
@@ -294,6 +306,7 @@ class Window(Workspace,VideoImport,Practice,Studio,QWidget):
             if k=='login_result':self.finish_login(v);continue
             if k in ('saved','download_error'):self.download_result(k,v);continue
             if k=='import_title':self.imported_title=v;continue
+            if k=='crop_done':self.crop_done(*v);continue
             if k=='lesson':self.load(*v)
             if k=='candidate':
                 i,ticket,old,candidate=v
@@ -364,7 +377,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.5.0.1 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.5.1 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -375,7 +388,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.5.0.1 OK · official QR and password login controls, guest status'
+                    result='3.5.1 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -389,7 +402,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.5.0.1 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.5.1 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -434,7 +447,7 @@ if __name__=='__main__':
                 if dialog.player.position()>200:break
             assert dialog.player.hasVideo() and dialog.player.position()>0
             dialog.stop();dialog.close();db.close()
-            result=str(('3.5.0.1 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str(('3.5.1 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:

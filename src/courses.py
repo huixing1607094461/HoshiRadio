@@ -6,6 +6,22 @@ from pathlib import Path
 import re
 import tempfile
 import wave
+from captions351 import validate, original
+
+
+def timeline(folder):
+    data = read(folder/'timeline351.json', {})
+    if data or (folder/'timeline351.json').exists():
+        validate(data)
+    return data
+
+
+def track(folder, lines, hints):
+    if folder:
+        rows = timeline(folder).get('rows')
+        if rows:
+            return rows
+    return original(lines, hints or ['']*len(lines))
 
 
 def read(path, default):
@@ -74,6 +90,10 @@ def scan(home):
             info.setdefault('title', title)
             info.setdefault('updated', path.stat().st_mtime)
             info.update(folder=folder, count=len(lines), length=length)
+            if (folder/'timeline351.json').exists():
+                rows = timeline(folder)['rows']
+                marks = set(info.get('learned', []))
+                info.update(count=len(rows), learned=[r[5] for r in rows if r[5] in marks])
             entries.append(info)
         except (OSError, ValueError, EOFError, wave.Error, TypeError, KeyError):
             skipped += 1
@@ -88,7 +108,7 @@ def update_info(folder, changes):
     return info
 
 
-def content(entry):
+def content(entry, with_keys=False):
     folder = entry['folder']
     lines = read(folder/'turbo10.json', [])
     if not valid_lines(lines):
@@ -97,11 +117,14 @@ def content(entry):
     name = entry.get('ocr')
     if name is None:
         name = next((p.name for p in sorted(folder.glob('ocr-*.json'))), '')
-    if re.fullmatch(r'ocr-[0-9.]+\.json', name):
+    if re.fullmatch(r'ocr-(?:precise-)?[0-9.]+\.json', name):
         found = read(folder/name, [])
         if len(found) == len(lines):
             hints = found
-    return lines, hints
+    rows = track(folder, lines, hints)
+    if with_keys:
+        return rows
+    return [r[:4] for r in rows], [r[4] for r in rows]
 
 
 def examples(entries, query, morphology, cancelled, limit=300):
@@ -122,17 +145,16 @@ def examples(entries, query, morphology, cancelled, limit=300):
             break
         try:
             folder = entry['folder']
-            lines, hints = content(entry)
+            rows = content(entry, with_keys=True)
             edits = read(folder/'edits.json', {})
             notes = read(folder/'notebook35.json', {})
         except (OSError, ValueError):
             continue
-        for i, (a, b, raw, _) in enumerate(lines):
+        for i, (a, b, raw, _, hint, key) in enumerate(rows):
             if cancelled.is_set():
                 return
-            key = cue_key(a, raw)
             text = edits.get(key, raw)
-            zh = notes.get(key, {}).get('zh', hints[i])
+            zh = notes.get(key, {}).get('zh', hint)
             match = needle in normalize(text) or needle in normalize(zh)
             if not match and analyzer:
                 match = any(needle in (normalize(w.dictionary_form()), normalize(w.normalized_form()))

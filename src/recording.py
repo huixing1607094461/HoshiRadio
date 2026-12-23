@@ -102,7 +102,7 @@ def analyze(wav,stop,emit,device):
                 result.append([start,end,txt,uncertain])
                 emit('status',f'{device.upper()}  ·  已分析 {min(100,int(end/duration*100))}%   /   {len(result)} 段')
     return result
-def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False):
+def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed=None):
     isweb=source.startswith(('https://','http://'))
     if isweb:key=public_url(source)
     else:
@@ -121,10 +121,16 @@ def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False):
                 from study import separate
                 separate(media if isweb else source,temp,stop,emit)
             else:decode(media if isweb else source,temp,stop,limit)
-            temp.replace(wav);db.unlink(missing_ok=True)
+            check(stop);temp.replace(wav)
         finally:
             media.unlink(missing_ok=True);temp.unlink(missing_ok=True)
-    if db.exists():return wav,json.loads(db.read_text(encoding='utf8')),'本地缓存'
+    if db.exists() and not force:return wav,json.loads(db.read_text(encoding='utf8')),'本地缓存'
+    if seed:
+        from courses import write
+        check(stop)
+        lines=[r[:4] for r in seed]
+        write(db, lines)
+        return wav,lines,'外挂字幕'
     try:lines=analyze(wav,stop,emit,device)
     except (RuntimeError,ValueError) as e:
         if device!='cuda':raise
@@ -134,9 +140,14 @@ def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False):
     if not lines:raise ValueError('没有识别到日语对白')
     tmp=folder/'new.json';tmp.write_text(json.dumps(lines,ensure_ascii=False),encoding='utf8');tmp.replace(db)
     return wav,lines,device.upper()
-def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False):
+def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,precise=False,sidecar=None):
     try:
-        wav,lines,mode=prepare(source,stop,emit,device,force,vocals=vocals)
+        from courses import timeline, write, content, read
+        from captions351 import attach, original, revision
+        seed = sidecar if sidecar and sidecar[0][2] else None
+        wav,lines,mode=prepare(source,stop,emit,device,force and sidecar is None,vocals=vocals,seed=seed)
+        seeded=mode=='外挂字幕'
+        data=timeline(wav.parent)
         hints=['']*len(lines)
         local=not source.startswith(('https://','http://'))
         if vocals:mode+=' · 人声'
@@ -155,18 +166,35 @@ def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False):
                 emit('status','正在读取原平台视频标题…')
                 name=platform_title(ref)
             if name:emit('import_title',name)
-        if top is not None and local and not audio_only:
+        if sidecar:
+            if seeded and not data:
+                rows=original(lines, [r[4] for r in sidecar])
+                data=dict(rows=rows, original=rows, undo=[])
+            else:
+                rows=content(dict(read(wav.with_name('course35.json'),{}),folder=wav.parent), with_keys=True)
+                data=revision(data, rows, 'import', attach(rows,sidecar))
+            check(stop)
+            if data:
+                write(wav.with_name('timeline351.json'), data)
+            mode+=' · 字幕已载入'
+        elif data and not force:
+            mode+=' · 已编辑字幕'
+        elif top is not None and local and not audio_only:
             from study import subtitles
-            cache=wav.with_name(f'ocr-{top}.json')
+            prefix='precise-' if precise else ''
+            cache=wav.with_name(f'ocr-{prefix}{top}.json')
             try:
                 if cache.exists() and not force:hints=json.loads(cache.read_text('utf8'))
                 if force or not cache.exists() or len(hints)!=len(lines):
-                    hints=subtitles(source,lines,stop,emit,top)
-                    cache.write_text(json.dumps(hints,ensure_ascii=False),encoding='utf8')
+                    hints=subtitles(source,lines,stop,emit,top,precise)
+                    write(cache,hints)
                 mode+=f' · OCR {sum(bool(x) for x in hints)} 段'
             except InterruptedError:raise
             except Exception as e:mode+=' · OCR 失败 '+str(e)[:70]
         check(stop)
+        if force and not sidecar and data:
+            rows=original(lines,hints)
+            write(wav.with_name('timeline351.json'), revision(data, data['rows'], 'analyze', rows))
         emit('lesson',(wav,lines,mode,source if local and not audio_only else '',hints,vocals,source if local else ''))
     except InterruptedError:emit('status','已停止')
     except Exception as e:emit('status','导入失败  '+str(e).splitlines()[0].split('?')[0][:140])

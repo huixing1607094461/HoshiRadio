@@ -16,7 +16,7 @@ META = 'HoshiRadio.txt'
 DB = '收藏.sqlite3'
 VOCAB = '自定义词库.tsv'
 CACHE = re.compile(r'lessons/[a-f0-9]{20}/(?:audio\.wav|offset32\.txt|'
-                   r'(?:turbo10|edits|ocr-[0-9.]+|course35|notebook35|context35)\.json)')
+                   r'(?:turbo10|timeline351|edits|ocr-(?:precise-)?[0-9.]+|course35|notebook35|context35)\.json)')
 
 
 def allowed(name):
@@ -75,7 +75,15 @@ def validate(path):
                 raise ValueError('字幕已损坏')
         elif not isinstance(data, dict):
             raise ValueError('记录已损坏')
+        elif path.name == 'timeline351.json':
+            from captions351 import validate
+            validate(data)
         elif path.name == 'course35.json':
+            crop = data.get('crop351', [0, 0, 1, 1])
+            if not (isinstance(crop, list) and len(crop) == 4
+                    and all(type(x) in (int, float) for x in crop)
+                    and 0 <= crop[0] < crop[2] <= 1 and 0 <= crop[1] < crop[3] <= 1):
+                raise ValueError('字幕区域无效')
             source = data.get('source', '')
             if source and (not Path(source).is_absolute() or source.startswith(('\\', '//'))):
                 raise ValueError('原片路径无效')

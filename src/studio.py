@@ -38,10 +38,14 @@ class Studio(Timing):
         self.stack.addWidget(self.download_panel)
         col.addWidget(self.stack,1)
         self.subtitle_mode=Choice()
-        self.subtitle_mode.addItems(['双语字幕','日语字幕','中文字幕','隐藏字幕'])
+        self.subtitle_mode.addItems(['双语字幕','日语字幕','中文字幕','隐藏字幕','日语＋假名'])
         self.subtitle_mode.currentIndexChanged.connect(self.captions)
         self.jp_caption=label('')
+        self.jp_caption.setTextFormat(Qt.RichText)
+        self.jp_caption.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
+        self.jp_caption.linkActivated.connect(self.caption_lookup)
         self.zh_caption=label('')
+        self.zh_caption.setTextFormat(Qt.PlainText)
         for widget,style in [(self.jp_caption,'font:600 17px "Yu Gothic UI";color:#272845'),(self.zh_caption,'font-size:14px;color:#676b92')]:
             widget.setAlignment(Qt.AlignCenter)
             widget.setWordWrap(True)
@@ -72,7 +76,7 @@ class Studio(Timing):
         self.script_frame,script=panel(10,4)
         self.program_name=label('','muted')
         self.program_name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
-        row(script,label('节目台词','head'),self.program_name,self.follow,self.review).setStretch(1,1)
+        row(script,label('节目台词','head'),self.program_name,btn('字幕工具',self.subtitle_menu),self.follow,self.review).setStretch(1,1)
         script.addWidget(self.lines)
         left.addWidget(self.script_frame)
         left.setSizes([520,200])
@@ -93,6 +97,9 @@ class Studio(Timing):
         urls=e.mimeData().urls()
         if not urls or not urls[0].isLocalFile():return
         if not self.start.isEnabled():self.status.setText('请先结束当前分析');return
+        if self.drop_captions([u.toLocalFile() for u in urls if u.isLocalFile()]):
+            e.acceptProposedAction()
+            return
         self.source.setText(urls[0].toLocalFile());e.acceptProposedAction();self.begin()
     def open_video(self,path):
         self.clear_ab();self.last_pos=None;self.segment=None;self.player.stop()

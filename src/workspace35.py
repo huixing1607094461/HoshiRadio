@@ -12,7 +12,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from design import STYLE, label, panel, row, button
 from twilight import Emblem, icon, IRIS, INK
 from shelf import Library
-from courses import read, write, cue_key, content, update_info
+from courses import read, write, content, update_info
 from archive35 import backup, restore
 from teaching_settings import TeachingSettings
 from recording import HOME
@@ -54,7 +54,7 @@ class Workspace:
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.new_program=button(' 导入节目',self.import_now,'go','plus')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5','tag'),None,*self.nav,
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.1','tag'),None,*self.nav,
             button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences,self.new_program)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
@@ -109,6 +109,7 @@ class Workspace:
         row(box,label('本句精读','title'),None,self.learned,button('收藏本句',lambda:self.bookmark(),'ghost','save'))
         box.addWidget(self.edit)
         self.raw=label('编辑日文后，请点「保存校正」','hint')
+        self.raw.setTextFormat(Qt.PlainText)
         self.raw.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         box.addWidget(self.raw)
         box.addWidget(self.ocrline)
@@ -160,12 +161,15 @@ class Workspace:
         self.vocal=Check('分离人声（较慢）')
         self.ocr=Choice()
         self.ocr.addItems(['中文字幕 OCR · 下方 30%','字幕在下方 50%','字幕在全画面','关闭字幕 OCR'])
+        self.precise=Check('三帧 OCR')
+        self.precise.setToolTip('在每句前、中、后各采样一次，优先采用重复出现的中文。识别耗时较长。')
+        self.last_precision=False
         self.group=Choice()
         self.audio_only=Check('仅分析音频')
         self.audio_only.toggled.connect(self.ocr.setDisabled)
         v.addWidget(label('导入与识别','title'))
         row(v,self.device,self.ocr,self.audio_only)
-        row(v,self.vocal,self.force,None,label('词库范围'),self.group)
+        row(v,self.vocal,self.force,self.precise,None,label('词库范围'),self.group)
         row(v,self.example_btn,self.open_download,button('学习缓存',self.folder),button('查词 / 编辑词库',self.dictionary))
         v.addSpacing(10)
         self.provider=Choice()
@@ -235,8 +239,8 @@ class Workspace:
         i=self.lines.currentRow()
         mode=self.subtitle_mode.currentIndex()
         show=not self.hidden_answers and i in self.cues and mode!=3
-        self.jp_caption.setText(self.rows[i][1] if show and mode!=2 else '')
-        self.zh_caption.setText(self.zh[i] if show and mode!=1 else '')
+        self.render_japanese(self.rows[i][1] if show and mode!=2 else '',mode==4)
+        self.zh_caption.setText(self.zh[i] if show and mode in (0,2) else '')
         for w in (self.jp_caption,self.zh_caption):
             w.setVisible(bool(w.text()))
             w.setToolTip(w.text())
@@ -362,7 +366,8 @@ class Workspace:
                 info.update(clean=clean,audio=not bool(active))
                 if self.processing:
                     top=self.options[-1] if self.options else self.analysis_options()[-1]
-                    info['ocr']=f'ocr-{top}.json' if top is not None and active else ''
+                    prefix='precise-' if self.last_precision else ''
+                    info['ocr']=f'ocr-{prefix}{top}.json' if top is not None and active else ''
             self.info=info
             self.saved_marks=set(info.get('learned',[]))
             self.speed.setCurrentText(info.get('speed','1.0×'))
@@ -433,8 +438,7 @@ class Workspace:
             self.status.setText('进度写入失败，请检查课程目录权限')
 
     def key_at(self,i):
-        a,_,raw,_=self.cues[i]
-        return cue_key(a,raw)
+        return self.timeline[i][5]
 
     def mark(self,on):
         i=self.lines.currentRow()

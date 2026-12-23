@@ -234,19 +234,21 @@ class VideoImport(BiliAccount):
             s=public_url(url)
         elif not s or not Path(s).is_file():
             self.status.setText('请输入 B 站视频页链接或选本地文件');return
+        elif self.drop_captions([s]):return
         if not self.allow_switch():return
         self.launch_analysis(s,AUDIO if self.audio_only.isChecked() else VIDEO,self.analysis_options())
-    def launch_analysis(self,s,mode,options):
+    def launch_analysis(self,s,mode,options,subtitles=None):
         self.silence()
         self.checkpoint()
         self.processing=True
         self.imported_title=''
         self.resume_at=None
         self.options=options
+        self.last_precision=self.precise.isChecked()
         self.switch(1)
         self.focus_mode.setChecked(False)
         self.audio_only.setChecked(mode==AUDIO)
         self.open_video('' if mode==AUDIO or s.startswith(('http://','https://')) else s)
         self.busy(True)
         self.status.setText('正在读取音轨，跳过画面 OCR…' if mode==AUDIO else '正在导入录播…')
-        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO),daemon=True).start()
+        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO,self.last_precision,subtitles),daemon=True).start()

@@ -87,23 +87,58 @@ class Reader:
             if conf and np.mean(conf)>.57 and re.search('[一-龥]',text) and not re.search('[ぁ-ゟァ-ヿ]|登录|试看|高清视|免享|哔哩',text):
                 rows.append((y,a,text))
         return [r[2] for r in sorted(rows)]
-def subtitles(src,lines,stop,emit,top):
+def consensus(samples):
+    # Count once per frame. Use the central frame to break ties.
+    from collections import Counter
+    values = [' / '.join(dict.fromkeys(parts))[:200] for parts in samples]
+    votes = Counter(norm(s) for s in values if s)
+    return max((s for s in values if s), key=lambda s: votes[norm(s)], default='')
+
+
+def frames(container, start, stop):
+    origin = (container.start_time or 0)/1e6
+    if start > 2:
+        try:
+            container.seek(int((origin+start-.5)*1e6))
+        except av.error.FFmpegError:
+            pass
+    for frame in container.decode(video=0):
+        check(stop)
+        if frame.time is not None:
+            yield frame.time-origin, frame
+
+
+def subtitles(src,lines,stop,emit,top,precise=False,region=None):
+    check(stop)
     emit('status','加载本地中文字幕识别模型…')
-    reader=Reader();out=['']*len(lines)
+    reader=Reader()
+    fractions=(.5,.24,.76) if precise else (.52,)
+    samples=[[[] for _ in fractions] for _ in lines]
+    times=sorted((a+(b-a)*ratio if precise else a+min((b-a)*ratio,3.5),i,k)
+                 for i,(a,b,*_) in enumerate(lines) for k,ratio in enumerate(fractions))
     with av.open(str(src)) as c:
-        if not c.streams.video:return out
-        st=c.streams.video[0];st.thread_type='AUTO'
-        times=sorted((a+min((b-a)*.52,3.5),i) for i,(a,b,*_) in enumerate(lines))
+        if not c.streams.video or not times:
+            raise ValueError('此文件没有视频画面')
+        st=c.streams.video[0]
+        st.thread_type='AUTO'
+        left,upper,right,lower=region or (0,top,1,1)
         j=0
-        for f in c.decode(video=0):
-            check(stop)
-            if j==len(times):break
-            if f.time is None or f.time-(c.start_time or 0)/1e6<times[j][0]:continue
-            i=times[j][1];j+=1
-            emit('status',f'中文字幕 OCR · {j} / {len(times)}')
+        for t,f in frames(c,times[0][0],stop):
+            if t<times[j][0]:
+                continue
             img=f.to_ndarray(format='bgr24')
-            out[i]=' / '.join(reader.read(img[int(f.height*top):]))[:200]
-    return out
+            parts=reader.read(img[int(f.height*upper):int(f.height*lower),
+                                  int(f.width*left):int(f.width*right)])
+            while j<len(times) and times[j][0]<=t:
+                _,i,k=times[j]
+                samples[i][k]=parts
+                j+=1
+            emit('status',f'中文字幕 OCR · {j} / {len(times)}')
+            if j==len(times):
+                break
+    return [consensus(parts) for parts in samples]
+
+
 def norm(s):
     return re.sub(r'[\s·・!！,，。]+','',s).casefold().translate({i:i-96 for i in range(0x30a1,0x30f7)})
 class Terms:
