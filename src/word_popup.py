@@ -116,7 +116,7 @@ class Definition(QFrame):
             self.custom.returnPressed.connect(self.save)
             v.addWidget(self.custom)
         self.add = button('加入生词库', self.save, 'go')
-        row(v, button('查看词条', self.details, 'ghost'), None, self.add)
+        row(v, button('查看词条', self.details, 'ghost'), button('查例句', self.examples, 'ghost'), None, self.add)
         QApplication.instance().installEventFilter(self)
 
     def eventFilter(self, obj, event):
@@ -145,6 +145,10 @@ class Definition(QFrame):
         word = (*self.result[0][:4], meaning)
         if self.editor.host.bookmark(word, quick=True):
             self.editor.dismiss()
+
+    def examples(self):
+        self.editor.dismiss()
+        self.editor.host.shelf.find_examples(self.result[0][2] or self.result[0][0])
 
     def details(self):
         self.editor.dismiss()

@@ -54,7 +54,7 @@ class Workspace:
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.new_program=button(' 导入节目',self.import_now,'go','plus')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.1.1','tag'),None,*self.nav,
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.2','tag'),None,*self.nav,
             button(' 收藏与复习',self.collection,'navTab','save'),None,self.tools,self.preferences,self.new_program)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
@@ -214,11 +214,14 @@ class Workspace:
             self.shelf.refresh()
             if not self.shelf.skipped:
                 self.status.setText('拖入本地文件，或点击「导入节目」粘贴视频链接')
+        if index!=2:self.shelf.stop_preview()
         self.pages.setCurrentIndex(index)
         for j,b in enumerate(self.nav):
             b.setChecked(j==index)
             b.setIcon(icon(('shelf','wave','search')[j],IRIS if j==index else INK))
         if index==2:
+            self.status.setText('在例句库试听不会改变精听进度。双击台词可返回对应节目。')
+            self.shelf.search_choices()
             self.shelf.text.setFocus()
         elif index==1:
             self.lines.setFocus()

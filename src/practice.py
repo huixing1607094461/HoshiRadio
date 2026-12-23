@@ -1,5 +1,6 @@
 """Offline word reading, listening practice and source-linked review."""
 from lexicon import Lexicon
+from examples352 import STATES, vocabulary, highlights
 from word_forms import forms, selection_key
 import sqlite3, re, wave, io, time
 from pathlib import Path
@@ -46,7 +47,7 @@ class Words(QWidget):
     selected=Signal(int,int)
     def __init__(self):
         super().__init__()
-        self.data=[];self.cells=[];self.marked=set()
+        self.data=[];self.cells=[];self.marked=set();self.states={}
         self.ruby=True;self.fine=True
         self.setMouseTracking(True)
         self.hover=self.anchor=-1
@@ -71,7 +72,8 @@ class Words(QWidget):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
         for i,(rect,run) in enumerate(zip(self.cells,self.runs)):
             selected=self.anchor>=0 and min(self.anchor,self.hover)<=i<=max(self.anchor,self.hover)
-            p.setPen(Qt.NoPen);p.setBrush(QColor('#c5bfff' if selected else '#dcd9ff' if i==self.hover else '#f1f0fc'))
+            fill=STATES.get(self.states.get(i),'#f1f0fc')
+            p.setPen(Qt.NoPen);p.setBrush(QColor('#c5bfff' if selected else '#dcd9ff' if i==self.hover else fill))
             p.drawRoundedRect(rect,6,6)
             if i in self.marked:p.fillRect(rect.adjusted(4,rect.height()-3,-4,-1),QColor('#c5842e'))
             x=rect.x()+7
@@ -135,7 +137,12 @@ class Practice:
         self.tokenizer=None
         self.gloss={}
         self.lexicon=None
+        self.saved_words={}
         self.words=Words()
+        self.colors=Check('生词')
+        self.colors.setToolTip('黄色 已收藏 · 蓝色 学习中 · 红色 待加强 · 绿色 已掌握')
+        self.colors.setChecked(True)
+        self.colors.toggled.connect(self.paint_vocabulary)
         self.words.clicked.connect(self.lookup)
         self.words.selected.connect(self.explain_range)
         self.hits=[]
@@ -150,7 +157,7 @@ class Practice:
         self.ruby=Check('假名');self.ruby.setChecked(True)
         self.ruby.toggled.connect(self.annotate)
         head=QHBoxLayout()
-        head.addWidget(QLabel('点词 / 拖选'),1);head.addWidget(self.grammar);head.addWidget(self.ruby);head.addWidget(self.fine)
+        head.addWidget(QLabel('点词 / 拖选'),1);head.addWidget(self.grammar);head.addWidget(self.colors);head.addWidget(self.ruby);head.addWidget(self.fine)
         box.addLayout(head);box.addWidget(scroll)
         self.edit.textChanged.connect(self.annotate)
         self.blind=Check('盲听  F8')
@@ -194,6 +201,20 @@ class Practice:
         on=self.hidden_answers or (not self.blind.isChecked() and self.mask.isChecked())
         self.video.band=(on,self.top.value(),self.height_pct.value())
         self.video.refresh()
+    def refresh_vocabulary(self):
+        try:
+            self.saved_words=vocabulary(self.db_path)
+        except (OSError,sqlite3.Error):
+            self.saved_words={}
+            self.status.setText('收藏暂时无法读取，生词高亮已暂停')
+        self.paint_vocabulary()
+
+    def paint_vocabulary(self,*_):
+        self.words.states=highlights(self.words.data,getattr(self,'normalized',[]),
+                                     self.saved_words if self.colors.isChecked() else {})
+        self.words.update()
+        self.captions()
+
     def annotate(self,*_):
         try:
             if self.tokenizer is None:
@@ -215,6 +236,7 @@ class Practice:
         self.words.fine=self.fine.isChecked()
         self.fine.setEnabled(self.words.ruby)
         self.words.reflow()
+        self.paint_vocabulary()
     def explain_range(self,a,b):
         self.silence()
         if not 0<=a<=b<len(self.words.data):return
@@ -260,9 +282,7 @@ class Practice:
         find=QPushButton('在其他节目中查例句')
         def elsewhere():
             d.accept()
-            self.switch(2)
-            self.shelf.text.setText(phrase)
-            self.shelf.search()
+            self.shelf.find_examples(phrase)
         find.clicked.connect(elsewhere);v.addWidget(find)
         play=QPushButton('回听原句');play.clicked.connect(lambda:self.play());row.addWidget(play)
         save=QPushButton('收藏所选与原句');save.setObjectName('go');row.addWidget(save)
@@ -315,7 +335,9 @@ class Practice:
             if style:l.setStyleSheet(style)
             v.addWidget(l)
         label(s+('   '+k if k else ''),'font-size:18pt;color:#11635d;font-weight:bold')
-        label(pos)
+        from examples352 import norm
+        state=self.saved_words.get(norm(b))
+        label(pos+('    ·    '+state if state else ''))
         if meaning:label('简释   '+meaning,'font-size:12pt;color:#11635d')
         if error:label(error)
         choices=QListWidget();choices.setWordWrap(True)
@@ -344,9 +366,7 @@ class Practice:
         find=QPushButton('在其他节目中查例句')
         def elsewhere():
             d.accept()
-            self.switch(2)
-            self.shelf.text.setText(saved_word[2] or saved_word[0])
-            self.shelf.search()
+            self.shelf.find_examples(saved_word[2] or saved_word[0])
         find.clicked.connect(elsewhere)
         play=QPushButton('回听原句')
         play.clicked.connect(lambda:self.play())
@@ -363,6 +383,15 @@ class Practice:
             sound BLOB,due INTEGER DEFAULT 0,days INTEGER DEFAULT 0,
             UNIQUE(lesson,a,b,line,word,base))""")
         return db
+    def save_card(self,lesson,source,a,b,line,zh,note,sound,word=None,quick=True):
+        from contextlib import closing
+        conflict='NOTHING' if quick else (
+            'UPDATE SET zh=excluded.zh,note=excluded.note,sound=excluded.sound,meaning=excluded.meaning')
+        with closing(self.connect_cards()) as db, db:
+            return db.execute("""INSERT INTO cards(lesson,source,a,b,line,zh,note,word,kana,base,pos,meaning,sound)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(lesson,a,b,line,word,base)
+                DO """+conflict,(lesson,source,a,b,line,zh,note,*(word or ('',)*5),sound)).rowcount
+
     def bookmark(self,word=None,*,quick=False):
         i=self.lines.currentRow()
         manual=bool(word and 0<=i<len(self.rows) and i not in self.cues)
@@ -382,15 +411,10 @@ class Practice:
                     start=max(0,int((a-.22)*r.getframerate()))
                     if start>=r.getnframes():raise ValueError("偏移后已超出音频，请减小字幕偏移")
                     r.setpos(start);w.writeframes(r.readframes(int((b+.2)*r.getframerate())-start))
-            with self.connect_cards() as db:
-                conflict='NOTHING' if quick else (
-                    'UPDATE SET zh=excluded.zh,note=excluded.note,sound=excluded.sound,meaning=excluded.meaning')
-                saved=db.execute("""INSERT INTO cards(lesson,source,a,b,line,zh,note,word,kana,base,pos,meaning,sound)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(lesson,a,b,line,word,base)
-                DO """+conflict,
-                (lesson,source,a,b,line,self.ocrline.text(),self.rows[i][2],*(word or ('',)*5),buf.getvalue()))
-            db.close()
-            self.status.setText('已收藏到本机 · 点击「收藏与复习」查看' if saved.rowcount else '生词已收藏，沿用原有释义和复习进度')
+            saved=self.save_card(lesson,source,a,b,line,self.ocrline.text(),self.rows[i][2],
+                                 buf.getvalue(),word,quick)
+            self.refresh_vocabulary()
+            self.status.setText('已收藏到本机 · 点击「收藏与复习」查看' if saved else '生词已收藏，沿用原有释义和复习进度')
             return True
         except Exception as e:
             QMessageBox.warning(self,'收藏失败',str(e));return False
@@ -398,8 +422,13 @@ class Practice:
         self.silence()
         try:
             db=self.connect_cards()
-            try:Cards(self,db).exec()
+            self.shelf.stop_preview()
+            dialog=Cards(self,db)
+            try:dialog.exec()
             finally:db.close()
+            self.refresh_vocabulary()
+            if dialog.example_query:
+                self.shelf.find_examples(dialog.example_query)
         except (sqlite3.Error,OSError) as e:QMessageBox.warning(self,'复习失败',str(e))
 
 class Cards(QDialog):
@@ -408,10 +437,14 @@ class Cards(QDialog):
         self.db=db;self.setWindowTitle('收藏与复习');self.resize(860,650)
         v=QVBoxLayout(self)
         h=QHBoxLayout();v.addLayout(h)
+        self.example_query=''
         self.kind=Choice();self.kind.addItems(['全部收藏','生词','句子','今日复习'])
         self.search=QLineEdit();self.search.setPlaceholderText('搜日语、读音、原形或中文')
         self.count=QLabel()
-        for w in (self.kind,self.search,self.count):h.addWidget(w)
+        self.examples=QPushButton('查真实例句')
+        self.examples.setEnabled(False)
+        self.examples.clicked.connect(self.find_examples)
+        for w in (self.kind,self.search,self.count,self.examples):h.addWidget(w)
         self.list=QListWidget();v.addWidget(self.list,2)
         self.source=QLabel();self.source.setTextFormat(Qt.PlainText);v.addWidget(self.source)
         self.video=QVideoWidget();self.video.setMinimumHeight(160);v.addWidget(self.video,3)
@@ -443,7 +476,13 @@ class Cards(QDialog):
         self.count.setText(f'共 {len(self.ids)} 条   待复习 {due} 条')
         if self.ids:self.list.setCurrentRow(0)
         else:self.source.setText('暂无匹配的收藏。选中台词后点「收藏本句」，或点击词块收藏生词。')
+    def find_examples(self):
+        if self.card:
+            self.example_query=self.card['base'] or self.card['word'] or self.card['line']
+            self.accept()
+
     def select(self,i):
+        self.examples.setEnabled(i>=0 and self.kind.currentIndex()!=3)
         self.stop();self.card=None
         if i<0:return
         r=self.card=self.db.execute('SELECT * FROM cards WHERE id=?',(self.ids[i],)).fetchone()

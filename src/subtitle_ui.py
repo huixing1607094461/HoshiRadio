@@ -9,6 +9,7 @@ from PySide6.QtGui import QCursor, QImage, QPixmap
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QMenu, QMessageBox, QFileDialog, QLineEdit,
                                QDoubleSpinBox, QLabel, QRubberBand, QPlainTextEdit, QInputDialog)
 
+from examples352 import STATES
 from captions351 import FORMATS, parse, attach, edit_rows, revision
 from courses import timeline, write, update_info
 from design import Choice, label, row, button, Check
@@ -135,7 +136,9 @@ class SubtitleTools:
                 body = escape(word)
                 if kana and reading and re.search('[一-龥々]', word):
                     body += f'<span style="color:#7266b6;font-size:13px">〔{escape(reading)}〕</span>'
-                spans.append(f'<a style="text-decoration:none;color:#272845" href="{index}">{body}</a>')
+                color = STATES.get(self.words.states.get(index))
+                bg = f';background-color:{color}' if color else ''
+                spans.append(f'<a style="text-decoration:none;color:#272845{bg}" href="{index}">{body}</a>')
                 pos = start+len(word)
         self.jp_caption.setText(''.join(spans)+escape(text[pos:]))
 

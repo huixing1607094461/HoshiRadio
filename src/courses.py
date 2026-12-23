@@ -128,42 +128,10 @@ def content(entry, with_keys=False):
 
 
 def examples(entries, query, morphology, cancelled, limit=300):
-    """Search raw/corrected text, Chinese and normalized dictionary forms offline."""
-    import unicodedata
-    def normalize(s):
-        return unicodedata.normalize('NFKC', s).casefold().strip()
-    needle = normalize(query)
-    if not needle:
-        return
-    analyzer = None
-    if morphology:
-        import sudachipy
-        analyzer = sudachipy.Dictionary().tokenizer()
-    n = 0
-    for entry in entries:
-        if cancelled.is_set():
-            break
-        try:
-            folder = entry['folder']
-            rows = content(entry, with_keys=True)
-            edits = read(folder/'edits.json', {})
-            notes = read(folder/'notebook35.json', {})
-        except (OSError, ValueError):
-            continue
-        for i, (a, b, raw, _, hint, key) in enumerate(rows):
-            if cancelled.is_set():
-                return
-            text = edits.get(key, raw)
-            zh = notes.get(key, {}).get('zh', hint)
-            match = needle in normalize(text) or needle in normalize(zh)
-            if not match and analyzer:
-                match = any(needle in (normalize(w.dictionary_form()), normalize(w.normalized_form()))
-                            for w in analyzer.tokenize(text))
-            if match:
-                yield entry, i, a, text, zh
-                n += 1
-                if n >= limit:
-                    return
+    """Compatibility adapter for callers using the original five-column result."""
+    from examples352 import search
+    for hit in search(entries, query, morphology, cancelled, limit=limit):
+        yield hit.entry, hit.index, hit.start, hit.text, hit.zh
 
 
 def audio_signature(folder):

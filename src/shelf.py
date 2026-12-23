@@ -6,11 +6,12 @@ from design import Choice, Check
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QScrollArea,
-    QLineEdit, QListWidget, QProgressBar,
+    QLineEdit, QProgressBar,
     QMenu, QInputDialog, QFileDialog, QMessageBox, QSizePolicy)
 
 from media_title import local_title, platform_title, reference
-from courses import scan, update_info, examples, programs
+from courses import scan, update_info, programs
+from example_ui import ExampleRoom
 from design import button, label, panel, row
 from twilight import Landscape, icon, IRIS
 
@@ -20,7 +21,7 @@ def stamp(ms):
     return (f'{n//3600}:' if n>=3600 else '')+f'{n//60%60:02d}:{n%60:02d}'
 
 
-class Library(QWidget):
+class Library(ExampleRoom, QWidget):
     resolved = Signal(object, str)
     images = Signal(int, object, QImage)
     results = Signal(int, object, str)
@@ -346,68 +347,3 @@ class Library(QWidget):
             self.refresh()
         except Exception:
             QMessageBox.warning(self,'节目库','保存失败，请检查文件是否被占用。')
-
-
-    def build_search(self):
-        self.search_page,v=panel(26,14)
-        v.addWidget(label('全节目台词搜索','title'))
-        self.text=QLineEdit()
-        self.text.addAction(icon('search',IRIS),QLineEdit.LeadingPosition)
-        self.text.setPlaceholderText('输入日语、中文或原形，例如 食べる')
-        self.text.returnPressed.connect(self.search)
-        self.forms=Check('包含原形匹配')
-        self.forms.setChecked(True)
-        row(v,self.text,self.forms,button('搜索例句',self.search,'go'))
-        self.message=label('搜索本机课程，双击例句回听原声。','muted')
-        v.addWidget(self.message)
-        self.hits=QListWidget()
-        self.hits.itemDoubleClicked.connect(lambda _:self.play_match())
-        v.addWidget(self.hits,1)
-        row(v,button('停止搜索',self.stopped_search),None,button('回听选中句',self.play_match,'go','play'))
-
-    def stopped_search(self):
-        self.stopped.set()
-
-    def search(self):
-        phrase=self.text.text().strip()
-        if not phrase:
-            return
-        self.stopped_search()
-        self.run_id+=1
-        self.stopped=threading.Event()
-        self.result_set=[]
-        self.hits.clear()
-        self.message.setText('正在搜索本地课程…')
-        args=(self.run_id,phrase,self.forms.isChecked(),self.stopped)
-        threading.Thread(target=self.lookup,args=args,daemon=True).start()
-
-    def lookup(self,seq,phrase,forms,stop):
-        chunk=[]
-        try:
-            entries,_=scan(self.home)
-            for match in examples(entries,phrase,forms,stop):
-                chunk.append(match)
-                if len(chunk)==12:
-                    self.results.emit(seq,chunk,'')
-                    chunk=[]
-            msg='已停止' if stop.is_set() else '搜索完成'
-        except Exception:
-            msg='部分内容无法搜索，请检查缓存或关闭原形匹配后重试'
-        self.results.emit(seq,chunk,msg)
-
-    def show_results(self,seq,chunk,msg):
-        if seq!=self.run_id:
-            return
-        self.result_set.extend(chunk)
-        for e,i,a,text,zh in chunk:
-            self.hits.addItem(f"{stamp(a*1000)}    {text}"+ ('     /    '+zh if zh else '')+
-                              f"\n{e['title']}    ·    第 {i+1} 句")
-        if self.hits.currentRow()<0 and self.result_set:
-            self.hits.setCurrentRow(0)
-        self.message.setText(f"{msg or '正在查找'}   ·   {len(self.result_set)} 条   ·   最多显示 300 条，双击回听原声")
-
-    def play_match(self):
-        n=self.hits.currentRow()
-        if 0<=n<len(self.result_set):
-            e,i,*_=self.result_set[n]
-            self.host.open_entry(e,i)
