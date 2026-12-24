@@ -17,6 +17,7 @@ from review_ui import ReviewPage
 from courses import read, write, content, update_info
 from archive35 import backup, restore
 from teaching_settings import TeachingSettings
+from notes355 import DEPTHS, valid_record, remember
 from recording import HOME
 
 
@@ -55,7 +56,7 @@ class Workspace:
         self.preferences.setToolTip('导入选项与讲解设置')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.4.4','tag'),None,*self.nav,None,self.tools,self.preferences)
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.5','tag'),None,*self.nav,None,self.tools,self.preferences)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
@@ -121,14 +122,20 @@ class Workspace:
             button('重识别',self.retry),button('保存校正',self.correct))
         self.lines.itemDoubleClicked.connect(lambda _:self.play())
         self.explain=button('讲解此句',self.manual,'go')
-        row(box,label('句子讲解','head'),label('划词查义','hint'),None,self.reader.action,button('AI 校对',self.proof),self.explain)
+        self.depth=Choice()
+        self.depth.addItems(DEPTHS)
+        self.depth.setCurrentIndex(1)
+        self.depth.setToolTip('讲解深度，适用于本次运行的单句、批量和自动讲解。切换后不会自动请求。')
+        row(box,label('句子讲解','head'),self.depth,None,self.reader.action,button('AI 校对',self.proof),self.explain,gap=5)
         from word_popup import Explanation
         self.notes=Explanation(self)
         self.notes.setMinimumHeight(70)
         self.notes.setPlaceholderText('选择台词，点击「讲解此句」。生成的讲解会保存在本机。\n\n使用云端服务会发送台词、上下文、字幕及匹配词条，可能计费。')
         box.addWidget(self.notes,1)
-        row(box,button('讲解设置',self.options_dialog,'ghost'),button('复制提问词',self.copy,'ghost'),
-            button('听分离人声',self.clean_play,'ghost'))
+        self.manage_notes=button('批量与历史',lambda:self.desk.show_desk())
+        self.manage_notes.setToolTip('按范围讲解、查看用量、对比和恢复旧讲解')
+        row(box,self.manage_notes,button('讲解设置',self.options_dialog,'ghost'),button('复制提问词',self.copy,'ghost'),
+            button('听分离人声',self.clean_play,'ghost'),gap=3)
         sp.addWidget(side)
         sp.setSizes([785,500])
         sp.setChildrenCollapsible(False)
@@ -385,8 +392,7 @@ class Workspace:
         try:
             info=read(wav.with_name('course35.json'),{})
             self.book=read(wav.with_name('notebook35.json'),{})
-            if not all(isinstance(v,dict) and isinstance(v.get('notes',{}),dict)
-                       and isinstance(v.get('zh',''),str) for v in self.book.values()):
+            if not all(valid_record(v) for v in self.book.values()):
                 raise ValueError('讲解文件格式无效')
             if opening:
                 info.update({k:v for k,v in opening.items() if k in ('title','clean','source','audio')})
@@ -412,6 +418,7 @@ class Workspace:
             self.vol.setValue(int(info.get('volume',self.vol.value())))
         except (OSError,ValueError,TypeError):
             self.lesson_dir=None
+            self.book={}
             QMessageBox.warning(self,'学习记录','节目资料读取异常。已暂停本期自动保存，原文件未改动。')
 
     def started(self,target,auto):
@@ -492,6 +499,12 @@ class Workspace:
         self.learned.setChecked(known)
         self.learned.setText('✓ 已学' if known else '标为已学')
         self.explain.setText('重新讲解' if i>=0 and self.rows[i][2] else '讲解此句')
+        original=''
+        if i in self.cues:
+            original=('待核对  ·  ' if self.cues[i][-1] else '原稿  ·  ')+self.cues[i][2][:140]
+            if not self.note_for(i) and self.book.get(self.key_at(i),{}).get('notes'):
+                original='原文已修改  ·  旧讲解见「批量与历史」  ·  '+original
+        self.raw.setText(original)
         self.captions()
 
     def save_zh(self,value):
@@ -519,7 +532,7 @@ class Workspace:
             return self.book.get(self.key_at(i),{}).get('notes',{}).get(self.rows[i][1],'')
         return ''
 
-    def keep_note(self,i,note):
+    def keep_note(self,i,note,depth='初学者',tokens=None):
         if i in self.cues:
-            self.book.setdefault(self.key_at(i),{}).setdefault('notes',{})[self.rows[i][1]]=note
+            remember(self.book.setdefault(self.key_at(i),{}),self.rows[i][1],note,depth,tokens)
             self.save_book()

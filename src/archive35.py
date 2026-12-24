@@ -10,6 +10,7 @@ import wave
 import zipfile
 
 from courses import valid_lines
+from notes355 import valid_record
 
 FORMAT = b'HoshiRadio-learning-3.5'
 META = 'HoshiRadio.txt'
@@ -99,9 +100,7 @@ def validate(path):
                 raise ValueError('已学标记无效')
         elif path.name == 'edits.json' and not all(isinstance(s, str) for s in data.values()):
             raise ValueError('校正内容无效')
-        elif path.name == 'notebook35.json' and not all(isinstance(v, dict)
-                and isinstance(v.get('zh',''),str) and isinstance(v.get('notes',{}),dict)
-                and all(isinstance(n,str) for n in v.get('notes',{}).values()) for v in data.values()):
+        elif path.name == 'notebook35.json' and not all(valid_record(v) for v in data.values()):
             raise ValueError('讲解数据无效')
     elif path.name == 'audio.wav':
         with wave.open(str(path)) as f:
