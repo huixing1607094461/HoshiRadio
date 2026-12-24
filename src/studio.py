@@ -76,7 +76,8 @@ class Studio(Timing):
         self.script_frame,script=panel(10,4)
         self.program_name=label('','muted')
         self.program_name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
-        row(script,label('节目台词','head'),self.program_name,btn('字幕工具',self.subtitle_menu),self.follow,self.review).setStretch(1,1)
+        row(script,label('节目台词','head'),self.program_name,label('拖选多句合译','hint'),
+            btn('字幕工具',self.subtitle_menu),self.follow,self.review,gap=6).setStretch(1,1)
         script.addWidget(self.lines)
         left.addWidget(self.script_frame)
         left.setSizes([520,200])

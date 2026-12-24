@@ -35,6 +35,8 @@ def valid_record(record):
     return (isinstance(record,dict) and isinstance(record.get('zh',''),str)
             and isinstance(record.get('notes',{}),dict)
             and all(isinstance(n,str) for n in record.get('notes',{}).values())
+            and isinstance(record.get('passages',{}),dict)
+            and all(isinstance(t,str) for t in record.get('passages',{}).values())
             and isinstance(record.get('versions355',[]),list)
             and all(isinstance(v,dict) and all(isinstance(v.get(k),str) for k in ('line','text','depth','at'))
                     and (v.get('tokens') is None or valid_tokens(v['tokens']))

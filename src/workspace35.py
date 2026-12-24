@@ -19,6 +19,7 @@ from archive35 import backup, restore
 from teaching_settings import TeachingSettings
 from notes355 import DEPTHS, valid_record, remember
 from recording import HOME
+from passage import Passage, TranscriptList
 
 
 class Workspace:
@@ -56,7 +57,7 @@ class Workspace:
         self.preferences.setToolTip('导入选项与讲解设置')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.5','tag'),None,*self.nav,None,self.tools,self.preferences)
+        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.5.1','tag'),None,*self.nav,None,self.tools,self.preferences)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
@@ -93,9 +94,11 @@ class Workspace:
         self.base_split=sp=QSplitter()
         sp.setHandleWidth(12)
         v.addWidget(sp,1)
-        self.lines=QListWidget()
+        self.lines=TranscriptList()
         self.init_studio(sp,button)
-        side,box=panel(16,9)
+        side=QStackedWidget()
+        single,box=panel(16,9)
+        side.addWidget(single)
         self.ocrline=QLineEdit()
         self.ocrline.setPlaceholderText('可补充中文，修改自动保存')
         self.ocrline.textEdited.connect(self.save_zh)
@@ -136,6 +139,7 @@ class Workspace:
         self.manage_notes.setToolTip('按范围讲解、查看用量、对比和恢复旧讲解')
         row(box,self.manage_notes,button('讲解设置',self.options_dialog,'ghost'),button('复制提问词',self.copy,'ghost'),
             button('听分离人声',self.clean_play,'ghost'),gap=3)
+        self.passage=Passage(self)
         sp.addWidget(side)
         sp.setSizes([785,500])
         sp.setChildrenCollapsible(False)
