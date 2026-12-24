@@ -57,13 +57,24 @@ def star(p, x, y, s, c):
         [(0,-1),(.19,-.21),(.8,0),(.19,.21),(0,1),(-.19,.21),(-.8,0),(-.19,-.21)]]))
 
 
+def station_icon():
+    root = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
+    return QIcon(str(root / 'assets' / 'HoshiRadio.ico'))
+
+
 class Emblem(QWidget):
     def __init__(self):
         super().__init__()
         self.setFixedSize(42,42)
+        self.icon = station_icon()
 
     def paintEvent(self, event):
         p = QPainter(self)
+        if self.icon.availableSizes():
+            self.icon.paint(p, self.rect())
+            p.end()
+            return
+        # Retain the previous star if an incomplete installation lacks the icon.
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         g=QLinearGradient(0,0,40,40)
