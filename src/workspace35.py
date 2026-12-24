@@ -61,7 +61,7 @@ class Workspace:
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(self.nav)
-        version=label('3.5.5.4','tag')
+        version=label('3.5.5.5','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)

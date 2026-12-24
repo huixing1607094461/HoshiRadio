@@ -47,7 +47,7 @@ QPushButton#icon {background:#f1f2fa;border-radius:10px;padding:8px}
 QPushButton#icon:hover {background:#e5e5fb}
 QPushButton#go:pressed,QPushButton#hero:pressed {background:#383293;color:white}
 QPushButton:disabled,QPushButton#go:disabled {background:#eff0f6;color:#9fa4b8}
-QPushButton:focus {outline:2px solid #8984dd;outline-offset:-2px}
+QPushButton:focus {outline:none}
 QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QPlainTextEdit,QListWidget {
  background:#fff;border:1px solid #dedfee;border-radius:9px;padding:7px 9px;selection-background-color:#6259ce;selection-color:white}
 QLineEdit:focus,QComboBox:focus,QPlainTextEdit:focus {border:1px solid #8079df}

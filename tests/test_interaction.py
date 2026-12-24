@@ -19,6 +19,31 @@ class Interactions(library.Fixtures):
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.home/'fake.dpapi'))
         self.w = self.launch()
 
+    def test_button_focus_does_not_draw_a_box(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QPainter, QPixmap
+        from PySide6.QtWidgets import QStyle, QStyleOptionButton
+
+        def render(button, focused, pressed):
+            option = QStyleOptionButton()
+            button.initStyleOption(option)
+            option.state &= ~(QStyle.State_HasFocus | QStyle.State_Sunken)
+            if focused:
+                option.state |= QStyle.State_HasFocus
+            if pressed:
+                option.state |= QStyle.State_Sunken
+            image = QPixmap(button.size())
+            image.fill(Qt.transparent)
+            with QPainter(image) as painter:
+                button.style().drawControl(QStyle.CE_PushButton, option, painter, button)
+            return image.toImage()
+
+        w = self.w
+        for button in (w.start, w.nav[0], w.shelf.resume, w.tools, w.local_btn):
+            for pressed in (True, False):
+                with self.subTest(button=button.objectName(), pressed=pressed):
+                    self.assertEqual(render(button, True, pressed), render(button, False, pressed))
+
     def test_rapid_navigation_and_blocked_switch(self):
         from PySide6.QtTest import QTest
         w = self.w
