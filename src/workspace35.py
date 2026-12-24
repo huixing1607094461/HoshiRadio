@@ -13,6 +13,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from design import STYLE, label, panel, row, button
 from twilight import Emblem, icon, IRIS, INK
 from shelf import Library
+from interaction import Navigation
 from review_ui import ReviewPage
 from courses import read, write, content, update_info
 from archive35 import backup, restore
@@ -45,8 +46,8 @@ class Workspace:
         outer=QVBoxLayout(self)
         outer.setContentsMargins(0,0,0,10)
         outer.setSpacing(10)
-        nav,top=panel(0,0,'nav')
-        top.setContentsMargins(24,12,24,12)
+        nav,top=panel(0,8,'nav')
+        top.setContentsMargins(22,9,22,9)
         outer.addWidget(nav)
         self.nav=[]
         for i,(title,symbol) in enumerate([('节目库','shelf'),('精听室','wave'),('搜台词','search'),('收藏与复习','save')]):
@@ -55,9 +56,27 @@ class Workspace:
             self.nav.append(b)
         self.preferences=button('',self.options_dialog,'icon','settings')
         self.preferences.setToolTip('导入选项与讲解设置')
+        self.preferences.setAccessibleName(self.preferences.toolTip())
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
-        row(top,Emblem(),label('絵星☆放送部','brand'),label('3.5.5.3','tag'),None,*self.nav,None,self.tools,self.preferences)
+        self.tools.setAccessibleName(self.tools.toolTip())
+        self.navigation=Navigation(self.nav)
+        version=label('3.5.5.4','tag')
+        version.setFixedHeight(24)
+        header=QHBoxLayout()
+        top.addLayout(header)
+        identity=QHBoxLayout()
+        identity.addWidget(Emblem())
+        identity.addWidget(label('絵星☆放送部','brand'))
+        identity.addWidget(version)
+        identity.addStretch()
+        header.addLayout(identity,1)
+        header.addWidget(self.navigation)
+        utilities=QHBoxLayout()
+        utilities.addStretch()
+        utilities.addWidget(self.tools)
+        utilities.addWidget(self.preferences)
+        header.addLayout(utilities,1)
         content_box=QVBoxLayout()
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
@@ -226,8 +245,8 @@ class Workspace:
 
     def switch(self,index):
         if (self.downloading or self.processing or self.analyzing) and index not in (1,3):
-            self.nav[self.pages.currentIndex()].setChecked(True)
             if index<len(self.nav):self.nav[index].setChecked(False)
+            self.nav[self.pages.currentIndex()].setChecked(True)
             self.status.setText('当前任务完成或取消后可切换页面')
             return
         if self.pages.currentIndex()==3:
@@ -253,6 +272,7 @@ class Workspace:
                 self.status.setText('收藏暂时无法打开，请检查收藏库与目录权限')
                 return
         self.pages.setCurrentIndex(index)
+        self.navigation.select(index)
         for j,b in enumerate(self.nav):
             b.setChecked(j==index)
             b.setIcon(icon(('shelf','wave','search','save')[j],IRIS if j==index else INK))

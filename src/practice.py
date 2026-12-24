@@ -190,6 +190,7 @@ class Practice:
     def switch_blind(self,on):
         self.reveal.setEnabled(on);self.blind_view(on)
     def blind_view(self,on):
+        self.track.dismiss()
         self.hidden_answers=on
         self.side.setVisible(not on);self.script_frame.setVisible(not on and not self.focus_mode.isChecked())
         self.captions()

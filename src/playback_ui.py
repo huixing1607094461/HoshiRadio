@@ -1,7 +1,7 @@
 """Playback keys and download feedback for the main window."""
 import time
 from resume353 import speed_text
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QPoint
 from PySide6.QtWidgets import (
     QSlider, QStyle, QStyleOptionSlider,
     QAbstractSpinBox, QApplication, QComboBox, QLabel, QLineEdit,
@@ -122,9 +122,59 @@ class SeekBar(QSlider):
     def __init__(self):
         super().__init__(Qt.Horizontal)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip('单击跳转，按住拖动定位')
+        self.setMouseTracking(True)
+        self.setAccessibleDescription('悬停预览，单击跳转，按住拖动定位')
         self.setAccessibleName('播放进度')
         self._grab = 0
+        self.preview = None
+        self.rangeChanged.connect(self.dismiss)
+
+    def attach_preview(self, stage, describe):
+        # Keep the label out of the layout, with no focus or pointer capture.
+        self.describe = describe
+        self.stage = stage
+        self.preview = QLabel(stage.parentWidget())
+        self.preview.setObjectName('scrub')
+        self.preview.setTextFormat(Qt.PlainText)
+        self.preview.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.preview.hide()
+        self.preview.ensurePolished()
+
+    def dismiss(self, *_):
+        if self.preview is not None:
+            self.preview.hide()
+            self.preview.clear()
+
+    def preview_at(self, ms, x):
+        if self.preview is None or self.maximum() <= self.minimum():
+            return
+        tip = self.preview
+        width = min(440, self.width()-24)
+        if width < 60:
+            self.dismiss()
+            return
+        text = ' '.join(self.describe(ms).split())
+        tip.setText(tip.fontMetrics().elidedText(text, Qt.ElideRight, width-24))
+        tip.adjustSize()
+        left = min(self.width()-tip.width(), max(0, round(x-tip.width()/2)))
+        anchor = self.mapTo(tip.parentWidget(), QPoint(left, 0))
+        anchor.setY(self.stage.geometry().bottom()-tip.height()-10)
+        tip.move(anchor)
+        tip.raise_()
+        tip.show()
+
+    def leaveEvent(self, event):
+        if not self.isSliderDown():
+            self.dismiss()
+        super().leaveEvent(event)
+
+    def hideEvent(self, event):
+        self.dismiss()
+        super().hideEvent(event)
+
+    def resizeEvent(self, event):
+        self.dismiss()
+        super().resizeEvent(event)
 
     def handle(self):
         opt = QStyleOptionSlider()
@@ -132,12 +182,17 @@ class SeekBar(QSlider):
         rect = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
         return rect, opt.upsideDown
 
-    def move_to(self, event):
+    def point_value(self, event, grab=0):
         rect, reverse = self.handle()
         span = max(1, self.width() - rect.width())
-        x = round(event.position().x() - rect.width()/2 - self._grab)
-        self.setSliderPosition(QStyle.sliderValueFromPosition(
-            self.minimum(), self.maximum(), max(0, min(x, span)), span, reverse))
+        x = round(event.position().x() - rect.width()/2 - grab)
+        return QStyle.sliderValueFromPosition(
+            self.minimum(), self.maximum(), max(0, min(x, span)), span, reverse)
+
+    def move_to(self, event):
+        value = self.point_value(event, self._grab)
+        self.setSliderPosition(value)
+        self.preview_at(value, event.position().x()-self._grab)
 
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton or self.maximum() <= self.minimum():
@@ -154,12 +209,14 @@ class SeekBar(QSlider):
             self.move_to(event)
             event.accept()
         else:
+            self.preview_at(self.point_value(event), event.position().x())
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.isSliderDown():
             self.move_to(event)
             self.setSliderDown(False)
+            self.dismiss()
             event.accept()
         else:
             super().mouseReleaseEvent(event)

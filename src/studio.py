@@ -55,9 +55,12 @@ class Studio(Timing):
             widget.hide()
             col.addWidget(widget)
         self.track=SeekBar();self.track.setRange(0,0)
-        self.timecode=QLabel('00:00 / 00:00')
+        self.track.attach_preview(self.stack,self.describe_position)
+        self.subtitle_mode.currentIndexChanged.connect(self.track.dismiss)
+        self.player.sourceChanged.connect(self.track.dismiss)
+        self.timecode=label('00:00 / 00:00','timecode')
         seek=QHBoxLayout();seek.addWidget(self.track,1);seek.addWidget(self.timecode);col.addLayout(seek)
-        ctl=QHBoxLayout();self.pause=btn('播放',self.toggle_video)
+        ctl=QHBoxLayout();self.pause=btn('播放',self.toggle_video,'go','play')
         self.speed=Choice();self.speed.addItems(['0.6×','0.8×','1.0×','1.2×','1.5×']);self.speed.setCurrentIndex(2)
         self.speed.currentTextChanged.connect(lambda s:self.player.setPlaybackRate(float(s[:-1])))
         self.vol=QSlider(Qt.Horizontal);self.vol.setRange(0,100);self.vol.setValue(70);self.vol.setMaximumWidth(90)
@@ -66,10 +69,10 @@ class Studio(Timing):
         self.volume_text = QLabel('音量 70%')
         self.vol.valueChanged.connect(lambda n:self.volume_text.setText(f'音量 {n}%'))
         for w in [self.pause,btn('−5 秒',lambda:self.seek(self.player.position()-5000)),btn('+5 秒',lambda:self.seek(self.player.position()+5000)),self.speed,self.volume_text,self.vol]:ctl.addWidget(w)
-        self.pause.setObjectName('go')
         ctl.addWidget(self.subtitle_mode)
         col.addLayout(ctl)
         self.init_timing(col,btn)
+        self.offset.valueChanged.connect(self.track.dismiss)
         self.practice_bar=QHBoxLayout()
         col.addLayout(self.practice_bar)
         left.addWidget(screen)
@@ -84,7 +87,7 @@ class Studio(Timing):
         left.setChildrenCollapsible(False)
         self.player.durationChanged.connect(lambda d:self.track.setRange(0,d))
         self.player.positionChanged.connect(self.advance)
-        self.player.playbackStateChanged.connect(lambda *_:self.pause.setText('暂停' if self.player.isPlaying() else '播放'))
+        self.player.playbackStateChanged.connect(self.playback_button)
         self.player.errorOccurred.connect(lambda *args:self.status.setText('播放器 · '+self.player.errorString()))
         self.track.sliderMoved.connect(self.seek)
         self.track.sliderReleased.connect(lambda:self.seek(self.track.value()))
@@ -92,6 +95,24 @@ class Studio(Timing):
         self.lines.itemClicked.connect(self.pick)
         self.source.setAcceptDrops(False)
         self.lines.setAcceptDrops(False)
+
+    def playback_button(self, state):
+        from twilight import icon
+        playing = state == QMediaPlayer.PlayingState
+        self.pause.setText('暂停' if playing else '播放')
+        self.pause.setIcon(icon('pause' if playing else 'play','white'))
+
+    def describe_position(self, ms):
+        stamp=clock(ms)
+        mode=self.subtitle_mode.currentIndex()
+        if self.hidden_answers or self.blind.isChecked() or mode==3 or self.downloading:
+            return stamp
+        i=bisect.bisect_right(self.starts,ms/1000-self.offset.value())-1
+        if i not in self.cues or i>=len(self.rows) or ms/1000>=self.bounds(i)[1]:
+            return stamp
+        text=(self.zh[i] if i<len(self.zh) else '') if mode==2 else self.rows[i][1]
+        return f'{stamp}   ·   {text}' if text else stamp
+
     def dragEnterEvent(self,e):
         if e.mimeData().hasUrls() and e.mimeData().urls()[0].isLocalFile():e.acceptProposedAction()
     def dropEvent(self,e):

@@ -226,11 +226,20 @@ class ReviewPage(QWidget):
         self.reveal = button('',self.show_answer)
         self.reveal.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
         self.reveal.setStyleSheet('''
-            QPushButton {background:white;color:#74789a;border:1px dashed #e2e3f1;
-                         border-radius:14px;font-size:15px;padding:8px}
-            QPushButton:hover, QPushButton:focus {background:#f8f8ff;color:#5752c6;border-color:#c2bfed}
+            QPushButton {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #fbfaff,stop:1 #f2f4ff);
+                         color:#59558c;border:1px solid #e4e4f8;border-radius:14px;font-size:15px;padding:8px}
+            QPushButton:hover, QPushButton:focus {background:#f0efff;color:#5046b8;border-color:#a79ded}
             QPushButton:pressed {background:#f0efff}
         ''')
+        prompt = QVBoxLayout(self.reveal)
+        prompt.setSpacing(10)
+        prompt.addStretch()
+        self.reveal_title = label('','head')
+        keycap = label('Enter  ↵','keycap')
+        for hint in (label('✦','spark'), self.reveal_title, keycap):
+            hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+            prompt.addWidget(hint,0,Qt.AlignCenter)
+        prompt.addStretch()
         v.addWidget(self.reveal,1)
         self.examples = button('查真实例句',self.find_examples,'ghost')
         self.enqueue = button('加入今日复习',self.add_today,'ghost')
@@ -555,7 +564,8 @@ class ReviewPage(QWidget):
         self.next_due.setText(review.when(r['due'],time.time()))
         if blind:
             target = '意思' if r['word'] else '原句和意思'
-            self.reveal.setText(f'点击空白处或按回车查看{target}')
+            self.reveal_title.setText(f'点击空白处查看{target}')
+            self.reveal.setAccessibleName(f'点击空白处或按回车查看{target}')
         else:
             self.show_answer()
 

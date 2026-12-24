@@ -14,6 +14,7 @@ from courses import scan, update_info, programs
 from example_ui import ExampleRoom
 from design import button, label, panel, row
 from twilight import Landscape, icon, IRIS
+from interaction import ProgramCover, ResumeLine
 
 
 def stamp(ms):
@@ -53,21 +54,25 @@ class Library(ExampleRoom, QWidget):
         scroll.setWidget(view)
         v=QVBoxLayout(view)
         v.setContentsMargins(16,10,16,12)
-        v.setSpacing(20)
+        v.setSpacing(16)
         self.hero=Landscape(wide=True)
-        self.hero.setFixedHeight(243)
+        self.hero.setFixedHeight(212)
         hero=QVBoxLayout(self.hero)
-        hero.setContentsMargins(36,27,20,26)
+        hero.setContentsMargins(30,20,20,20)
+        hero.setSpacing(6)
         self.kicker=label('','heroLabel')
         self.hero_title=label('','heroTitle')
         self.caption=label('','white')
         for widget in [self.kicker,self.hero_title,self.caption]:
             hero.addWidget(widget)
+        self.progress=ResumeLine()
+        hero.addWidget(self.progress)
         hero.addStretch()
         self.resume=button('继续学习', self.continue_top,'hero','play')
         row(hero,self.resume,None)
         v.addWidget(self.hero)
         self.count=label('','tag')
+        self.count.setFixedHeight(24)
         self.query=QLineEdit()
         self.query.setPlaceholderText('搜索节目或分类')
         self.query.addAction(icon('search','#7c80a1'), QLineEdit.LeadingPosition)
@@ -99,6 +104,7 @@ class Library(ExampleRoom, QWidget):
         self.resize_delay.start(90)
 
     def arrange(self):
+        self.hero.setFixedHeight(max(182,min(224,self.height()//3)))
         if self.columns!=self.ncols():
             self.populate()
         self.banner()
@@ -123,15 +129,18 @@ class Library(ExampleRoom, QWidget):
         self.populate()
 
     def banner(self):
+        self.progress.setVisible(bool(self.entries))
         if self.entries:
             e=self.entries[0]
-            pos=e.get('position',0)
+            pos=max(0,min(e.get('position',0),e['length']))
+            self.progress.ratio=pos/max(1,e['length'])
+            self.progress.update()
             self.kicker.setText('✦    继续上次的精听' if e.get('updated_by_user') else '✦    最近导入')
             title=e['title']
-            self.caption.setText(f"{stamp(pos)}  /  {stamp(e['length'])}     ·     第 {e.get('row',0)+1} / {e['count']} 句")
+            self.caption.setText(f"{stamp(pos)}  /  {stamp(e['length'])}     ·     第 {e.get('row',0)+1} / {e['count']} 句     ·     已学 {len(e.get('learned',[]))} 句")
             self.resume.setText('  继续学习' if e.get('updated_by_user') else '  开始精听')
         else:
-            self.kicker.setText('✦    HOSHI  RADIO     /     3.5')
+            self.kicker.setText('✦    HOSHI  RADIO')
             title='从喜欢的节目，听懂第一句。'
             self.caption.setText('拖入视频或音频，也可以粘贴 B 站链接。')
             self.resume.setText('  导入第一个节目')
@@ -174,12 +183,13 @@ class Library(ExampleRoom, QWidget):
         self.empty.setText('还没有课程，导入后会自动加入这里。' if not self.entries else '没有符合条件的节目')
         jobs=[]
         for j,e in enumerate(entries):
-            tile,box=panel(12,9)
-            cover=Landscape(int(e['folder'].name[:4],16)%15)
+            tile,box=panel(10,7,'program')
+            pos=max(0,min(e.get('position',0),e['length']))
+            name=button('',lambda _,entry=e:self.host.open_entry(entry),'ghost')
+            name.setAccessibleName('打开节目 '+e['title'])
+            cover=ProgramCover(int(e['folder'].name[:4],16)%15,name,stamp(pos) if pos else '')
             cover.setFixedHeight(132)
             cover.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
-            cover.setCursor(Qt.PointingHandCursor)
-            cover.mouseReleaseEvent=lambda event,entry=e:self.host.open_entry(entry) if event.button()==Qt.LeftButton else None
             face=QVBoxLayout(cover)
             face.setContentsMargins(10,10,10,10)
             tag=e.get('tag') or ('视频' if e.get('source') and not e.get('audio') else '音频')
@@ -187,7 +197,6 @@ class Library(ExampleRoom, QWidget):
             face.addStretch()
             row(face,None,label(stamp(e['length']),'badge'))
             box.addWidget(cover)
-            name=button('',lambda _,entry=e:self.host.open_entry(entry),'ghost')
             name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
             name.setStyleSheet('QPushButton {text-align:left;font-size:16px;font-weight:700;color:#242445;padding:3px 0}')
             name.setToolTip(e['title'])
@@ -195,11 +204,11 @@ class Library(ExampleRoom, QWidget):
                 b.setText(b.fontMetrics().elidedText(title,Qt.ElideRight,max(40,b.width()-6)))
             name.resizeEvent=fit
             more=button('',None,'ghost','menu')
+            more.setAccessibleName('管理节目 '+e['title'])
             more.setToolTip('管理节目')
             more.clicked.connect(lambda _,item=e,b=more:self.manage(item,b))
             row(box,name,more,gap=3).setStretch(0,1)
             learned=len(e.get('learned',[]))
-            pos=min(e.get('position',0),e['length'])
             row(box,label(f"已学 {learned} / {e['count']} 句",'muted'),None,
                 label(f'播放 {int(pos*100/max(1,e["length"]))}%','muted'))
             bar=QProgressBar()
