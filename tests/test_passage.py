@@ -170,3 +170,126 @@ class PassageTests(library.Fixtures):
         self.api.assert_not_called()
         w.review.setChecked(False)
         self.assertFalse(d.rows)
+
+    def test_lesson_in_one_request(self):
+        w,d = self.w,self.d
+        w.keep_note(1,'原单句讲解')
+        w.reader.data = {'overview':'答谢观众','parts':[]}
+        self.drag(3,1)
+        self.assertEqual(d.explain.text(),'翻译并讲解')
+        self.api.return_value = '**【整段译文】**\n多亏了大家。\n**【整段讲解】**\n「のは」引出原因。'
+        d.explain.click()
+        d.action.click()
+        self.finish()
+        self.api.assert_called_once()
+        _,prompt,data = self.api.call_args.args
+        self.assertIn('跨行',prompt)
+        self.assertIn('【试说】',prompt)
+        self.assertEqual(data['选中台词'],self.lines[1:4])
+        self.assertEqual(data['全篇语境'],'答谢观众')
+        self.assertEqual(d.output.toPlainText(),'多亏了大家。')
+        self.assertEqual(d.notes.toPlainText(),'「のは」引出原因。')
+        self.assertEqual(w.note_for(1),'原单句讲解')
+        w.close()
+        target = self.home/'lesson.zip'
+        library.backup(self.home,target)
+        library.restore(self.home,target)
+        self.open_course()
+        self.drag(1,3)
+        self.assertEqual(self.d.output.toPlainText(),'多亏了大家。')
+        self.assertEqual(self.d.notes.toPlainText(),'「のは」引出原因。')
+        self.api.assert_called_once()
+
+    def test_existing_translation_and_depths(self):
+        w,d = self.w,self.d
+        self.drag(1,3)
+        d.action.click()
+        self.finish()
+        original = d.output.toPlainText()
+        self.assertEqual(d.explain.text(),'讲解选段')
+        for depth,expected in [('简洁','核心句型'),('初学者','【连起来读】'),('深度','近义辨析')]:
+            d.depth.setCurrentText(depth)
+            self.assertFalse(d.notes.toPlainText())
+            self.api.return_value = depth+'讲解'
+            d.explain.click()
+            self.finish()
+            self.assertIn(expected,self.api.call_args.args[1])
+            self.assertIn('不重复翻译',self.api.call_args.args[1])
+            self.assertEqual(d.notes.toPlainText(),depth+'讲解')
+            self.assertEqual(d.output.toPlainText(),original)
+        d.depth.setCurrentText('简洁')
+        self.assertEqual(d.notes.toPlainText(),'简洁讲解')
+        self.assertEqual(self.api.call_count,4)
+        self.assertFalse(valid_record({'passage_notes':{'key':{'简洁':42}}}))
+        self.assertFalse(valid_record({'passage_notes':{'key':[]}}))
+
+    def test_lesson_failure_keeps_both(self):
+        from PySide6.QtWidgets import QMessageBox
+        d = self.d
+        self.drag(1,3)
+        self.api.return_value = '整段译文：多亏了大家。\n整段讲解：重点是「おかげ」。'
+        d.explain.click()
+        self.finish()
+        self.api.side_effect = OSError()
+        with patch('passage.QMessageBox.question',return_value=QMessageBox.No):
+            d.explain.click()
+            self.api.assert_called_once()
+        with patch('passage.QMessageBox.question',return_value=QMessageBox.Yes):
+            d.explain.click()
+            self.finish()
+        self.assertIn('讲解失败',d.info.text())
+        self.assertEqual(d.output.toPlainText(),'多亏了大家。')
+        self.assertEqual(d.notes.toPlainText(),'重点是「おかげ」。')
+
+    def test_unexpected_response(self):
+        self.drag(1,3)
+        self.api.return_value = '没有分段的回复'
+        self.d.explain.click()
+        self.finish()
+        self.assertIn('未保存',self.d.info.text())
+        self.assertFalse(self.w.book)
+        self.assertEqual(self.d.notes.toPlainText(),self.api.return_value)
+        self.assertTrue(self.d.copy_note.isEnabled())
+
+    def test_stale_lesson(self):
+        w,d = self.w,self.d
+        self.api.return_value = '【整段译文】译文【整段讲解】讲解'
+        self.drag(1,3)
+        d.explain.click()
+        d.leave()
+        w.lines.setCurrentRow(2)
+        w.edit.setText('来たのは')
+        w.correct()
+        self.finish()
+        self.assertFalse(w.book)
+        self.drag(1,3)
+        self.assertFalse(d.notes.toPlainText())
+        self.assertFalse(d.output.toPlainText())
+
+    def test_lesson_dictionary(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import Qt
+        w,d = self.w,self.d
+        self.api.return_value = '【整段译文】多亏了大家。【整段讲解】今日（きょう）今天。'
+        self.drag(1,3)
+        d.explain.click()
+        self.finish()
+        notes = d.notes
+        def point(index):
+            cursor = notes.textCursor()
+            cursor.setPosition(index)
+            return notes.cursorRect(cursor).center()
+        area = notes.viewport()
+        QTest.mousePress(area,Qt.LeftButton,pos=point(0))
+        QTest.mouseMove(area,point(2))
+        QTest.mouseRelease(area,Qt.LeftButton,pos=point(2))
+        self.assertIsNotNone(notes.popup)
+        self.assertTrue(notes.popup.meaning)
+        notes.popup.add.click()
+        db = w.connect_cards()
+        self.addCleanup(db.close)
+        card = db.execute('SELECT * FROM cards').fetchone()
+        self.assertEqual((card['line'],card['zh']),(self.lines[1],'今天'))
+        self.assertEqual(card['a'],2)
+        self.assertGreater(len(card['sound']),44)
+        self.api.assert_called_once()

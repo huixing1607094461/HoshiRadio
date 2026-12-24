@@ -391,11 +391,16 @@ class Practice:
                 DO """+conflict,(lesson,source,a,b,line,zh,note,*(word or ('',)*5),sound)).rowcount
 
     def bookmark(self,word=None,*,quick=False):
-        i=self.lines.currentRow()
+        current=self.lines.currentRow()
+        i=current
+        if word and self.passage.rows:
+            # Prefer the line containing the selected word over the mouse release row.
+            i=next((j for form in (word[0],word[2]) if form for j in self.passage.rows
+                    if j in self.cues and form in self.rows[j][1]),current)
         manual=bool(word and 0<=i<len(self.rows) and i not in self.cues)
         if (not manual and i not in self.cues) or (not self.streaming and not self.start.isEnabled()):
             self.status.setText('请先选择一句台词并等待分析完成');return False
-        line=self.edit.text().strip()
+        line=self.edit.text().strip() if i==current else self.rows[i][1]
         if line!=self.rows[i][1]:
             QMessageBox.information(self,'请先确认台词','编辑框中有未确认的改动。核对后请先保存校正，再收藏。');return False
         a,b=(0,0) if manual else self.bounds(i)
@@ -409,7 +414,8 @@ class Practice:
                     start=max(0,int((a-.22)*r.getframerate()))
                     if start>=r.getnframes():raise ValueError("偏移后已超出音频，请减小字幕偏移")
                     r.setpos(start);w.writeframes(r.readframes(int((b+.2)*r.getframerate())-start))
-            saved=self.save_card(lesson,source,a,b,line,self.ocrline.text(),self.rows[i][2],
+            zh=self.ocrline.text() if i==current else self.zh[i]
+            saved=self.save_card(lesson,source,a,b,line,zh,self.rows[i][2],
                                  buf.getvalue(),word,quick)
             self.refresh_vocabulary()
             self.status.setText('已收藏到本机 · 点击「收藏与复习」查看' if saved else '生词已收藏，沿用原有释义和复习进度')
