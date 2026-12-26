@@ -179,7 +179,7 @@ class Practice:
         bar.addStretch()
         for s,fn in [('上一句',lambda:self.step(-1)),('重听',lambda:self.play()),('下一句',lambda:self.step(1))]:
             bar.addWidget(btn(s,fn))
-        QShortcut(QKeySequence('F8'),self,activated=lambda:self.blind.toggle() if self.pages.currentIndex()==1 else None)
+        QShortcut(QKeySequence('F8'),self,activated=lambda:self.blind.toggle() if self.current_page()=='studio' else None)
         self.hidden_answers=False
         self.db_path=ROOT/'收藏.sqlite3'
     def step(self,delta):
@@ -237,6 +237,7 @@ class Practice:
         self.words.reflow()
         self.paint_vocabulary()
     def explain_range(self,a,b):
+        self.today.read()
         self.silence()
         if not 0<=a<=b<len(self.words.data):return
         tokens=self.words.data[a:b+1]
@@ -248,6 +249,7 @@ class Practice:
         title.setStyleSheet('font-size:15pt;font-weight:bold;color:#11635d')
         v.addWidget(title)
         text=QPlainTextEdit();text.setReadOnly(True);v.addWidget(text)
+        self.today.watch(text)
         content=[reading];save_options=[]
         hits=[h for h in self.hits if h[0]>=a and h[1]<=b]
         for start,end,surface,pattern,hint,example in hits:
@@ -299,6 +301,7 @@ class Practice:
             return (),'扩展词典无法读取，已保留基础释义。'
 
     def selected_word(self,text):
+        self.today.read()
         if not self.tokenizer:
             return
         normalized,parts=[],[]
@@ -323,6 +326,7 @@ class Practice:
         self.show_word(word,self.morphemes[i].part_of_speech(),*self.definitions(word,key))
 
     def show_word(self,saved_word,parts,items,error):
+        self.today.read()
         from word_popup import forms_panel
         self.silence()
         s,k,b,pos,meaning=saved_word
@@ -340,6 +344,7 @@ class Practice:
         if meaning:label('简释   '+meaning,'font-size:12pt;color:#11635d')
         if error:label(error)
         choices=QListWidget();choices.setWordWrap(True)
+        self.today.watch(choices)
         choices.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         choices.setTextElideMode(Qt.ElideNone)
         v.addWidget(choices,1)

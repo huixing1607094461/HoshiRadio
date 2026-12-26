@@ -18,6 +18,8 @@ class Interactions(library.Fixtures):
         self.enterContext(patch('workspace35.HOME', self.home))
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.home/'fake.dpapi'))
         self.w = self.launch()
+        self.w.switch('library')
+        self.app.processEvents()
 
     def test_button_focus_does_not_draw_a_box(self):
         from PySide6.QtCore import Qt
@@ -39,7 +41,7 @@ class Interactions(library.Fixtures):
             return image.toImage()
 
         w = self.w
-        for button in (w.start, w.nav[0], w.shelf.resume, w.tools, w.local_btn):
+        for button in (w.start, w.nav['library'], w.shelf.resume, w.tools, w.local_btn):
             for pressed in (True, False):
                 with self.subTest(button=button.objectName(), pressed=pressed):
                     self.assertEqual(render(button, True, pressed), render(button, False, pressed))
@@ -49,23 +51,23 @@ class Interactions(library.Fixtures):
         w = self.w
         nav = w.navigation
         with patch('interaction.motion_enabled', return_value=True):
-            w.nav[2].click()
+            w.nav['search'].click()
             QTest.qWait(40)
-            w.nav[1].click()
+            w.nav['studio'].click()
             QTest.qWait(230)
-            self.assertEqual(nav.marker, w.nav[1].geometry())
+            self.assertEqual(nav.marker, w.nav['studio'].geometry())
             self.assertIs(w.focusWidget(), w.lines)
             w.processing = True
             try:
-                w.nav[0].click()
-                self.assertEqual(nav.index, 1)
-                self.assertTrue(w.nav[1].isChecked())
-                self.assertFalse(w.nav[0].isChecked())
+                w.nav['library'].click()
+                self.assertIs(nav.tabs[nav.index], w.nav['studio'])
+                self.assertTrue(w.nav['studio'].isChecked())
+                self.assertFalse(w.nav['library'].isChecked())
             finally:
                 w.processing = False
         with patch('interaction.motion_enabled', return_value=False):
-            w.nav[2].click()
-            self.assertEqual(nav.marker, w.nav[2].geometry())
+            w.nav['search'].click()
+            self.assertEqual(nav.marker, w.nav['search'].geometry())
             self.assertIs(w.focusWidget(), w.shelf.text)
 
     def test_cover_keyboard_pointer_and_cancel(self):

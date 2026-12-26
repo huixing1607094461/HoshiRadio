@@ -24,6 +24,7 @@ class Desktop(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        self.enterContext(patch('workspace35.HOME', self.root))
         self.path = self.root / 'teaching.dpapi'
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.path))
 

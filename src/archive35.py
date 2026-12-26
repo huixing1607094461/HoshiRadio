@@ -9,6 +9,7 @@ import tempfile
 import wave
 import zipfile
 
+from today import FILE as ACTIVITY, validate_activity
 from courses import valid_lines
 from notes355 import valid_record
 
@@ -21,7 +22,7 @@ CACHE = re.compile(r'lessons/[a-f0-9]{20}/(?:audio\.wav|offset32\.txt|'
 
 
 def allowed(name):
-    return name in (DB, VOCAB) or bool(CACHE.fullmatch(name))
+    return name in (DB, VOCAB, ACTIVITY) or bool(CACHE.fullmatch(name))
 
 
 def backup(home, target, *, allow_empty=False):
@@ -31,22 +32,22 @@ def backup(home, target, *, allow_empty=False):
         output = Path(tmp)/'backup.zip'
         with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
             z.writestr(META, FORMAT)
-            for p in [home/DB, home/VOCAB, *(home/'lessons').glob('*/*')]:
+            for p in [home/DB, home/ACTIVITY, home/VOCAB, *(home/'lessons').glob('*/*')]:
                 name = p.relative_to(home).as_posix()
                 if not allowed(name) or not p.is_file():
                     continue
                 if p.resolve() != home.resolve()/name:
                     raise ValueError('备份范围内包含外部链接')
-                if name == DB:
+                if name in (DB, ACTIVITY):
                     # Include committed pages in WAL mode.
                     source = sqlite3.connect(p.as_uri()+'?mode=ro', uri=True)
-                    dest = sqlite3.connect(Path(tmp)/DB)
+                    dest = sqlite3.connect(Path(tmp)/name)
                     try:
                         source.backup(dest)
                     finally:
                         source.close()
                         dest.close()
-                    p = Path(tmp)/DB
+                    p = Path(tmp)/name
                 z.write(p, name)
         with zipfile.ZipFile(output) as z:
             if not allow_empty and len(z.namelist())==1:
@@ -57,12 +58,14 @@ def backup(home, target, *, allow_empty=False):
 
 
 def validate(path):
-    if path.name == DB:
+    if path.name in (DB, ACTIVITY):
         db = sqlite3.connect(path.as_uri()+'?mode=ro&immutable=1', uri=True)
         try:
             db.execute('PRAGMA trusted_schema=OFF')
             if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
-                raise ValueError('收藏库损坏')
+                raise ValueError('学习数据库损坏')
+            if path.name == ACTIVITY:
+                return validate_activity(db)
             db.execute('SELECT id,lesson,source,a,b,line,zh,note,word,kana,base,pos,meaning,sound,due,days FROM cards LIMIT 0')
         finally:
             db.close()
@@ -114,8 +117,8 @@ def validate(path):
 
 
 def restore(home, source):
-    if any((home/(DB+s)).exists() for s in ('-wal','-shm','-journal')):
-        raise ValueError('请先关闭其他正在使用收藏库的窗口')
+    if any((home/(name+s)).exists() for name in (DB,ACTIVITY) for s in ('-wal','-shm','-journal')):
+        raise ValueError('请先关闭其他正在使用学习数据库的窗口')
     with tempfile.TemporaryDirectory(dir=home) as tmp:
         folder = Path(tmp)
         with zipfile.ZipFile(source) as z:

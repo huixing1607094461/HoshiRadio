@@ -113,7 +113,7 @@ class Page(library.Fixtures):
         self.assertTrue(self.w.bookmark(('食べた','たべた','食べる','动词','吃')))
         self.w.save_card('manual','',0,0,'また食べます。','再吃。','语法讲解',b'',
                          ('食べます','たべます','食べる','动词','吃'))
-        self.w.nav[3].click()
+        self.w.nav['review'].click()
 
     def test_groups_own_schedules_and_return(self):
         self.seed()
@@ -147,18 +147,18 @@ class Page(library.Fixtures):
         self.assertEqual(p.card['days'],2)
         p.audio.click()
         self.wait_for(p.player.isPlaying)
-        w.nav[1].click()
+        w.nav['studio'].click()
         self.assertTrue(p.player.source().isEmpty())
         self.assertIsNone(p.db)
         self.assertEqual(w.lines.currentRow(),1)
         self.assertEqual(w.edit.text(),'ご飯を食べた。')
-        w.nav[3].click()
+        w.nav['review'].click()
         p.choose_mode(1)
         p.occurrence.setCurrentIndex(p.occurrence.findData(audio_id))
         self.assertEqual(p.selected_id,audio_id)
         self.assertIn('很简单',p.answer.toPlainText())
         p.examples.click()
-        self.assertEqual(w.pages.currentIndex(),2)
+        self.assertEqual(w.current_page(),'search')
         self.assertEqual(w.shelf.text.text(),'食べる')
 
     def test_blind_due_and_reappearance(self):
@@ -187,15 +187,15 @@ class Page(library.Fixtures):
         from PySide6.QtCore import QUrl
         self.seed()
         w,p = self.w,self.page
-        w.switch(1)
+        w.switch('studio')
         w.keep_note(1,'后来保存的讲解')
-        w.switch(3)
+        w.switch('review')
         p.filters[1][0].click()
         p.occurrence.setCurrentIndex(1)
         self.assertIn('后来保存的讲解',p.answer.toPlainText())
         p.open_line(QUrl('lesson'))
         self.wait_for(lambda:w.player.isPlaying() and w.player.position()>4050)
-        self.assertEqual(w.pages.currentIndex(),1)
+        self.assertEqual(w.current_page(),'studio')
         self.assertEqual(w.lines.currentRow(),1)
         self.assertIsNone(p.db)
         w.release_media()
@@ -227,7 +227,7 @@ class Page(library.Fixtures):
         w,p = self.w,self.page
         w.save_card('manual','',0,0,'食べる。','','',b'',('食べる','たべる','食べる','动词',''))
         with patch.object(w,'definitions',return_value=([('食べる','たべる','吃')],'')) as lookup:
-            w.switch(3)
+            w.switch('review')
             lookup.assert_not_called()
             p.reveal.click()
             self.assertIn('词典参考 · 吃',' '.join(p.answer.toPlainText().split()))
@@ -255,14 +255,14 @@ class Page(library.Fixtures):
         self.assertFalse(p.card['word'])
 
     def test_empty_and_search(self):
-        self.w.nav[3].click()
+        self.w.nav['review'].click()
         p = self.page
         self.assertTrue(p.study_box.isVisible())
         self.assertIn('暂无',p.prompt.toPlainText())
         p.choose_mode(1)
         self.assertTrue(p.empty.isVisible())
         self.assertFalse(p.delete.isEnabled())
-        self.w.nav[0].click()
+        self.w.nav['library'].click()
         self.seed()
         p.choose_mode(0)
         p.search.setText('再吃')
@@ -290,8 +290,8 @@ class Page(library.Fixtures):
         QTest.keyClick(p.answer,Qt.Key_1)
         self.assertFalse(review.log_exists(p.db))
         p.search.setText('不存在')
-        self.w.switch(1)
-        self.w.switch(3)
+        self.w.switch('studio')
+        self.w.switch('review')
         self.assertTrue(p.filters[review.STUDY][0].isChecked())
         self.assertEqual(p.search.text(),'')
         self.assertEqual(len(p.ids),2)
@@ -305,7 +305,7 @@ class Page(library.Fixtures):
         with closing(w.connect_cards()) as db,db:
             db.execute("UPDATE cards SET due=?,days=2 WHERE word='風'",(int(time.time())+3600,))
         with patch('review354.shuffle',side_effect=lambda cards:cards.sort()) as shuffled:
-            w.switch(3)
+            w.switch('review')
             shuffled.assert_called_once()
         self.assertEqual(len(p.ids),3)
         self.assertIn('今日は晴れ',p.prompt.toPlainText())

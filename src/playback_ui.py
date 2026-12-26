@@ -20,13 +20,13 @@ class PlaybackKeys(QObject):
             return False
         key = event.key()
         w = self.parent()
-        page = w.pages.currentIndex()
-        if page == 3:
+        page = w.current_page()
+        if page == 'review':
             if event.modifiers() not in (Qt.NoModifier, Qt.KeypadModifier):
                 return False
             if key not in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and key not in w.collection.RATING_KEYS:
                 return False
-        elif (page != 1 or event.modifiers() != Qt.NoModifier or key not in
+        elif (page != 'studio' or event.modifiers() != Qt.NoModifier or key not in
               (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
             return False
         if (not isinstance(obj, QWidget) or obj.window() is not w
@@ -38,12 +38,12 @@ class PlaybackKeys(QObject):
             return False
         if isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit)):
             return False
-        if isinstance(obj,QTextEdit) and (page!=3 or not obj.isReadOnly()):
+        if isinstance(obj,QTextEdit) and (page!='review' or not obj.isReadOnly()):
             return False
         event.accept()
         if kind != QEvent.KeyPress:
             return True
-        if page == 3:
+        if page == 'review':
             if event.isAutoRepeat():
                 return True
             view = w.collection

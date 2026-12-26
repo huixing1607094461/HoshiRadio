@@ -65,6 +65,7 @@ class ReviewPage(QWidget):
         super().__init__()
         self.host = host
         self.db = self.card = None
+        self.focus_group = None
         self.selected_id = None
         self.tokenizer = None
         self.rows = self.ids = []
@@ -268,6 +269,7 @@ class ReviewPage(QWidget):
             self.grades[i] = (b,delay)
 
     def enter(self):
+        self.focus_group = None
         self.mode = review.STUDY
         self.ids = []
         self.completed = 0
@@ -355,7 +357,13 @@ class ReviewPage(QWidget):
             except sqlite3.Error:
                 self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
 
+    def practice_group(self, title, ids):
+        self.focus_group = (title,ids)
+        self.mode = 0
+        self.filter_rows()
+
     def choose_mode(self, mode):
+        self.focus_group = None
         if mode==review.STUDY:
             if self.mode==mode:
                 self.filters[mode][0].setChecked(True)
@@ -412,7 +420,7 @@ class ReviewPage(QWidget):
         self.words_only.setVisible(self.mode==3)
         only_words = self.mode==3 and self.words_only.isChecked()
         for i,(btn,count) in enumerate(self.filters):
-            btn.setChecked(i==self.mode)
+            btn.setChecked(i==self.mode and not self.focus_group)
         self.stop()
         self.list.blockSignals(True)
         self.list.clear()
@@ -427,10 +435,11 @@ class ReviewPage(QWidget):
         index = 0
         preferred_row = self.by_id.get(preferred)
         now = int(time.time())
-        for i,r in enumerate(review.matches(self.rows,self.mode,self.search.text(),now,only_words)):
+        rows = self.rows if not self.focus_group else [r for r in self.rows if r["id"] in self.focus_group[1]]
+        for i,r in enumerate(review.matches(rows,self.mode,self.search.text(),now,only_words)):
             if only_words:
                 text = f"{i+1:02d}    {r['word']}"
-            elif self.mode==3:
+            elif self.mode==3 or self.focus_group:
                 text = f'听力练习  {i+1:02d}' if r['lesson']!='manual' else f'文字练习  {i+1:02d}'
             elif self.mode==1:
                 n = len(self.groups[review.key(r)])
@@ -448,19 +457,22 @@ class ReviewPage(QWidget):
             self.ids.append(r['id'])
             self.list.addItem(text.replace('\n',' '))
             item = self.list.item(i)
-            if self.mode!=3:
+            if self.mode!=3 and not self.focus_group:
                 state = learning_state(r['days'],r['due'])
                 item.setIcon(self.badges[state])
             item.setToolTip(text)
         self.list.blockSignals(False)
-        self.heading.setText(f'{review.FILTERS[self.mode]}  {len(self.ids)}')
+        title = self.focus_group[0] if self.focus_group else review.FILTERS[self.mode]
+        self.heading.setText(f'{title}  {len(self.ids)}')
         self.list.setVisible(bool(self.ids))
         self.empty.setVisible(not self.ids)
         if self.ids:
             self.list.setCurrentRow(index)
         else:
             text = '没有匹配的收藏' if self.search.text().strip() else '暂时没有这一类卡片'
-            if not self.rows:
+            if self.focus_group and not self.focus_group[1]:
+                text = '本轮已完成，回首页查看今日小结'
+            elif not self.rows:
                 text = '在精听室收藏单词或句子，回到这里复习。'
             elif self.mode==3 and not self.search.text().strip():
                 text = '当前没有到期单词' if only_words else '已完成当前复习'
@@ -508,7 +520,7 @@ class ReviewPage(QWidget):
         self.source.setVisible(not studying or bool(r))
         if studying:
             self.study_prompt(r)
-        blind = bool(r and self.mode!=1 and (r['word'] or self.mode in (3,review.STUDY)))
+        blind = bool(r and self.mode!=1 and (r['word'] or self.focus_group or self.mode in (3,review.STUDY)))
         self.answer.clear()
         self.answer.setVisible(not blind)
         for action in (self.examples,self.enqueue,self.delete):
@@ -688,6 +700,9 @@ class ReviewPage(QWidget):
         following = None if studying else self.ids[(self.list.currentRow()+1)%len(self.ids)]
         try:
             delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()))
+            self.host.today.activity.tick(reading=True)
+            if self.focus_group:
+                self.focus_group[1].discard(self.selected_id)
             if studying:
                 self.completed += 1
             self.host.refresh_vocabulary()

@@ -121,14 +121,14 @@ class Popup(library.Fixtures):
         self.assertEqual(rows[0]['meaning'], '手动选择的释义')
         self.assertEqual(rows[0]['line'], w.rows[1][1])
         self.assertGreater(len(rows[0]['sound']), 44)
-        w.switch(3)
+        w.switch('review')
         view = w.collection
         view.filters[1][0].click()
         self.assertEqual(len(view.ids), 1)
         self.assertFalse(view.reveal.isVisible())
         self.assertFalse(view.assess.isVisible())
         self.assertIn('食べる', view.answer.toPlainText())
-        w.switch(1)
+        w.switch('studio')
 
     def test_word_and_phrase_actions(self):
         from PySide6.QtWidgets import QDialog, QLabel, QPushButton

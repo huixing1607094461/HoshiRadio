@@ -57,7 +57,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.5.5.5'
+APP_VERSION = '3.6.0'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -175,6 +175,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
             finally:self.emit('done',None)
         threading.Thread(target=task,daemon=True).start()
     def silence(self):
+        if hasattr(self,'today'):self.today.activity.tick(audio=0)
         self.ab_toggle.setChecked(False);self.segment=None;self.player.pause();winsound.PlaySound(None,0)
     def clean_play(self):
         if not self.clean:self.status.setText('请先勾选「分离人声」并重新导入视频');return
@@ -197,7 +198,9 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
             with wave.open(str(self.wav),'rb') as r,wave.open(str(p),'wb') as w:
                 w.setparams((1,2,16000,0,'NONE',''))
                 r.setpos(max(0,int((a-.6)*16000)));w.writeframes(r.readframes(int((b-a+1.2)*16000)))
+                seconds=w.tell()/16000
             winsound.PlaySound(str(p),winsound.SND_FILENAME|winsound.SND_ASYNC|winsound.SND_NODEFAULT|(winsound.SND_LOOP if loop else 0))
+            self.today.activity.tick(audio=float("inf") if loop else seconds)
         except Exception as e:self.status.setText(str(e))
     def subtitles(self):
         return '\n\n'.join(f'{i+1}\n{cue(a)} --> {cue(max(a+.1,b))}\n{self.rows[i][1]}' for i in self.cues for a,b in [self.bounds(i)])
@@ -227,6 +230,8 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         if getattr(self,'book_dirty',False) and QMessageBox.question(self,'保存未完成','讲解或字幕尚未写入磁盘。放弃本次更改并退出？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
             self.close_after=False
             e.ignore();return
+        self.today.activity.tick(leave=True)
+        self.today.save()
         self.desk.cancel()
         self.collection.leave()
         self.queue_timer.stop()
@@ -317,11 +322,11 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
                     if g is not None:self.generation+=1;self.emit('disable',None);g=None
             self.emit('note',(i,ticket,out,ok,depth,usage[0] if usage else None));self.tasks.task_done()
     def tick(self):
-        if self.pages.currentIndex()==0:
+        if self.current_page() in ('home','library'):
             self.pending.setText(f'本地节目  {len(self.shelf.entries)}  期')
-        elif self.pages.currentIndex()==3:
+        elif self.current_page()=='review':
             self.pending.setText(f'到期 {self.collection.due_count} 条')
-        elif self.pages.currentIndex()==2:
+        elif self.current_page()=='search':
             self.pending.setText(f'本地例句  {len(self.shelf.result_set)}  条')
         else:
             self.pending.setText(f'共 {len(self.rows)} 句   待讲解 {self.tasks.unfinished_tasks}')
@@ -429,7 +434,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.5.5.5 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.6.0 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -440,7 +445,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.5.5.5 OK · official QR and password login controls, guest status'
+                    result='3.6.0 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -454,7 +459,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.5.5.5 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.6.0 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -464,6 +469,9 @@ if __name__=='__main__':
             from recording import run
             win.setAttribute(Qt.WA_DontShowOnScreen)
             win.show()
+            assert win.current_page()=='home' and win.today.isVisible()
+            win.switch('library')
+            assert win.sourcebar.isVisible()
             win.open_video(sys.argv[2])
             run(sys.argv[2],win.stop,win.emit,'cuda','--fresh' in sys.argv,True,.70)
             win.tick()
@@ -490,7 +498,7 @@ if __name__=='__main__':
             win.blind.setChecked(True)
             assert win.video.cover.isVisible() and win.side.isHidden()
             win.blind.setChecked(False)
-            win.switch(3)
+            win.switch('review')
             review=win.collection
             from twilight import feather_background
             assert not feather_background().isNull()
@@ -525,7 +533,7 @@ if __name__=='__main__':
             assert not review.ids and not review.details_box.isVisible()
             review.choose_mode(1)
             assert len(review.ids)==1 and review.answer.isVisible() and not review.assess.isVisible()
-            win.switch(1)
+            win.switch('studio')
             assert review.player.source().isEmpty()
             if len(win.cues)>1:
                 win.lines.item(0).setSelected(True)
@@ -538,7 +546,7 @@ if __name__=='__main__':
             win.desk.target=0
             win.desk.refresh()
             assert win.desk.preview_text.text() and win.desk.heading.text()=='第 1 句'
-            result=str(('3.5.5.5 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str(('3.6.0 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:

@@ -146,6 +146,8 @@ class Interface(Fixtures):
         from PySide6.QtTest import QTest
         from PySide6.QtCore import Qt
         w=self.launch()
+        self.assertEqual(w.current_page(),'home')
+        w.import_now()
         self.assertTrue(w.sourcebar.isVisible() and w.shelf.isAncestorOf(w.start))
         w.source.setText('https://example.org/test.mp4')
         with patch.object(w,'choose_download') as download:
@@ -165,7 +167,7 @@ class Interface(Fixtures):
         self.assertFalse(w.end.isVisible())
         w.import_now()
         self.assertTrue(w.sourcebar.isVisible() and w.login_btn.isVisible())
-        self.assertEqual(w.pages.currentIndex(),0)
+        self.assertEqual(w.current_page(),'library')
 
     def test_space_in_review(self):
         from PySide6.QtTest import QTest
@@ -179,7 +181,7 @@ class Interface(Fixtures):
         self.assertTrue(w.bookmark())
         db=w.connect_cards()
         self.addCleanup(db.close)
-        w.switch(3)
+        w.switch('review')
         view=w.collection
         self.assertIs(w.pages.currentWidget(),view)
         view.choose_mode(2)
@@ -215,7 +217,7 @@ class Interface(Fixtures):
 
     def test_query_form_and_play(self):
         w=self.launch()
-        w.switch(2)
+        w.switch('search')
         w.shelf.text.setText('食べる')
         w.shelf.search()
         self.wait_for(lambda:w.shelf.result_set)

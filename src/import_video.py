@@ -248,7 +248,7 @@ class VideoImport(TaskCenter,BiliAccount):
         self.resume_at=None
         self.options=options
         self.last_precision=self.precise.isChecked()
-        self.switch(1)
+        self.switch('studio')
         self.focus_mode.setChecked(False)
         self.audio_only.setChecked(mode==AUDIO)
         self.open_video('' if mode==AUDIO or s.startswith(('http://','https://')) else s)

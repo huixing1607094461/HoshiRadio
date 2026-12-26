@@ -245,7 +245,7 @@ class TaskCenter:
         self.download_mode = job.mode
         self.options = self.analysis_options()
         self.silence()
-        self.switch(1)
+        self.switch('studio')
         self.focus_mode.setChecked(False)
         self.previous_page = self.stack.currentWidget()
         self.download_panel.waiting('正在准备下载…')

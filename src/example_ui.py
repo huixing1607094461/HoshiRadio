@@ -160,7 +160,7 @@ class ExampleRoom:
         self.program.setCurrentIndex(max(0, self.program.findData(previous)))
 
     def find_examples(self, phrase):
-        self.host.switch(2)
+        self.host.switch('search')
         self.scope.setCurrentIndex(0)
         self.program.setCurrentIndex(0)
         self.forms.setChecked(True)

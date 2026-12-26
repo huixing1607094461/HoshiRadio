@@ -49,19 +49,24 @@ class Workspace:
         nav,top=panel(0,8,'nav')
         top.setContentsMargins(22,9,22,9)
         outer.addWidget(nav)
-        self.nav=[]
-        for i,(title,symbol) in enumerate([('节目库','shelf'),('精听室','wave'),('搜台词','search'),('收藏与复习','save')]):
-            b=button(' '+title,lambda _,j=i:self.switch(j),'navTab',symbol)
+        self.nav={}
+        self.sections={
+            'home': ('首页','home'), 'library': ('节目库','shelf'),
+            'studio': ('精听室','wave'), 'search': ('搜台词','search'),
+            'review': ('收藏与复习','save'),
+        }
+        for name,(title,symbol) in self.sections.items():
+            b=button(' '+title,lambda _,j=name:self.switch(j),'navTab',symbol)
             b.setCheckable(True)
-            self.nav.append(b)
+            self.nav[name]=b
         self.preferences=button('',self.options_dialog,'icon','settings')
         self.preferences.setToolTip('导入选项与讲解设置')
         self.preferences.setAccessibleName(self.preferences.toolTip())
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
-        self.navigation=Navigation(self.nav)
-        version=label('3.5.5.5','tag')
+        self.navigation=Navigation(list(self.nav.values()))
+        version=label('3.6.0','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
@@ -83,10 +88,7 @@ class Workspace:
         self.pages=QStackedWidget()
         content_box.addWidget(self.pages,1)
         self.shelf=Library(self,HOME)
-        self.pages.addWidget(self.shelf)
         studio=QWidget()
-        self.pages.addWidget(studio)
-        self.pages.addWidget(self.shelf.search_page)
         v=QVBoxLayout(studio)
         v.setContentsMargins(0,0,0,0)
         v.setSpacing(9)
@@ -163,7 +165,13 @@ class Workspace:
         sp.setSizes([785,500])
         sp.setChildrenCollapsible(False)
         self.collection=ReviewPage(self)
-        self.pages.addWidget(self.collection)
+        from today_ui import Today
+        self.today=Today(self,HOME)
+        views=dict(home=self.today,library=self.shelf,studio=studio,
+                   search=self.shelf.search_page,review=self.collection)
+        for name in self.sections:
+            views[name].setProperty('pageName',name)
+            self.pages.addWidget(views[name])
         foot=QHBoxLayout()
         foot.setContentsMargins(26,0,26,0)
         foot.addWidget(self.status,1)
@@ -179,8 +187,9 @@ class Workspace:
         self.player.mediaStatusChanged.connect(self.media_ready)
         self.pulse=QTimer(self)
         self.pulse.timeout.connect(self.checkpoint)
+        self.pulse.timeout.connect(self.today.save)
         self.pulse.start(4000)
-        self.switch(0)
+        self.switch('home')
         if self.teaching.failed_read:
             self.status.setText('旧讲解设置暂时无法读取，请检查当前 Windows 用户。')
 
@@ -243,46 +252,55 @@ class Workspace:
         self.settings.exec()
         self.teaching.flush()
 
-    def switch(self,index):
-        if (self.downloading or self.processing or self.analyzing) and index not in (1,3):
-            if index<len(self.nav):self.nav[index].setChecked(False)
-            self.nav[self.pages.currentIndex()].setChecked(True)
+    def current_page(self):
+        return self.pages.currentWidget().property('pageName')
+
+    def switch(self,page):
+        if (self.downloading or self.processing or self.analyzing) and page not in ('studio','review'):
+            self.nav[page].setChecked(False)
+            self.nav[self.current_page()].setChecked(True)
             self.status.setText('当前任务完成或取消后可切换页面')
             return
-        if self.pages.currentIndex()==3:
-            if index==3:
-                self.nav[3].setChecked(True)
+        if self.current_page()=='review':
+            if page=='review':
+                self.nav['review'].setChecked(True)
                 return
             self.collection.leave()
-        if index!=1:
+        if page!='studio':
             self.checkpoint()
             self.silence()
-        if index==0:
+        if page!='search':self.shelf.stop_preview()
+        if page!=self.current_page():
+            self.today.activity.tick(leave=True)
+            self.today.save()
+        if page in ('home','library'):
             self.shelf.refresh()
-            if not self.shelf.skipped:
+            if page=='home':
+                self.today.refresh()
+            elif not self.shelf.skipped:
                 self.status.setText('拖入本地文件，或在上方粘贴视频链接')
-        if index!=2:self.shelf.stop_preview()
-        if index==3:
+        if page=='review':
             try:
                 self.collection.enter()
                 self.status.setText('回车揭晓  ·  1–4 评分  ·  空格播放或暂停')
             except (sqlite3.Error,OSError,ValueError):
                 self.collection.leave()
-                self.nav[3].setChecked(False)
+                self.nav['review'].setChecked(False)
                 self.status.setText('收藏暂时无法打开，请检查收藏库与目录权限')
                 return
+        index=list(self.sections).index(page)
         self.pages.setCurrentIndex(index)
         self.navigation.select(index)
-        for j,b in enumerate(self.nav):
-            b.setChecked(j==index)
-            b.setIcon(icon(('shelf','wave','search','save')[j],IRIS if j==index else INK))
-        if index==3:
+        for j,b in self.nav.items():
+            b.setChecked(j==page)
+            b.setIcon(icon(self.sections[j][1],IRIS if j==page else INK))
+        if page=='review':
             self.collection.setFocus()
-        elif index==2:
+        elif page=='search':
             self.status.setText('在例句库试听不会改变精听进度。双击台词可返回对应节目。')
             self.shelf.search_choices()
             self.shelf.text.setFocus()
-        elif index==1:
+        elif page=='studio':
             self.lines.setFocus()
 
     def import_source(self):
@@ -292,8 +310,9 @@ class Workspace:
             self.browse()
 
     def import_now(self):
-        if self.pages.currentIndex()!=0:
-            self.switch(0)
+        if self.current_page()!='library':
+            self.switch('library')
+        if self.current_page()!='library':return
         self.status.setText('拖入文件或粘贴链接。识别选项与自动讲解可在右上角设置中调整。')
         self.source.setFocus()
         self.source.selectAll()
@@ -337,13 +356,18 @@ class Workspace:
             path=QFileDialog.getOpenFileName(self,'恢复本机学习备份','','学习备份 (*.zip)')[0]
             if not path or QMessageBox.question(self,'确认恢复','仅打开自己创建的可信备份。将先备份当前数据，再覆盖同名文件（包括收藏库和词库）。其余课程保留。完成后请重新启动。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
                 return
-            self.release_media()
-            self.collection.leave()
         else:
             default=HOME/datetime.now().strftime('学习备份-%Y%m%d-%H%M%S.zip')
             path=QFileDialog.getSaveFileName(self,'备份课程、讲解、收藏及词库，不含原片和密钥',str(default),'学习备份 (*.zip)')[0]
             if not path:
                 return
+        if not self.today.save() and not restoring:
+            return
+        if restoring:
+            self.today.activity.tick(leave=True)
+            self.release_media()
+            self.collection.leave()
+            self.shelf.stop_preview()
         self.archiving=True
         self.progress=QProgressDialog('正在校验并恢复…' if restoring else '正在备份学习数据…','',0,0,self)
         self.progress.setWindowTitle('本地学习数据')
@@ -366,11 +390,12 @@ class Workspace:
         self.archiving=False
         if error:
             QMessageBox.warning(self,'操作未完成',error)
-            if restoring and self.pages.currentIndex()==3:self.collection.enter()
+            if restoring and self.current_page()=='review':self.collection.enter()
             if restoring and self.wav:
                 self.player.setSource(QUrl.fromLocalFile(str(Path(self.active or self.wav).resolve())))
             return
         if restoring:
+            self.today.restored=True
             self.lesson_dir=None
             QMessageBox.information(self,'恢复完成',f'恢复前的自动备份位于\n{path}\n请重新启动程序。')
             self.close()
@@ -447,8 +472,8 @@ class Workspace:
 
     def started(self,target,auto):
         self.processing=False
-        if self.pages.currentIndex()!=3 or not self.analyzing:
-            self.switch(1)
+        if self.current_page()!='review' or not self.analyzing:
+            self.switch('studio')
         i=int(self.info.get('row',0)) if target is None else target
         i=max(0,min(i,len(self.rows)-1))
         self.syncing=True
@@ -473,7 +498,7 @@ class Workspace:
             course=self.course
             def replay():
                 if (self.course==course and self.lines.currentRow()==target
-                        and self.pages.currentIndex()==1 and not self.archiving):
+                        and self.current_page()=='studio' and not self.archiving):
                     self.play()
             QTimer.singleShot(0,replay)
         elif position:
@@ -513,6 +538,9 @@ class Workspace:
     def mark(self,on):
         i=self.lines.currentRow()
         if i in self.cues:
+            if on and self.lesson_dir:
+                self.today.activity.mark(self.lesson_dir,self.key_at(i))
+                self.today.save()
             (self.saved_marks.add if on else self.saved_marks.discard)(self.key_at(i))
             self.checkpoint()
             self.line_labels(i)

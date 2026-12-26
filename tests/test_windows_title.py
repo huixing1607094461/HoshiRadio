@@ -7,6 +7,8 @@ from pathlib import Path
 class Caption(unittest.TestCase):
     def test_native_caption(self):
         import ctypes
+        import tempfile
+        from unittest.mock import patch
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
         try:
             from Hasu import APP_NAME, WINDOW_TITLE, Window, QApplication, Qt
@@ -14,6 +16,9 @@ class Caption(unittest.TestCase):
             self.skipTest(f'Install GUI dependencies first: {error}')
         app = QApplication.instance() or QApplication([])
         app.setApplicationDisplayName(WINDOW_TITLE)
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch('workspace35.HOME', home))
+        self.enterContext(patch('teaching_settings.settings_path', return_value=home/'fake.dpapi'))
         window = Window()
         self.addCleanup(window.close)
         window.setAttribute(Qt.WA_DontShowOnScreen)
