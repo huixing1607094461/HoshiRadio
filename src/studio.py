@@ -81,6 +81,8 @@ class Studio(Timing):
         self.program_name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         row(script,label('节目台词','head'),self.program_name,label('拖选多句精读','hint'),
             btn('字幕工具',self.subtitle_menu),self.follow,self.review,gap=6).setStretch(1,1)
+        from sentence_ui import SentenceTools
+        self.sentences=SentenceTools(self,script)
         script.addWidget(self.lines)
         left.addWidget(self.script_frame)
         left.setSizes([520,200])
@@ -153,7 +155,7 @@ class Studio(Timing):
             return
         if not self.starts or (not self.start.isEnabled() and not self.streaming) or self.processing:return
         if self.timing_tick(pos):return
-        if not self.follow.isChecked() or self.review.isChecked():return
+        if not self.follow.isChecked() or self.review.isChecked() or self.sentences.filter.currentIndex():return
         i=bisect.bisect_right(self.starts,pos/1000-self.offset.value())-1
         if i>=0 and i!=self.lines.currentRow() and not self.edit.hasFocus() and not self.ocrline.hasFocus():
             self.syncing=True

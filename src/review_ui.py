@@ -18,6 +18,8 @@ from twilight import Landscape, icon, IRIS
 from examples352 import STATES, learning_state, lines
 from word_forms import forms
 import review354 as review
+import sentences
+from PySide6.QtWidgets import QInputDialog
 
 
 class Week(QWidget):
@@ -108,7 +110,7 @@ class ReviewPage(QWidget):
         self.filters = []
         for i,name in enumerate(review.FILTERS):
             b = button('',lambda _,j=i:self.choose_mode(j),'navTab',
-                       ('save','notes','wave','archive','focus','shelf','play')[i])
+                       ('save','notes','wave','archive','focus','shelf','play','notes')[i])
             b.setCheckable(True)
             b.setAccessibleName(name)
             b.setStyleSheet('text-align:left;padding:7px 7px')
@@ -214,6 +216,9 @@ class ReviewPage(QWidget):
         self.next_due = flexible(label('','muted'))
         self.next_due.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
         row(v,self.state,self.next_due).setStretch(1,1)
+        self.hard_button = button('标为难句',lambda:self.edit_sentence(True),'ghost')
+        self.memo_button = button('我的笔记',lambda:self.edit_sentence(False),'ghost')
+        row(v,self.hard_button,self.memo_button,None)
         self.occurrence = Choice()
         self.occurrence.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.occurrence.setMinimumContentsLength(8)
@@ -327,9 +332,10 @@ class ReviewPage(QWidget):
         self.due_count = sum(r['due']<=now for r in self.rows)
         self.words_only.setText(f"只练单词 {sum(bool(r['word']) and r['due']<=now for r in self.rows)}")
         self.future = min((r['due'] for r in self.rows if r['due']>now),default=None)
+        self.hard_ids = review.hard_cards(self.db)
         counts = (len(self.rows),len(self.groups),sum(not r['word'] for r in self.rows),
                   self.due_count,sum(bool(r['due']) and not r['days'] for r in self.rows),
-                  sum(r['days']>=8 for r in self.rows),self.due_count)
+                  sum(r['days']>=8 for r in self.rows),self.due_count,len(self.hard_ids))
         for (_,count),n in zip(self.filters,counts):
             count.setText(str(n))
         self.today = date.today()
@@ -378,6 +384,8 @@ class ReviewPage(QWidget):
         if mode==review.STUDY:
             self.setFocus()
             self.host.status.setText('回车揭晓  ·  1–4 评分  ·  空格播放或暂停')
+        elif mode==review.HARD:
+            self.host.status.setText('手动标难会一直保留，最近低分整句在记住后自动移出。可从首页自测。')
         elif mode==1:
             self.host.status.setText('生词本  ·  直接查看释义和例句，切换到「学习」进行自测')
         else:
@@ -436,6 +444,8 @@ class ReviewPage(QWidget):
         preferred_row = self.by_id.get(preferred)
         now = int(time.time())
         rows = self.rows if not self.focus_group else [r for r in self.rows if r["id"] in self.focus_group[1]]
+        if self.mode==review.HARD:
+            rows = [r for r in rows if r['id'] in self.hard_ids]
         for i,r in enumerate(review.matches(rows,self.mode,self.search.text(),now,only_words)):
             if only_words:
                 text = f"{i+1:02d}    {r['word']}"
@@ -474,6 +484,8 @@ class ReviewPage(QWidget):
                 text = '本轮已完成，回首页查看今日小结'
             elif not self.rows:
                 text = '在精听室收藏单词或句子，回到这里复习。'
+            elif self.mode==review.HARD and not self.search.text().strip():
+                text = '可在精听室选中单句或选段，点「标难」加入。'
             elif self.mode==3 and not self.search.text().strip():
                 text = '当前没有到期单词' if only_words else '已完成当前复习'
                 future = min((r['due'] for r in self.rows if r['due']>now
@@ -521,6 +533,8 @@ class ReviewPage(QWidget):
         if studying:
             self.study_prompt(r)
         blind = bool(r and self.mode!=1 and (r['word'] or self.focus_group or self.mode in (3,review.STUDY)))
+        self.hard_button.hide()
+        self.memo_button.hide()
         self.answer.clear()
         self.answer.setVisible(not blind)
         for action in (self.examples,self.enqueue,self.delete):
@@ -633,7 +647,17 @@ class ReviewPage(QWidget):
             body += heading('收藏原句')
         body += paragraph(r['line'],size=17,bold=True)+paragraph(r['zh'],'#555b80')
         note = '' if r['note']=='等待讲解…' else r['note']
-        if r['lesson'] in self.lessons:
+        anchor,memo,hard = sentences.details(self.db,r['id'])
+        if not r['word']:
+            self.hard_button.setText('取消手动标难' if hard else '标为难句')
+            self.hard_button.show()
+            self.memo_button.show()
+            if memo:
+                body += heading('我的笔记')+paragraph(memo)
+        if anchor and r['lesson'] in self.lessons:
+            self.target = (self.lessons[r['lesson']],None)
+            body += '<p><a href="range">到精听室定位整句 →</a></p>'
+        elif r['lesson'] in self.lessons:
             try:
                 track = self.transcript(r['lesson'])
                 for i,(a,_,jp,_,saved) in enumerate(track):
@@ -668,7 +692,33 @@ class ReviewPage(QWidget):
         self.answer.setHtml(body)
         self.answer.verticalScrollBar().setValue(0)
 
+    def edit_sentence(self, toggle):
+        if not self.card or self.card['word'] or self.reveal.isVisible():
+            return
+        card = self.selected_id
+        try:
+            memo = None
+            if not toggle:
+                memo,ok = QInputDialog.getMultiLineText(self,'整句笔记','保存在本机',sentences.details(self.db,card)[1])
+                if not ok or card!=self.selected_id:
+                    return
+            with self.db:
+                sentences.change(self.db,card,toggle=toggle,memo=memo)
+            self.refresh(card)
+            if self.selected_id==card and self.reveal.isVisible():
+                self.show_answer()
+            self.host.status.setText('已保存。最近一次低分的整句也会出现在难句本。')
+        except (sqlite3.Error,ValueError):
+            self.host.status.setText('难句保存失败，请检查收藏库')
+
     def open_line(self, url):
+        if url.toString()=='range' and self.target is not None:
+            entry,card = self.target[0],self.selected_id
+            self.stop()
+            self.host.open_entry(entry)
+            if self.host.current_page()=='studio' and self.host.lesson_dir==entry['folder']:
+                self.host.sentences.restore(card)
+            return
         if url.toString()=='lesson' and self.target is not None:
             self.stop()
             self.host.open_entry(*self.target)

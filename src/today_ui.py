@@ -101,7 +101,7 @@ class Today(QScrollArea):
             col.addWidget(bar)
             value.setToolTip(('播放或回听时计时，精读、查词和评分闲置 5 分钟暂停',
                               '首次评分的单词，按原形去重','今天评过分的卡片，同一卡只计一次',
-                              '今天标为已学的台词，同一句只计一次','再评上次忘记或觉得有点难的整句')[len(self.metrics)])
+                              '今天标为已学的台词，同一句只计一次','评分手动标难或最近低分的整句，同一卡每天计一次')[len(self.metrics)])
             self.metrics.append((value,bar))
 
         grid = QGridLayout()
@@ -113,6 +113,8 @@ class Today(QScrollArea):
         self.actions = []
         for key,name in [('due','到期复习'),('forgotten','遗忘项'),('hard','难句巩固')]:
             action = button(name,lambda _,k=key,n=name:self.practice(k,n))
+            if key=='hard':
+                action.setToolTip('合并手动标难和最近低分的整句。可在「收藏与复习 → 难句本」管理。')
             self.actions.append((key,name,action))
             left.addWidget(action)
         left.addStretch()

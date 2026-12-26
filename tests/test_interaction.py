@@ -54,7 +54,7 @@ class Interactions(library.Fixtures):
             w.nav['search'].click()
             QTest.qWait(40)
             w.nav['studio'].click()
-            QTest.qWait(230)
+            self.wait_for(lambda:nav.marker == w.nav['studio'].geometry())
             self.assertEqual(nav.marker, w.nav['studio'].geometry())
             self.assertIs(w.focusWidget(), w.lines)
             w.processing = True

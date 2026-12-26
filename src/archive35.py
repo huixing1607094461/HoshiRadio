@@ -66,6 +66,8 @@ def validate(path):
                 raise ValueError('学习数据库损坏')
             if path.name == ACTIVITY:
                 return validate_activity(db)
+            from sentences import validate as validate_sentences
+            validate_sentences(db)
             db.execute('SELECT id,lesson,source,a,b,line,zh,note,word,kana,base,pos,meaning,sound,due,days FROM cards LIMIT 0')
         finally:
             db.close()

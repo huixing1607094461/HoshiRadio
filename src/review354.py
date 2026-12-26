@@ -1,12 +1,14 @@
 """Per-example scheduling and local review history for existing collection databases."""
 from random import shuffle
+import sentences
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 from examples352 import norm, word_key
 
 GRADES = ('忘记了', '有点难', '记住了', '很简单')
-FILTERS = ('全部收藏', '生词本', '收藏句子', '今日复习', '待加强', '已掌握', '学习')
+FILTERS = ('全部收藏', '生词本', '收藏句子', '今日复习', '待加强', '已掌握', '学习', '难句本')
 STUDY = FILTERS.index('学习')
+HARD = FILTERS.index('难句本')
 
 
 # Expanding practice intervals, measured from the latest answer.
@@ -62,6 +64,15 @@ def log_exists(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviews354'").fetchone()
 
 
+def hard_cards(db):
+    result = sentences.manual(db)
+    if log_exists(db):
+        result.update(card for card, in db.execute(
+            "SELECT id FROM cards WHERE word='' AND (SELECT grade FROM reviews354 "
+            "WHERE card=cards.id ORDER BY at DESC,rowid DESC LIMIT 1) IN (0,1)"))
+    return result
+
+
 def grade_card(db, card_id, grade, now):
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -78,6 +89,8 @@ def grade_card(db, card_id, grade, now):
             previous INTEGER NOT NULL, days INTEGER NOT NULL)""")
         db.execute('CREATE INDEX IF NOT EXISTS history354 ON reviews354(card,at)')
         db.execute('INSERT INTO reviews354 VALUES(?,?,?,?,?)', (card_id, now, grade, row[0], days))
+        if sentences.details(db,card_id)[2]:
+            db.execute('INSERT OR IGNORE INTO drills361 VALUES(?,?)',(card_id,date.fromtimestamp(now).isoformat()))
         db.execute('UPDATE cards SET days=?,due=? WHERE id=?', (days, due, card_id))
     return delay_text(days, delay)
 
@@ -87,6 +100,9 @@ def remove_card(db, card_id):
         if log_exists(db):
             # Keep anonymous activity counts. A reused SQLite id must not inherit old reviews.
             db.execute('UPDATE reviews354 SET card=NULL WHERE card=?', (card_id,))
+        if sentences.exists(db):
+            db.execute('DELETE FROM ranges361 WHERE card=?',(card_id,))
+            db.execute('DELETE FROM drills361 WHERE card=?',(card_id,))
         db.execute('DELETE FROM cards WHERE id=?', (card_id,))
 
 

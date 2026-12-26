@@ -33,7 +33,10 @@ class Timing:
     def reset_step(self,*_):
         self.paused_at=None;self.last_pos=self.player.position()
     def playback_end(self,status):
-        if status==QMediaPlayer.EndOfMedia and self.ab_toggle.isChecked():
+        if status==QMediaPlayer.EndOfMedia and self.segment and self.segment[2]:
+            self.player.setPosition(self.segment[0])
+            self.player.play()
+        elif status==QMediaPlayer.EndOfMedia and self.ab_toggle.isChecked():
             self.player.setPosition(self.ab_a);self.player.play()
     def mark_ab(self,first):
         if self.player.source().isEmpty() or (not self.start.isEnabled() and not self.streaming) or not self.cues:self.status.setText('先导入录播，再在播放位置设定 A 和 B');return
@@ -99,7 +102,7 @@ class Timing:
         if idx>=len(self.ends) or self.ends[idx][0]>pos:return False
         end,i=self.ends[idx]
         self.player.pause();self.paused_at=i
-        if not self.review.isChecked() and not self.edit.hasFocus() and not self.ocrline.hasFocus():
+        if not self.review.isChecked() and not self.sentences.filter.currentIndex() and not self.edit.hasFocus() and not self.ocrline.hasFocus():
             self.syncing=True;self.lines.setCurrentRow(i);self.syncing=False
         self.status.setText('已在句尾暂停 · 点播放继续，或点重听')
         return True

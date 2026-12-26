@@ -66,7 +66,7 @@ class Workspace:
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('3.6.0','tag')
+        version=label('3.6.1','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
@@ -301,6 +301,7 @@ class Workspace:
             self.shelf.search_choices()
             self.shelf.text.setFocus()
         elif page=='studio':
+            self.sentences.reload()
             self.lines.setFocus()
 
     def import_source(self):
@@ -474,6 +475,8 @@ class Workspace:
         self.processing=False
         if self.current_page()!='review' or not self.analyzing:
             self.switch('studio')
+        if self.current_page()!='studio':
+            self.sentences.reload()
         i=int(self.info.get('row',0)) if target is None else target
         i=max(0,min(i,len(self.rows)-1))
         self.syncing=True

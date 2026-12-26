@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 import json
 import re
 
-from PySide6.QtCore import QItemSelectionModel
+from PySide6.QtCore import QItemSelectionModel, Qt
+from PySide6.QtGui import QPainter, QPen, QColor
 from PySide6.QtWidgets import QApplication, QListWidget, QMessageBox, QPlainTextEdit
 from design import Choice, button, label, panel, row
 from notes355 import DEPTHS
@@ -83,7 +84,37 @@ class TranscriptList(QListWidget):
     def __init__(self):
         super().__init__()
         self.setSelectionMode(QListWidget.ContiguousSelection)
-        self.setToolTip('按住鼠标左键拖选多句，再点「翻译并讲解」。')
+        self.brackets = {}
+        self.setStyleSheet('QListWidget::item {padding-left:18px}')
+        self.setToolTip('拖选多句精读，点左边连线恢复收藏。紫色为收藏，橙色为难句。')
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        if not self.brackets:
+            return
+        with QPainter(self.viewport()) as painter:
+            for i,links in self.brackets.items():
+                item = self.item(i)
+                if not item or item.isHidden():
+                    continue
+                rect = self.visualItemRect(item)
+                if not rect.intersects(event.rect()):
+                    continue
+                for j,(_,first,last,hard) in enumerate(links[:3]):
+                    painter.setPen(QPen(QColor('#cf702c' if hard else '#7461dc'),2))
+                    x = 5+4*j
+                    a,b = rect.top()+(5 if first else 0),rect.bottom()-(5 if last else 0)
+                    painter.drawLine(x,a,x,b)
+                    if first:painter.drawLine(x,a,x+4,a)
+                    if last:painter.drawLine(x,b,x+4,b)
+
+    def mousePressEvent(self,event):
+        row = self.indexAt(event.position().toPoint()).row()
+        if event.button()==Qt.LeftButton and event.position().x()<18 and row in self.brackets:
+            self.restore_range([r[0] for r in self.brackets[row]])
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def setCurrentRow(self,row,command=QItemSelectionModel.ClearAndSelect):
         # Playback, resume and keyboard navigation must replace the previous range.

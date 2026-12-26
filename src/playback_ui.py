@@ -4,7 +4,7 @@ from resume353 import speed_text
 from PySide6.QtCore import QEvent, QObject, Qt, QPoint
 from PySide6.QtWidgets import (
     QSlider, QStyle, QStyleOptionSlider,
-    QAbstractSpinBox, QApplication, QComboBox, QLabel, QLineEdit,
+    QAbstractSpinBox, QApplication, QMessageBox, QComboBox, QLabel, QLineEdit,
     QPlainTextEdit, QProgressBar, QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -21,12 +21,19 @@ class PlaybackKeys(QObject):
         key = event.key()
         w = self.parent()
         page = w.current_page()
-        if page == 'review':
+        expand = (page=='studio' and event.modifiers()==Qt.ShiftModifier
+                  and key in (Qt.Key_Up,Qt.Key_Down))
+        special = page=='studio' and event.modifiers()==Qt.NoModifier and key in (
+            Qt.Key_R,Qt.Key_A,Qt.Key_D,Qt.Key_E,Qt.Key_F11,Qt.Key_Escape)
+        escape_full = key==Qt.Key_Escape and w.isFullScreen() and event.modifiers()==Qt.NoModifier
+        if escape_full:
+            special = True
+        elif page == 'review':
             if event.modifiers() not in (Qt.NoModifier, Qt.KeypadModifier):
                 return False
             if key not in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and key not in w.collection.RATING_KEYS:
                 return False
-        elif (page != 'studio' or event.modifiers() != Qt.NoModifier or key not in
+        elif not (expand or special) and (page != 'studio' or event.modifiers() != Qt.NoModifier or key not in
               (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
             return False
         if (not isinstance(obj, QWidget) or obj.window() is not w
@@ -43,7 +50,7 @@ class PlaybackKeys(QObject):
         event.accept()
         if kind != QEvent.KeyPress:
             return True
-        if page == 'review':
+        if page == 'review' and not escape_full:
             if event.isAutoRepeat():
                 return True
             view = w.collection
@@ -55,7 +62,27 @@ class PlaybackKeys(QObject):
             else:
                 view.grade(view.RATING_KEYS[key])
             return True
-        if key in (Qt.Key_Up, Qt.Key_Down):
+        if expand:
+            w.sentences.extend(-1 if key==Qt.Key_Up else 1)
+        elif special:
+            if event.isAutoRepeat():
+                return True
+            if key==Qt.Key_F11 or key==Qt.Key_Escape and w.isFullScreen():
+                if w.isFullScreen():
+                    w.showMaximized() if getattr(w,'before_full',False) else w.showNormal()
+                else:
+                    w.before_full = w.isMaximized()
+                    w.showFullScreen()
+            elif not w.hidden_answers and not w.downloading:
+                if key==Qt.Key_R:w.play()
+                elif key==Qt.Key_A:w.sentences.save('save')
+                elif key==Qt.Key_D:w.sentences.save('hard')
+                elif key==Qt.Key_E and w.lines.currentRow() in w.cues:
+                    if QMessageBox.question(w,'讲解选中内容','将发送选中台词与上下文，云端可能计费。继续？',
+                            QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes:
+                        (w.passage.explain if w.passage.rows else w.explain).click()
+                elif key==Qt.Key_Escape and w.passage.rows:w.passage.leave()
+        elif key in (Qt.Key_Up, Qt.Key_Down):
             w.vol.setValue(w.vol.value() + (5 if key == Qt.Key_Up else -5))
         elif not event.isAutoRepeat() and not w.downloading:
             if key == Qt.Key_Space:

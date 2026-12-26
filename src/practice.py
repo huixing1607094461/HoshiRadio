@@ -398,6 +398,8 @@ class Practice:
 
     def bookmark(self,word=None,*,quick=False):
         current=self.lines.currentRow()
+        if not word and self.lesson_dir and current in self.cues and not self.streaming:
+            return self.sentences.save('save')
         i=current
         if word and self.passage.rows:
             # Prefer the line containing the selected word over the mouse release row.
@@ -424,6 +426,7 @@ class Practice:
             saved=self.save_card(lesson,source,a,b,line,zh,self.rows[i][2],
                                  buf.getvalue(),word,quick)
             self.refresh_vocabulary()
+            self.sentences.reload()
             self.status.setText('已收藏到本机 · 点击「收藏与复习」查看' if saved else '生词已收藏，沿用原有释义和复习进度')
             return True
         except Exception as e:

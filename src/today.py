@@ -6,6 +6,7 @@ import sqlite3
 import time
 
 import review354 as review
+import sentences
 
 FILE = 'today360.sqlite3'
 DEFAULTS = (30, 10, 30, 20, 5)
@@ -135,6 +136,7 @@ def cards(path, now):
         result['next_due'] = min((r['due'] for r in rows.values() if r['due']>now),default=None)
         words = {i:review.key(r) for i,r in rows.items() if r['word'] and r['pos'] not in ('语块','语法','表达')}
         result['mastered'] = len({word for i,word in words.items() if rows[i]['days']>=8})
+        result['hard'] = sentences.manual(db).intersection(rows)
         if not review.log_exists(db):
             return result
         first, latest, graded, practiced = {}, {}, set(), set()
@@ -151,7 +153,9 @@ def cards(path, now):
             if card in words:
                 first.setdefault(words[card], at if previous==0 else 0)
         result['forgotten'] = {i for i in rows if latest.get(i)==0}
-        result['hard'] = {i for i,r in rows.items() if not r['word'] and latest.get(i) in (0,1)}
+        if sentences.exists(db):
+            practiced.update(r[0] for r in db.execute('SELECT card FROM drills361 WHERE day=?',(today.isoformat(),)))
+        result['hard'] |= {i for i,r in rows.items() if not r['word'] and latest.get(i) in (0,1)}
         result.update(new=sum(begin<=at<end for at in first.values()),
                       reviewed=len(graded),practiced=len(practiced))
     return result
