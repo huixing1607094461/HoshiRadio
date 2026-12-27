@@ -179,7 +179,7 @@ class NoteDesk(QDialog):
                 self.reason = '台词已变更，请重新选择范围'
             else:
                 self.active_index = i
-                self.ticket = w.ask(i,False)
+                self.ticket = w.ask(i,False,feature='批量')
         self.refresh()
         w.status.setText(self.result.text())
 

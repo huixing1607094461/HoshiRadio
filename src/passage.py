@@ -162,7 +162,8 @@ class Passage:
         notice.setWordWrap(True)
         box.addWidget(notice)
         self.copy_note = button('复制讲解',lambda:QApplication.clipboard().setText(self.notes.toPlainText()),'ghost')
-        row(box,button('讲解设置',w.options_dialog,'ghost'),None,self.copy_note)
+        row(box,button('继续追问',lambda:w.open_context(self.rows),'ghost'),
+            button('讲解设置',w.options_dialog,'ghost'),None,self.copy_note)
         w.side.addWidget(self.page)
         w.lines.itemSelectionChanged.connect(self.refresh)
         self.depth.currentIndexChanged.connect(self.refresh)

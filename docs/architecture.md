@@ -1,0 +1,42 @@
+# 从用户操作到本地记录
+
+[返回索引](README.md) · [构建入口与依赖](构建与资源.md) · [数据文件与备份范围](../AGENTS.md#数据兼容与验证)
+
+下文是对现有实现的静态追踪。文件名以仓库根目录为基准。完整模块表仍在项目指令的「技术路线」中。
+
+## 入口与职责
+
+[HoshiRadio.spec](../HoshiRadio.spec) 和源码启动都指向 [src/Hasu.py](../src/Hasu.py)。常规入口创建 `QApplication` 与 `Window`，显示窗口并进入 Qt 事件循环。`Window` 通过多继承组合工作区、导入、字幕、练习和播放能力。跨模块的 `self` 往往是同一个主窗口。
+
+| 边界 | 主要责任 | 改动时一起核对 |
+| --- | --- | --- |
+| [整句工具](../src/sentence_ui.py) 与 [整句数据](../src/sentences.py) | 本机建议和独立确认的 AI 范围请求，按台词键与原文重新定位 | 收藏库 ranges361 保存关联、笔记及标难，drills361 记录评分当天的手动难句。见[规范](specs/sentences.md) |
+| [Today](../src/today_ui.py) 与 [Activity](../src/today.py) | 监听播放器状态与阅读操作，按日合并时段，首页读取最近课程和评分历史 | today360.sqlite3 单独保存时段、句键摘要、目标，随学习备份恢复。详见[今日学习](specs/today.md) |
+| [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
+| [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
+| [VideoImport](../src/import_video.py) 与 [TaskCenter](../src/tasks353.py) | 选择导入模式、启停后台任务、接收阶段结果 | [recording.run](../src/recording.py) 处理识别，[断点模块](../src/resume353.py) 处理可恢复阶段 |
+| [Studio](../src/studio.py)、[Timing](../src/timing.py) 与 [字幕编辑](../src/subtitle_ui.py) | 播放器位置、台词时间、偏移、选句与回听 | `Studio.advance` 从毫秒换算为秒，`Timing.bounds` 应用偏移。查错时区分原时间、偏移和播放位置 |
+| [Practice](../src/practice.py)、[ReviewPage](../src/review_ui.py) 与 [review354](../src/review354.py) | 建卡与原声快照、显示和输入、排期与事务 | 同一个词的不同例句有独立卡片，查阅分组与评分粒度不同 |
+| [ContextDialog](../src/context362.py) 与 [UsageDialog](../src/usage_ui362.py) | 从单句或选段发起带上下文的追问，按学习水平生成本机对话记录，查看日/月、节目和功能用量 | `questions362.json` 按台词键和原文保存回答。`ai_usage362.sqlite3` 只保存时间、标签、状态、token 与本机估算，不保存请求内容或凭据 |
+
+## 追踪一条本地导入与续学路径
+
+以节目库已填入本地媒体路径、正常导入且未强制重做为例。带字幕拖放和下载完成另有入口。
+
+1. `Workspace.layout35` 把按钮和地址栏回车接到 `Workspace.import_source`。`VideoImport.begin` 检查忙碌状态、路径和字幕分支，`launch_analysis` 保存旧进度、切到精听室，并启动以 `recording.run` 为目标的线程。
+2. `recording.folder_for` 为本地文件选取课程目录。`prepare` 准备 `audio.wav`，再检查已有转写、可用的日文字幕或语音识别。`run` 处理字幕时间轴和中文提示，完成时发送 `lesson`，最终发送 `done`。失败时查看 `status`，不能根据 `done` 判定成功。
+3. `Window.emit` 将事件放入 `events`，定时器调用 `Window.tick` 消费。`transcript`、`translations` 支持部分结果先显示。`lesson` 交给 `TaskCenter.accept_lesson`。若已流式展示且音频和行数匹配，它补齐结果并保存进度。其余情况进入 `Window.load`。
+4. `Window.load` 调用 `courses.track` 选取时间轴，`Workspace.prepare_course` 读课程信息和笔记。`Window.load` 还原校正与台词后由 `Workspace.started` 定位行。`media_ready` 等媒体就绪再应用续播点或指定句回听。
+5. `Workspace.checkpoint` 将行号、播放位置、倍速、音量和已学标记交给 `courses.update_info`。`Workspace.save_book` 单独写笔记。返回节目库后，`Library.continue_top` → `Workspace.open_entry` → `courses.content` → `Window.load` 重新装载。边界和例子见[导入规范](specs/import-resume.md)。
+
+## 另两条写入路径
+
+- **选段精读**　[Passage.start](../src/passage.py) 将 `PassageRequest` 放入 `tasks`，`Window.worker` 调用讲解接口，结果通过 `events` 回到 `Window.tick` 和 `Passage.finish`。先核对课程和原文，再经 `save_book` 存入 `notebook35.json`。[通读摘要](../src/reading.py) 是上下文来源。[选段规范](specs/passage.md)解释如何处理旧回复。
+- **上下文追问**　`Workspace.open_context` 根据当前单句或连续选段创建 `ContextDialog`，发送前确认范围和学习水平。`ContextRequest` 在后台线程调用接口，回答按台词键和原文保存到 `questions362.json`。`ai_usage362.track` 在所有 AI 请求外层记录成功、失败和服务返回 token，追问继续复用同一 key，切句或改稿自然分离。
+- **复习**　`Practice.bookmark` → `save_card` 写入 `cards`。`ReviewPage.enter` → `refresh` → `study_card` 读取到期卡。`ReviewPage.grade` → `review354.grade_card` 在一次事务内追加 `reviews354` 并更新 `cards`。详见[复习规范](specs/review.md)。
+
+## 数据边界
+
+`recording.HOME` 在源码模式指向仓库根目录，打包模式指向可执行文件所在目录。不要把安装目录、运行时学习文件与可公开的源码混在一起。`courses.write` 先写同目录临时文件再替换目标。单文件替换与 SQLite 事务分别保护不同数据。
+
+课程识别结果、时间轴、笔记、追问记录、用量账本与收藏库的备份范围由 [archive35.allowed](../src/archive35.py) 控制。`restore` 校验内容并在覆盖前创建安全备份。新增持久化字段时沿读取、写入、旧数据缺省值、备份校验、恢复和回归测试逐项追踪，参见[课程与备份测试](../tests/test_library.py)。

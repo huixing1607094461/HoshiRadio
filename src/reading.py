@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 from courses import read, write
 from design import Check, button
+from ai_usage362 import track
 
 
 SECTION = """你是日语节目精听助教。通读所提供的全部日语台词，写一段供后续逐句讲解使用的简明中文语境笔记。
@@ -202,7 +203,10 @@ class Reader:
         def worker():
             result=None
             try:
-                result=summarize(chunks,lambda prompt,info:self.completion(cfg,prompt,info),token,
+                def call(prompt, info):
+                    with track(w.ai_usage, '通读', w.program_label()):
+                        return self.completion(cfg, prompt, info)
+                result=summarize(chunks,call,token,
                     lambda n,total:w.emit('read_progress',(token,n,total)))
             except Exception:
                 pass

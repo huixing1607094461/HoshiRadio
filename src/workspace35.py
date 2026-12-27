@@ -21,6 +21,8 @@ from teaching_settings import TeachingSettings
 from notes355 import DEPTHS, valid_record, remember
 from recording import HOME
 from passage import Passage, TranscriptList
+from context362 import ContextDialog
+from usage_ui362 import UsageDialog
 
 
 class Workspace:
@@ -33,6 +35,8 @@ class Workspace:
         self.resize(min(1330,size.width()-36),min(880,size.height()-66))
         self.book={}
         self.lesson_dir=None
+        self.context_dialog=None
+        self.question_level='N5'
         self.info={}
         self.imported_title=''
         self.resume_at=None
@@ -66,7 +70,7 @@ class Workspace:
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('3.6.1','tag')
+        version=label('3.6.2','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
@@ -146,11 +150,12 @@ class Workspace:
             button('重识别',self.retry),button('保存校正',self.correct))
         self.lines.itemDoubleClicked.connect(lambda _:self.play())
         self.explain=button('讲解此句',self.manual,'go')
+        self.ask_sentence=button('继续追问',lambda:self.open_context(),'ghost')
         self.depth=Choice()
         self.depth.addItems(DEPTHS)
         self.depth.setCurrentIndex(1)
         self.depth.setToolTip('讲解深度，适用于本次运行的单句、批量和自动讲解。切换后不会自动请求。')
-        row(box,label('句子讲解','head'),self.depth,None,self.reader.action,button('AI 校对',self.proof),self.explain,gap=5)
+        row(box,label('句子讲解','head'),self.depth,None,self.reader.action,button('AI 校对',self.proof),self.explain,self.ask_sentence,gap=5)
         from word_popup import Explanation
         self.notes=Explanation(self)
         self.notes.setMinimumHeight(70)
@@ -233,14 +238,15 @@ class Workspace:
         self.key.setEchoMode(QLineEdit.Password)
         self.auto=Check('自动逐句讲解')
         self.reader=reader_type(self,completion)
-        row(v,label('讲解设置','title'),None,self.reader.auto,self.auto)
+        self.usage_button=button('AI 用量',self.show_usage,'ghost')
+        row(v,label('讲解设置','title'),None,self.reader.auto,self.auto,self.usage_button)
         row(v,self.provider,self.model)
         v.addWidget(self.url)
         v.addWidget(self.key)
         sl=QHBoxLayout()
         v.addLayout(sl)
         self.teaching=TeachingSettings(self,sl,button)
-        tips=label('API Key 由当前 Windows 用户加密保存。更改地址会清空该服务的密钥。\n通读会发送整期日语台词，讲解会附带摘要和前后三句。云端服务可能计费。','muted')
+        tips=label('API Key 由当前 Windows 用户加密保存。更改地址会清空该服务的密钥。\n通读会发送整期日语台词，讲解会附带摘要和前后三句。追问前显示范围和学习水平并单独确认。云端服务可能计费。','muted')
         tips.setWordWrap(True)
         v.addWidget(tips)
         self.settings_msg=label('','muted')
@@ -251,6 +257,38 @@ class Workspace:
         self.settings_msg.setText('原设置无法读取。填写后点保存可替换旧文件。' if self.teaching.failed_read else '')
         self.settings.exec()
         self.teaching.flush()
+
+    def program_label(self):
+        return self.info.get('title') or (Path(self.active).stem if self.active else '未命名节目')
+
+    def show_usage(self):
+        if not hasattr(self, 'ai_usage'):
+            return
+        UsageDialog(self.ai_usage, self).exec()
+
+    def ask_context(self, request):
+        self.tasks.put(request)
+
+    def open_context(self, rows=None):
+        if not self.lesson_dir or not self.cues:
+            self.status.setText('请先打开已分析的本地节目。')
+            return
+        if rows is None:
+            i=self.lines.currentRow()
+            rows=(i,) if i in self.cues else ()
+            mode='single'
+        else:
+            rows=tuple(rows)
+            mode='passage'
+        if not rows or any(i not in self.cues for i in rows):
+            self.status.setText('请选择有效的节目台词。')
+            return
+        if self.context_dialog is not None:
+            self.context_dialog.close()
+        self.context_dialog=ContextDialog(self,rows,mode)
+        self.context_dialog.show()
+        self.context_dialog.raise_()
+        self.context_dialog.activateWindow()
 
     def current_page(self):
         return self.pages.currentWidget().property('pageName')
