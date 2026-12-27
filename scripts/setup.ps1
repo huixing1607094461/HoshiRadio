@@ -18,6 +18,13 @@ function Resolve-Python312 {
     }
     return $null
 }
+function Resolve-SupportedPython {
+    $system = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $system) { return $null }
+    $probe = (& $system.Source --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and $probe -match '^Python (3\.12|3\.14)\.') { return $system.Source }
+    return $null
+}
 if (Test-Path $Python) {
     & $Python -c 'import sys' *> $null
     if ($LASTEXITCODE -ne 0) { throw '仓库 .venv 已损坏。请先备份个人数据，再删除 .venv 后重试。' }
@@ -26,9 +33,12 @@ if (Test-Path $Python) {
 } else {
     $base = Resolve-Python312
     if (-not $base) {
-        $system = Get-Command python -ErrorAction SilentlyContinue
-        if (-not $system) { throw '未找到可用的 Python 3.12 或 3.14。请安装 Python 3.12 x64。' }
-        $base = $system.Source
+        $base = Resolve-SupportedPython
+    }
+    if (-not $base) {
+        $winget = Get-Command winget -ErrorAction SilentlyContinue
+        $install = if ($winget) { '可运行：winget install --id Python.Python.3.12 -e' } else { '请从 python.org 安装 Python 3.12 x64，并勾选 Add python.exe to PATH。' }
+        throw "未找到可用的 Python 3.12 或 3.14。$install 安装后请重新打开 PowerShell 再运行本脚本。"
     }
     Push-Location $Root
     try { Invoke-Checked $base @('-m', 'venv', '.venv') } finally { Pop-Location }

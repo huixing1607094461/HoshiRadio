@@ -79,6 +79,15 @@ B 站下载优先使用原标题。播放器支持单击和拖动定位。要让
 
 `setup.ps1` 只在首次运行时创建 `.venv`，随后按 `src/requirements.txt` 校正依赖。`run.ps1` 和 `test.ps1` 在启动前都会运行 `scripts/check-env.py`，缺少 PySide6 或使用了不支持的解释器时会停止并给出修复命令。直接运行系统 Python 的 `python src/Hasu.py` 不再作为源码入口。
 
+如果 PowerShell 报告禁止运行脚本，只对当前窗口临时放行后重试，不修改整台电脑的执行策略。
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\setup.ps1
+```
+
+如果提示缺少 Python 3.12 或 3.14，优先安装 Python 3.12 x64。安装程序中启用 Add python.exe to PATH，重新打开 PowerShell 后再次运行 `setup.ps1`。有 Windows Package Manager 时也可以执行 `winget install --id Python.Python.3.12 -e`。脚本会检查 Launcher 指向的文件确实能启动，失效登记不会被当作可用 Python。
+
 模型和 GPU 动态库未提交。下面两种方式任选一种准备资源。
 
 **已有莲听 3.4.1 安装目录**，把示例路径换成包含 model 和 assets 的目录。此脚本只复制模型及 GPU 库，已有自定义词库会保留。

@@ -67,6 +67,14 @@
 
 ## 迭代记录
 
+### 2026-12-27 · 3.6.2 · 新电脑首次安装指引（已完成）
+
+- 使用变化　新电脑先按 `scripts/setup.ps1` 创建环境。遇到 PowerShell 执行策略限制时，只对当前窗口使用 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`。缺少 Python 时按提示安装 3.12 x64，或使用 Windows Package Manager。
+
+- 实现与数据　初始化脚本在创建 `.venv` 前验证 Python Launcher 返回的路径和实际版本，拒绝失效登记和不支持的 3.10 等版本。没有可用 Python 时给出安装命令，不自动修改系统执行策略，不接触学习数据。
+
+- 验证与限制　当前机器以无 `.venv` 的首次安装路径完成过重建，环境检查输出 Python 3.14、PySide6 6.12.1。PowerShell 脚本解析、重复 setup、源码 `--test-remember` 和专项测试均通过。真实新电脑的网络下载速度、组织策略和 Python 安装界面仍需现场确认。
+
 ### 2026-12-27 · 3.6.2 · 固定源码依赖环境（已完成）
 
 - 使用变化　源码入口从任意系统 Python 改为仓库 `.venv`。首次运行 `scripts/setup.ps1`，日常启动用 `scripts/run.ps1`，测试用 `scripts/test.ps1`。

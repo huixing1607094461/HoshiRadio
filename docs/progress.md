@@ -2,6 +2,24 @@
 
 [返回索引](README.md) · [版本变更](../CHANGELOG.md) · [维护指令与路线图](../AGENTS.md)
 
+## 2026-12-27 · 新电脑首次安装流程（已完成）
+
+**当前目标**　确认固定环境脚本在没有 `.venv` 的新电脑上能给出可操作的安装路径，补充 PowerShell 执行策略和 Python 缺失处理。
+
+### 已完成
+
+- `scripts/setup.ps1` 现在会在创建虚拟环境前验证 Python Launcher 的真实可执行文件和版本。失效的 3.12 登记不会被误用，不支持的 Python 版本也不会继续安装依赖。
+- README 和构建说明补充了当前窗口执行策略放行、Python 3.12 x64 安装、PATH 配置、重新打开 PowerShell 和 `winget install --id Python.Python.3.12 -e` 的步骤。
+
+### 验证与限制
+
+- 复测无 `.venv` 的首次安装路径，随后环境检查输出 Python 3.14、PySide6 6.12.1。重复运行 setup、PowerShell 脚本解析、源码 `--test-remember`、用量专项 2 项和追问专项 3 项均通过。
+- 当前机器的 Python Launcher 仍登记着一个已不存在的 3.12 安装目录，脚本已验证并回退到可运行的 3.14。真实新电脑的执行策略、网络代理、企业软件限制和 Python 安装界面未逐台实测。
+
+### 下一步最小操作
+
+- 新电脑先打开 PowerShell 到仓库根目录，执行 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`，再运行 `scripts/setup.ps1`。若没有可用 Python，先安装 Python 3.12 x64 并重新打开 PowerShell。
+
 ## 2026-12-27 · 源码依赖环境固定（已完成）
 
 **当前目标**　在解决源码启动时调用错误 Python、缺少 PySide6 的问题，固定项目依赖入口并保留旧版功能和学习数据。
