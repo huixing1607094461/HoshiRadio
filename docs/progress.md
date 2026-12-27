@@ -2,6 +2,24 @@
 
 [返回索引](README.md) · [版本变更](../CHANGELOG.md) · [维护指令与路线图](../AGENTS.md)
 
+## 2026-12-27 · 源码依赖环境固定（已完成）
+
+**当前目标**　在解决源码启动时调用错误 Python、缺少 PySide6 的问题，固定项目依赖入口并保留旧版功能和学习数据。
+
+### 已完成
+
+- 新增 `scripts/setup.ps1`、`scripts/run.ps1`、`scripts/test.ps1` 和 `scripts/check-env.py`。源码和测试统一使用仓库 `.venv`，启动前检查 Python 3.12 或 3.14 以及 PySide6 Qt 模块。精确依赖仍以 `src/requirements.txt` 为准。
+- `setup.ps1` 会验证 Python Launcher 返回的真实解释器。当前机器的 3.12 注册项指向已不存在的运行时，脚本自动使用可运行的 Python 3.14，不会再创建失效虚拟环境。`.venv`、安装包和临时日志均被忽略，不含个人学习数据。
+
+### 验证与限制
+
+- `.venv` 初始化完成，环境检查输出 Python 3.14、PySide6 6.12.1。通过 `scripts/run.ps1 --test-remember` 验证源码启动和隔离 Edge 会话恢复。重复运行 `scripts/setup.ps1` 可复用环境。
+- `scripts/test.ps1` 完整执行 126 项测试，125 项通过。剩余 1 项是 `QT_QPA_PLATFORM=offscreen` 下原生窗口标题为空的既有环境限制。
+
+### 下一步最小操作
+
+- 在具备可用 Python 3.12 的机器上重新执行 `scripts/setup.ps1`，脚本会优先选择 3.12。日常源码启动只使用 `scripts/run.ps1`，不要直接调用系统 Python。
+
 ## 2026-12-27 · 3.6.2 上下文追问与 AI 用量（已完成并推送）
 
 **当前目标**　在保留 3.6.1、旧版功能和现有学习数据的前提下，交付单句与选段上下文追问及不含内容的本机 AI 用量。代码、文档、测试和打包已完成，提交与推送已按项目约定完成。未更新桌面快捷方式，也未覆盖旧安装。

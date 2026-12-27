@@ -48,7 +48,7 @@
 
 | 环节 | 主要入口 | 维护要点 |
 | --- | --- | --- |
-| Windows 桌面 | `Hasu.py`、`workspace35.py`、`shelf.py`、`courses.py`、`design.py`、`twilight.py`、`interaction.py` | Python 3.12 与 PySide6。主页面按名称定位，依次为首页、节目库、精听室、搜台词、收藏与复习。导航指示跟随成功切页，转场尊重系统动画偏好。区分节目卡和实际课程，切页保留播放与学习位置。 |
+| Windows 桌面 | `Hasu.py`、`workspace35.py`、`shelf.py`、`courses.py`、`design.py`、`twilight.py`、`interaction.py` | Python 3.12 或 3.14 与 PySide6。源码统一通过 `scripts/run.ps1` 使用仓库 `.venv`。主页面按名称定位，依次为首页、节目库、精听室、搜台词、收藏与复习。导航指示跟随成功切页，转场尊重系统动画偏好。区分节目卡和实际课程，切页保留播放与学习位置。 |
 | 智能整句与难句本 | `sentences.py`、`sentence_ui.py`、`passage.py`、`review354.py` | [选段与难句](docs/specs/sentences.md)。按台词键和日文核对范围，保留收藏快照与排期。手动标难与最近低分按卡合并。 |
 | 今日学习 | `today_ui.py`、`today.py` | [统计规范](docs/specs/today.md)。播放与交互时段取并集，按本地午夜拆分，交互闲置 5 分钟暂停。从原收藏库读取评分，不改排期算法。 |
 | 导入与下载 | `import_video.py`、`download.py`、`bili_session.py`、`media_title.py`、`tasks353.py` | Playwright 驱动独立 Edge 会话，按可用画质下载，用 PyAV 处理媒体。保留游客模式，不读取日常浏览器资料。校验视频、分 P、分轨和临时文件后再复用。 |
@@ -66,6 +66,14 @@
 - 在仓库根目录运行 `python -m unittest discover -s tests -v`。按变更用临时课程验证导入、播放、查词、讲解、复习、重启续学与备份恢复，涉及窗口或资源时再测打包版。区分模拟响应、真实模型、在线服务和人工体验测试。
 
 ## 迭代记录
+
+### 2026-12-27 · 3.6.2 · 固定源码依赖环境（已完成）
+
+- 使用变化　源码入口从任意系统 Python 改为仓库 `.venv`。首次运行 `scripts/setup.ps1`，日常启动用 `scripts/run.ps1`，测试用 `scripts/test.ps1`。
+
+- 实现与数据　`src/requirements.txt` 保持精确版本。新增 `scripts/check-env.py` 检查 Python 3.12 或 3.14 和 PySide6 Qt 模块。初始化脚本会识别失效的 Python Launcher 注册项，选择实际可启动的解释器。`.venv` 只在本机生成，学习数据、密钥和模型不进入仓库。
+
+- 验证与限制　固定 `.venv` 输出 Python 3.14、PySide6 6.12.1，源码 `--test-remember` 通过。完整 126 项测试通过 125 项，剩余原有 offscreen 原生窗口标题测试受环境影响。Python 3.12 仍是优先目标，当前机器使用可运行的 3.14 回退。
 
 ### 2026-12-26 · 3.6.1 · 智能整句与难句本（已完成）
 

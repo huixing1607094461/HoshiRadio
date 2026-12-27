@@ -1,7 +1,7 @@
 # 絵星☆放送部
 
 **HoshiRadio · 绘星的日语影音精听工具**  
-Windows x64 · Python 3.12 · PySide6 · **3.6.2** · 原名莲听
+Windows x64 · Python 3.12 / 3.14 · PySide6 · **3.6.2** · 原名莲听
 
 把喜欢的 LoveLive! 生放送回放、广播、综艺和演唱会 MC 变成可以反复听、逐句查、回到原片复习的日语教材。界面和讲解使用简体中文，适合刚学完五十音的学习者。
 
@@ -69,13 +69,15 @@ B 站下载优先使用原标题。播放器支持单击和拖动定位。要让
 
 ## 从源码运行
 
-使用 Windows 11 x64 和 Python 3.12 x64，以下 PowerShell 命令在仓库根目录执行。基础查词测试仅用 Python 标准库。
+使用 Windows 11 x64。源码入口固定使用仓库内的 `.venv`，不会依赖当前终端默认的 Python。优先使用可运行的 Python 3.12，当前机器也支持 Python 3.14。脚本会安装精确版本依赖并检查 PySide6。以下 PowerShell 命令在仓库根目录执行。
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r src/requirements.txt
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\scripts\setup.ps1
+.\scripts\run.ps1
+.\scripts\test.ps1
 ```
+
+`setup.ps1` 只在首次运行时创建 `.venv`，随后按 `src/requirements.txt` 校正依赖。`run.ps1` 和 `test.ps1` 在启动前都会运行 `scripts/check-env.py`，缺少 PySide6 或使用了不支持的解释器时会停止并给出修复命令。直接运行系统 Python 的 `python src/Hasu.py` 不再作为源码入口。
 
 模型和 GPU 动态库未提交。下面两种方式任选一种准备资源。
 
@@ -95,7 +97,7 @@ py -3.12 -m venv .venv
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/resources.py --check
-.\.venv\Scripts\python.exe src/Hasu.py
+.\scripts\run.ps1
 ```
 
 ## 隐私和使用范围

@@ -19,14 +19,15 @@
 
 ## 启动和验证入口
 
-目标环境为 Windows x64、Python 3.12 x64。先按[从源码运行](../README.md#从源码运行)准备依赖和资源，打包按[Windows 打包](构建与资源.md#windows-打包)执行。以下是仓库根目录下的命令示例。启动、测试可能写入本地文件，仅在合适的开发环境运行。
+目标环境为 Windows x64、Python 3.12 x64。当前机器也可使用 Python 3.14。先按[从源码运行](../README.md#从源码运行)中的固定脚本准备依赖和资源，打包按[Windows 打包](构建与资源.md#windows-打包)执行。以下是仓库根目录下的命令示例。启动、测试可能写入本地文件，仅在合适的开发环境运行。
 
 | 用途 | PowerShell 命令 |
 | --- | --- |
+| 创建或修复环境 | `.\scripts\setup.ps1` |
+| 环境检查 | `.\.venv\Scripts\python.exe scripts/check-env.py` |
 | 资源检查 | `.\.venv\Scripts\python.exe scripts/resources.py --check` |
-| 源码启动 | `.\.venv\Scripts\python.exe src/Hasu.py` |
-| 只查某一组测试 | `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_review.py" -v` |
-| 全量测试 | `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` |
+| 源码启动 | `.\scripts\run.ps1` |
+| 全量测试 | `.\scripts\test.ps1` |
 
 [依赖清单](../src/requirements.txt)和[资源清单](../scripts/models.json)是版本与资源校验的依据。测试中有平台与依赖跳过条件，核对实际执行、跳过及失败数量。历史版本的测试结果不能代替当前验证。
 
