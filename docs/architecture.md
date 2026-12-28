@@ -18,6 +18,7 @@
 | [VideoImport](../src/import_video.py) 与 [TaskCenter](../src/tasks353.py) | 选择导入模式、启停后台任务、接收阶段结果 | [recording.run](../src/recording.py) 处理识别，[断点模块](../src/resume353.py) 处理可恢复阶段 |
 | [Studio](../src/studio.py)、[Timing](../src/timing.py) 与 [字幕编辑](../src/subtitle_ui.py) | 播放器位置、台词时间、偏移、选句与回听 | `Studio.advance` 从毫秒换算为秒，`Timing.bounds` 应用偏移。查错时区分原时间、偏移和播放位置 |
 | [Practice](../src/practice.py)、[ReviewPage](../src/review_ui.py) 与 [review354](../src/review354.py) | 建卡与原声快照、显示和输入、排期与事务 | [同词换例](specs/scenes.md)先筛选再分组，搭配仅作显示。[练习题型](specs/questions.md)共享当前例句的排期 |
+| [原声播放列表](specs/playlist.md) | [playlist424](../src/playlist424.py) 只读卡片、按需裁剪，[PlaylistDialog](../src/playlist_ui.py) 管理曲序、句间定时和单句回放 | 仅在会话中保留，按原片句界或既有存档回听。独立于原片续播和卡片评分 |
 | [听懂自评](specs/listening.md) | [listening423](../src/listening423.py) 定位课程、合并再练队列、读写历史，[ListeningDialog](../src/listening_ui.py) 与听写共用独立片段播放器 | [统计库](specs/today.md) 内可选表，随备份校验。只读收藏卡和已保存稿，切换节目后校验旧选区 |
 | [听写差异](specs/dictation.md#听写差异提示) | [dictation_diff.compare](../src/dictation_diff.py) 接收输入、参考和现有分词器，返回只读提示 | 只在揭晓后计算，变更时清除旧结果并延时刷新。保留原稿，不更新复习排期 |
 | [逐句听写](specs/dictation.md) | [Session](../src/dictation421.py) 核对来源并播放单句，[DictationDialog](../src/dictation_ui.py) 管输入、切句和揭晓 | 窗口临时切纯听，音频只进内存。面板播放器与输入接入 Today，沿用时段合并规则。关闭不保存草稿或自动评分 |
