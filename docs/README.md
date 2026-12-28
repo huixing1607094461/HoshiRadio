@@ -26,6 +26,7 @@
 | 桌面升级、视频迁移与续学验收 | [启动与升级](使用说明.md#启动与升级) · [更新和回归](构建与资源.md#更新和回归) | [课程扫描](../src/courses.py) · [学习备份](../src/archive35.py) · [续学测试](../tests/test_library.py) |
 | 接手旧任务、判断能否发布 | [维护指令](../AGENTS.md) · [进度](progress.md) · [隐私检查](../AGENTS.md#隐私检查) | [变更记录](../CHANGELOG.md) · [构建与资源](构建与资源.md) |
 | 4.0.0 开源准备（尚未公开发布） | [自有源码与基础词表许可（MIT）](../LICENSE) · [第三方分发清单](distribution.md) | [发布检查工具](../scripts/check-release.py) · [隔离测试](../tests/test_release_check.py) |
+| 版本交接 | [升级与回退](构建与资源.md#更新和回归) · [两版资源保留](构建与资源.md#两版资源保留) | [预览工具](../scripts/prune_resources.py) · [保留测试](../tests/test_prune_resources.py) |
 | 企划词库、读音和检索别名 | [使用说明](使用说明.md#企划词库) · [五列格式与验收](specs/terms.md) · [来源记录](distribution.md#虹咲角色与声优) | [内置数据](../assets/terms.json) · [读取与匹配](../src/study.py) · [回归测试](../tests/test_terms.py) |
 | 个人中心、账号隔离与手机绑定 | [账号规范](specs/account365.md) · [部署](构建与资源.md#365-账号部署) | [页面](../src/account_ui.py) · [切换](../src/account_flow365.py) · [本机库](../src/profiles365.py) · [认证](../src/auth365.py) · [账号测试](../tests/test_account365.py) · [切换测试](../tests/test_profiles365.py) |
 | 短信试用与限流 | [部署](构建与资源.md#3652-短信试用) · [接口](specs/auth3652.openapi.yaml) | [短信函数](../supabase/functions/hoshi-bind-sms/index.ts) · [限流](../supabase/migrations/202612280001_sms_budget.sql) · [账号测试](../tests/test_auth3652.py) · [界面测试](../tests/test_account_ui3652.py) |
