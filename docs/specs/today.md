@@ -39,6 +39,17 @@
 
 开发前核对 [Cal-Heatmap 4.2.3 月内对齐](https://github.com/wa0x6e/cal-heatmap/blob/21d85f17e69458756fd75850842ce6c8a3b767e1/src/templates/xDay.ts#L15-L80)（MIT）、[d3-scale 4.0.2 阈值](https://github.com/d3/d3-scale/blob/83555bd759c7314420bd4240642beda5e258db9e/src/threshold.js#L4-L29)（ISC）、[Anki 25.09.2 选日](https://github.com/ankitects/anki/blob/3890e12c9e48c028c3f12aa58cb64bd9f8895e30/ts/routes/graphs/calendar.ts#L184-L206)（AGPL-3.0-or-later）和 [React Spectrum 组件 1.8.0 键盘用例](https://github.com/adobe/react-spectrum/blob/633f1759a728b104d5214f040d23cd7a00ffdba3/packages/@react-spectrum/calendar/test/Calendar.test.js#L111-L141)（Apache-2.0）。使用已有 Qt 控件和 Python 标准库，未引入外部代码。
 
+## 常忘词与难句趋势
+
+4.4.2 的[趋势与弱项](../使用说明.md#442-常忘词与难句趋势)显示选中日及之前六天。[汇总](../../src/trends442.py)以本地日期为准，支持指定开始日期。后台查询只读当前库，切日期、切页或关窗终止旧请求。锁库后清除失效明细和入口，可刷新重试。
+
+- 卡片评为「忘记了」「有点难」且仍存在才计低分。词按单词原形去重，排除语块、语法和表达。统计期内有低分的词中，[常忘词](../../src/difficult415.py)沿用截至末日的最近五次至少两次低分且最近两次仍有低分的判定。点词回到期内最近一次低分的例句卡。
+- 低分句按来源和句子标识去重。一张选段卡仍按整体计算。当前手动标难没有历史时间，只在下方明细显示。可匹配的单句合并卡片低分、手动标难及听懂自评来源。旧卡只在同一节目内按原文和起止时间唯一匹配，同名或同文的其他节目分开保留。
+- [听懂自评](listening.md)按课程与原文摘要分别取每天、整个范围的末次档位。同秒以写入顺序为准。分子是「大致听懂」或「完全听懂」的句数，分母是主动评过的句数，没有自评不算百分比。区间末次自评低分会显示在难句明细，不改变卡片低分数。改稿前的历史仍在，不能匹配时禁用原句入口。
+- 打开原卡前后核对同一学习库、卡号和内容，直接定位全部收藏，不准备新一轮练习。无原卡时核对节目、台词和校正状态，只打开该句自评，显示当前记录。只回听不会打分。
+
+[回归用例](../../tests/test_stats442.py)包含跨期同名、同秒重评、撤销、锁库、改稿、跳转、晚到结果和统计前后资料一致性。设计前核实 [Anki 25.09.2 缺少样本的显示](https://github.com/ankitects/anki/blob/3890e12c9e48c028c3f12aa58cb64bd9f8895e30/ts/routes/graphs/true-retention.ts#L105-L122)（AGPL-3.0-or-later）、[Nihingo 1.0.0 主动评价](https://github.com/tanay9098/Nihingo/blob/00fa6d0fcbedd3aa309429d2b5923e438a8d4c16/public/js/listening.js#L47-L68)（MIT）、[Duolinting 0.1.0 的原句复练](https://github.com/VeejaLiu/duolinting/blob/6ff9815b9de6633baff04e5c45c85ed5ddc478cf/web-app/src/components/DifficultReviewStage.tsx#L51-L88)（Apache-2.0）。只借鉴交互，未复制代码或接入外部服务。
+
 ## 验收例子
 
 | 操作 | 预期 |
