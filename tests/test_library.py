@@ -91,11 +91,19 @@ class Interface(Fixtures):
 
     def launch(self):
         from Hasu import Window, Qt
+        from PySide6.QtCore import QCoreApplication, QEvent
+        from shiboken6 import isValid
         w=Window()
         w.db_path=self.home/'收藏.sqlite3'
         w.setAttribute(Qt.WA_DontShowOnScreen)
         w.show()
-        self.addCleanup(w.close)
+        def release_window():
+            # close() hides a Qt window. Dispose of this test's widget tree on the
+            # GUI thread before another test creates players and text editors.
+            if isValid(w) and w.close() and isValid(w):
+                w.deleteLater()
+                QCoreApplication.sendPostedEvents(w, QEvent.DeferredDelete)
+        self.addCleanup(release_window)
         w.audio.setMuted(True)
         self.app.processEvents()
         return w
@@ -141,6 +149,30 @@ class Interface(Fixtures):
         with w.connect_cards() as db:
             self.assertEqual(db.execute('SELECT note FROM cards').fetchone()[0],'模拟讲解')
         db.close()
+
+    def test_failed_restore_keeps_cue_draft_and_position(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox,QProgressDialog
+        w=self.launch()
+        w.shelf.continue_top()
+        self.wait_for(lambda:w.player.duration()>0)
+        w.seek(4800)
+        self.wait_for(lambda:w.lines.currentRow()==1)
+        w.edit.setText('未保存の文')
+        w.context_dialog.set_question('未发送的追问')
+        w.checkpoint()
+        w.release_media()
+        self.assertEqual(w.lines.currentRow(),1)
+        self.assertTrue(w.follow.isChecked())
+        w.progress=QProgressDialog(w)
+        w.archiving=True
+        with patch.object(QMessageBox,'warning'):
+            w.archive_done(True,None,'模拟恢复失败')
+        self.wait_for(lambda:w.player.position()==4800)
+        self.assertEqual(w.lines.currentRow(),1)
+        self.assertEqual(w.edit.text(),'未保存の文')
+        self.assertEqual(w.context_dialog.question.toPlainText(),'未发送的追问')
+        self.assertFalse(w.player.isPlaying())
 
     def test_library_import_bar(self):
         from PySide6.QtTest import QTest

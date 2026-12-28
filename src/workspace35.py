@@ -394,8 +394,16 @@ class Workspace(StudioLayout):
 
     def release_media(self):
         self.silence()
-        self.resume_at=None
-        self.player.setSource(QUrl())
+        position = self.resume_at[0] if self.resume_at else self.player.position()
+        # Clearing the source emits positionChanged(0). It is not a request
+        # to select the first cue or discard the current correction draft.
+        follow = self.follow.isChecked()
+        self.follow.setChecked(False)
+        try:
+            self.player.setSource(QUrl())
+        finally:
+            self.follow.setChecked(follow)
+        self.resume_at = (position, None)
 
     def archive(self, restoring):
         if self.shelf.fetching:

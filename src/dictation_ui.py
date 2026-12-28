@@ -4,7 +4,15 @@ from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QApplication, QDialog, QGridLayout, QPlainTextEdit, QVBoxLayout
 
 import dictation421
+import dictation_diff
 from design import button, label, panel, row
+
+
+def hint_text(hint):
+    heading = f'【{hint.kind}】'
+    if hint.typed or hint.expected:
+        heading += f'  我的「{hint.typed or "未写"}」 → 原句「{hint.expected or "无"}」'
+    return heading + '\n' + hint.tip
 
 
 class DictationDialog(QDialog):
@@ -14,8 +22,9 @@ class DictationDialog(QDialog):
         self.setAttribute(Qt.WA_DontShowOnScreen, parent.testAttribute(Qt.WA_DontShowOnScreen))
         self.setWindowModality(Qt.WindowModal)
         self.setWindowTitle('逐句听写')
-        self.resize(796, 410)
+        self.resize(796, 466)
         self.session = dictation421.Session(w, self)
+        self.tokenizer = w.tokenizer
         self.drafts = {}
         self.started = False
         self.expired = False
@@ -53,9 +62,23 @@ class DictationDialog(QDialog):
         self.reference.setPlaceholderText('点击「揭晓」查看本句校正稿')
         self.message = label('', 'muted')
         self.message.setWordWrap(True)
-        body.addWidget(self.message)
+        self.hint_title = label('', 'tag')
+        row(body, self.hint_title, self.message).setStretch(1, 1)
+        self.hints = QPlainTextEdit()
+        self.hints.setAccessibleName('听写差异提示')
+        self.hints.setReadOnly(True)
+        self.hints.setUndoRedoEnabled(False)
+        self.hints.setMaximumHeight(118)
+        self.hints.setStyleSheet('QPlainTextEdit{font-size:14px;color:#39395c;padding:6px 9px}')
+        body.addWidget(self.hints, 1)
+        self.hint_timer = QTimer(self)
+        self.hint_timer.setSingleShot(True)
+        self.hint_timer.setInterval(160)
+        self.hint_timer.timeout.connect(self.refresh_hints)
+        self.input.textChanged.connect(self.queue_hints)
 
         self.reveal = button('揭晓', self.toggle_reference, 'go')
+        self.hide_reference()
         self.close_button = button('关闭', self.reject, 'ghost')
         row(layout, label('切句保留输入，关闭面板后清空全部听写草稿。', 'muted'),
             None, self.close_button, self.reveal)
@@ -93,8 +116,7 @@ class DictationDialog(QDialog):
         self.position.setText(f'第 {index+1} 句  /  共 {count} 句')
         self.previous.setEnabled(index > 0)
         self.next.setEnabled(index+1 < count)
-        self.reference.clear()
-        self.reveal.setText('揭晓')
+        self.hide_reference()
         # setPlainText also discards the previous sentence's undo/redo history.
         self.input.setPlainText(self.drafts.get(index, ''))
         self.input.moveCursor(QTextCursor.End)
@@ -137,18 +159,44 @@ class DictationDialog(QDialog):
         if not self.check_source():
             return
         if self.reference.toPlainText():
-            self.reference.clear()
-            self.reveal.setText('揭晓')
+            self.hide_reference()
         else:
             self.reference.setPlainText(self.session.answer())
             self.reveal.setText('隐藏参考')
+            self.refresh_hints()
         self.update_message()
+
+    def hide_reference(self):
+        self.hint_timer.stop()
+        self.hints.clear()
+        self.hints.hide()
+        self.hint_title.clear()
+        self.hint_title.hide()
+        self.reference.clear()
+        self.reveal.setText('揭晓')
+
+    def queue_hints(self):
+        if not self.expired and not self.reference.document().isEmpty():
+            self.hints.clear()
+            self.hint_title.setText('听写提示  ·  不计分')
+            self.hint_timer.start()
+
+    def refresh_hints(self):
+        if self.reference.document().isEmpty() or not self.check_source():
+            return
+        result = dictation_diff.compare(self.input.toPlainText(), self.reference.toPlainText(), self.tokenizer)
+        self.hints.setPlainText('\n\n'.join(hint_text(item) for item in result))
+        count = f'  ·  {len(result)} 条' if len(result)>1 else ''
+        self.hint_title.setText(f'听写提示{count}  ·  不计分')
+        self.hint_title.show()
+        self.hints.show()
 
     def shutdown(self):
         if self.expired:
             return
         self.expired = True
         self.watch.stop()
+        self.hide_reference()
         self.session.stop()
         self.drafts.clear()
         for field in (self.input, self.reference):
