@@ -12,6 +12,11 @@ assets/terms.json 的音乐及成员数据改编自 AuroraCaelum/TakasakiInfo，
 上游版本见 https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c
 许可见 https://creativecommons.org/licenses/by/4.0/ 和 assets/LICENSE-DATA。
 成员补充资料参考 https://www.lovelive-anime.jp/hasunosora/member/ 和 https://wikiwiki.jp/llll_wiki/ 。
+词库第 174–179 条为项目补录的莲之空角色与声优。姓名、读音与配音关系可对照上游记录及以下官网页面。
+https://www.lovelive-anime.jp/hasunosora/member/12/
+https://www.lovelive-anime.jp/hasunosora/member/13/
+https://www.lovelive-anime.jp/hasunosora/member/14/
+简称和简体写法供检索使用。上游数据许可不包含对角色、名称或标志的授权。
 
 src/audio.py 的系统环回功能改编自 RoseSI 的 app/audio.py，精简了配置和其他采集模式。
 上游版本见 https://github.com/VeillessRose/Live-interpreter/tree/b50244d8ad75db176cd8ed67051b3c4819df788f

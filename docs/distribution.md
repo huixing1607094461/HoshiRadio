@@ -1,6 +1,6 @@
 # 4.0.0 开源准备与第三方分发清单
 
-核查日期为 2026-12-28。基线为提交 `bde3b16` 与 3.6.5.2 Windows 测试构建。项目自有源码及 386 条基础释义采用 [MIT 许可](../LICENSE)，第三方代码、数据、模型和二进制各按相应条款处理。按[开发计划](roadmap.md)，**源码公开前须处理仓库中的待核实项，4.0.4 公开测试前还须按新包重新验收。**
+核查日期为 2026-12-28。初查基线为提交 `bde3b16` 与 3.6.5.2 Windows 测试构建，补录词条复核基线为 `183d1b6`。项目自有源码及 386 条基础释义采用 [MIT 许可](../LICENSE)，第三方代码、数据、模型和二进制各按相应条款处理。按[开发计划](roadmap.md)，**源码公开前须处理仓库中的待核实项，4.0.4 公开测试前还须按新包重新验收。**
 
 | 范围 | 核查结果 |
 | --- | --- |
@@ -8,18 +8,35 @@
 | Windows 测试包 | 对照 [打包配置](../HoshiRadio.spec)、[资源脚本](../scripts/resources.py)和测试产物。6 个素材与数据文件、53 个 notices 文件、1 个 RoseSI 许可文件逐一核对 SHA-256 一致，[模型清单](../scripts/models.json)中的 8 个文件也全部匹配。哈希用于核对内容，分发权限须另查。 |
 | 外部环境 | [安装脚本](../scripts/setup.ps1)按 [依赖表](../src/requirements.txt)安装 44 项固定版本。构建环境与清单一致，最终入包范围要看 EXE 内嵌模块、插件和 DLL。系统浏览器、用户节目、个人词库、学习数据、凭据均排除在公开发布物之外。 |
 
-本次新增[项目许可](../LICENSE)与[随包素材说明](../notices/HoshiRadio.txt)。今后使用资源脚本导出目录时两者一并复制，表中 53 份声明是本次调整前的测试包记录。已用临时目录验证导出结果，尚未据此重建公开包。
+自 `183d1b6` 起，资源脚本导出时一并复制[项目许可](../LICENSE)与[随包素材说明](../notices/HoshiRadio.txt)。表中 53 份声明是此前的测试包记录。已用临时目录验证导出结果，尚未据此重建公开包。
 
 ## 源码仓库先核对
 
 | 对象与来源 | 现有许可和分发位置 | 公开前需补齐 |
 | --- | --- | --- |
 | [系统音频环回](../src/audio.py) | 早期版本记录指向 [RoseSI 的 app/audio.py](https://github.com/VeillessRose/Live-interpreter/blob/b50244d8ad75db176cd8ed67051b3c4819df788f/app/audio.py)。提取环回功能并精简配置和采集模式。现版源码与早期版本哈希一致。 | 仓库与测试包均有 [RoseSI 贡献者的 MIT 声明](../src/RoseSI-LICENSE.txt)，后续分发保留全文。 |
-| `assets/terms.json`、[LICENSE-DATA](../assets/LICENSE-DATA) | 仓库及包均有。音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。筛选、整合名称与读音并补充别名等，详见[数据与许可](使用说明.md#数据与许可)。 | 将作者、来源、许可链接和改动说明随包提供。操作手册列出[成员官网](https://www.lovelive-anime.jp/hasunosora/member/)与[资料站](https://wikiwiki.jp/llll_wiki/)。仍需逐项核对补录成员、别名与来源的对应关系及使用范围。 |
+| [专名词库](../assets/terms.json)、[LICENSE-DATA](../assets/LICENSE-DATA) | 仓库及包均有。音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。筛选、整合名称与读音并补充别名等，详见[数据与许可](使用说明.md#数据与许可)。 | 随包保留作者、来源、许可链接和改动说明。已核对[莲之空六条补录记录](#莲之空补录词条)，其余成员与别名的出处、各项公开使用范围仍需复核。 |
 | `assets/ja-zh.sqlite3` | 仓库及包均有。来自 EDRDG 的 JMdict 及 Y1Z 的 [Tomoshi v2026-11-16](https://github.com/tomoshi-app/tomoshi-dict-data/releases/tag/v2026-11-16)。改编数据库使用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 | 保留[词典署名与改编说明](../notices/日汉词典-CC-BY-SA-4.0.txt)。更新数据时同步来源、版本、改动与相同方式共享声明。 |
 | `assets/日中词典.txt` | 仓库及包均有，[精读模块](../src/practice.py)使用的基础释义表，3.1 开发时从常见词形整理短释义，386 条与当时形成的文本逐行相符。作者于 2026-12-28 确认采用 MIT。 | 随附项目版权和许可声明。与后续引入的扩展词典分开，排除用户自定义词库。 |
 | `assets/rainbow-feather.png`、`assets/HoshiRadio.ico` | 仓库及包均有，ICO 也嵌入程序。原始彩羽图由项目作者原创，借助图像生成工具改编为 3.5.4.4 背景，3.5.5.3 再由背景改编图标。已与生成记录核对 PNG，ICO 的 17 个尺寸与制作输出一致。 | 作者于 2026-12-28 允许本项目公开分发两份改编素材。保留[素材说明](../notices/HoshiRadio.txt)，图片不在 MIT 授权内。见[品牌资源](构建与资源.md#windows-品牌资源)。 |
 | [短信函数](../supabase/functions/hoshi-bind-sms/index.ts) | 源码引用 `npm:standardwebhooks@1.1.1`，[JavaScript 包元数据](https://github.com/standard-webhooks/standard-webhooks/blob/main/libraries/javascript/package.json)标明 MIT。函数单独部署，桌面包不含此服务端运行环境。 | 发布函数源码时保留依赖说明。若打包依赖，另核该版本和传递依赖许可。禁止夹带部署密钥或账号名单。 |
+
+### 莲之空补录词条
+
+以 [terms.json](../assets/terms.json) 从 1 开始计数。早期制表使用的[成员 CSV](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/members/Hasunosora.csv) 只有 11 组角色与声优。制表脚本在读取 CSV 后手工补入下列三组姓名和读音。同一上游版本另有六份 YAML 记录，表中姓名链接指向这些核对依据。去掉姓名间空格后，词库的日文名和读音与 `names.ja`、`names.kana` 全部一致，三组配音关系也与官网相符。
+
+| 序号 | 类型与上游记录 | 读音 | 第五列检索词及形成方式 | 官网 |
+| --- | --- | --- | --- | --- |
+| 174 | 角色 [錦上マイカ](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/hasunosora/maika-kinjo.yaml) | きんじょうまいか | 取名「マイカ」，转简体得「锦上マイカ」，另补姓「锦上」 | [成员 12](https://www.lovelive-anime.jp/hasunosora/member/12/) |
+| 175 | 声优 [星宮じゅりあ](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/juria-hoshimiya.yaml) | ほしみやじゅりあ | 取名「じゅりあ」，转简体得「星宫じゅりあ」 | [成员 12](https://www.lovelive-anime.jp/hasunosora/member/12/) |
+| 176 | 角色 [令沢葵](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/hasunosora/aoi-reisawa.yaml) | れいさわあおい | 取「葵」的读音「あおい」，手工补「令泽葵」 | [成员 13](https://www.lovelive-anime.jp/hasunosora/member/13/) |
+| 177 | 声优 [朝陽花菜](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/kana-asahi.yaml) | あさひかな | 简体转换与手工补录均为「朝阳花菜」，去重后保留一次 | [成员 13](https://www.lovelive-anime.jp/hasunosora/member/13/) |
+| 178 | 角色 [紫輪みおん](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/hasunosora/mion-shinowa.yaml) | しのわみおん | 取名「みおん」，转简体得「紫轮みおん」，另补姓「紫轮」 | [成员 14](https://www.lovelive-anime.jp/hasunosora/member/14/) |
+| 179 | 声优 [湯浅かなえ](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/kanae-yuasa.yaml) | ゆあさかなえ | 取名「かなえ」，转简体得「汤浅かなえ」 | [成员 14](https://www.lovelive-anime.jp/hasunosora/member/14/) |
+
+早期制表脚本用 OpenCC 的 `t2s` 转换全名，保留与原名不同的结果。用 `opencc-python-reimplemented 0.1.7` 复核时，「沢」保持原样，第 176 条的「泽」来自手工补录。以上 13 个检索词用于[精听匹配](../src/study.py)和[搜台词](../src/examples352.py)。匹配后，[单句重识别](../src/Hasu.py)可用日文名作热词，[单句讲解与校对上下文](../src/studio.py)可包含前四列。
+
+[上游许可说明](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/README.md#license)明确将 CC BY 4.0 限于上游自有的数据选编等内容，未授予角色、名称等权利。官网用于核对姓名、读音与配音关系。公开分发前仍须复核名称使用范围。
 
 ## 构建与运行依赖
 
