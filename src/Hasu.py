@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.3.4'
+APP_VERSION = '4.4.0'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -250,6 +250,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         if getattr(self,'book_dirty',False) and QMessageBox.question(self,'保存未完成','讲解或字幕尚未写入磁盘。放弃本次更改并退出？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
             self.close_after=False
             e.ignore();return
+        self.today.close_stats()
         self.today.activity.tick(leave=True)
         self.today.save()
         self.desk.cancel()

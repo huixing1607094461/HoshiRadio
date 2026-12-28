@@ -302,6 +302,7 @@ class Workspace(StudioLayout):
             else:
                 self.shelf.stop_preview()
         if page!=self.current_page():
+            self.today.close_stats()
             self.today.activity.tick(leave=True)
             if self.playlist_dialog is not None and self.playlist_dialog.background:
                 self.today.play_state()

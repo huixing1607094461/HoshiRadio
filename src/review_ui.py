@@ -390,9 +390,13 @@ class ReviewPage(QWidget):
             count.setText(str(n))
         self.today = date.today()
         week,streak,total = review.stats(self.db,self.today)
-        self.summary.setText(f'今日复习  {week[-1]} 次')
-        self.days.setText(f'连续 {streak} 天   ·   累计 {total} 次')
-        self.week.setText(f'近 7 天  ·  {sum(week)} 次')
+        self.summary.setText(f'今日评分  {week[-1]} 次')
+        summary = f'连续评分 {streak} 天 · 累计 {total} 次'
+        self.days.setToolTip(summary)
+        self.days.setAccessibleName(summary)
+        self.days.setText(summary if self.days.fontMetrics().horizontalAdvance(summary)<=164
+                          else f'连评 {streak} 天 · 共 {total} 次')
+        self.week.setText(f'近 7 天评分  ·  {sum(week)} 次')
         self.chart.values = week
         self.chart.update()
         self.filter_rows(preferred=preferred)

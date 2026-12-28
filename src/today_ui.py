@@ -11,7 +11,8 @@ from PySide6.QtMultimedia import QMediaPlayer
 from design import label, button, panel, row, Percent
 from shelf import stamp
 from twilight import Landscape
-from today import Activity, cards, DEFAULTS
+from today import Activity, cards, DEFAULTS, streak
+from stats_ui import StudyStats
 
 METRICS = ('有效时长','新学单词','复习卡片','精听句子','巩固难句')
 UNITS = ('分钟','词','张','句','句')
@@ -80,7 +81,9 @@ class Today(QScrollArea):
         goals,body = panel(16,8)
         layout.addWidget(goals)
         self.settings = button('调整目标',self.configure,'ghost','settings')
-        row(body,label('今日进度','head'),None,self.settings)
+        self.stats_dialog = None
+        self.stats_btn = button('学习统计',self.open_stats,'ghost')
+        row(body,label('今日进度','head'),None,self.stats_btn,self.settings)
         metrics = QHBoxLayout()
         metrics.setSpacing(24)
         body.addLayout(metrics)
@@ -233,11 +236,8 @@ class Today(QScrollArea):
                 value.setToolTip('今日有效时长  '+self.elapsed)
             bar.setVisible(bool(goal))
             bar.setValue(min(100,int(n*100/goal)) if goal else 0)
-        active = set(days)|info['dates']
-        streak = 0
-        while self.day-timedelta(days=streak) in active:
-            streak += 1
-        self.totals.setText(f"连续 {streak} 天     ·     累计 {duration(sum(days.values()))}     ·     "
+        count = streak(self.day,set(days)|info['dates'])
+        self.totals.setText(f"连续 {count} 天     ·     累计 {duration(sum(days.values()))}     ·     "
                             f"已掌握 {info['mastered']} 词")
         for i,item in enumerate(self.days):
             d = self.day-timedelta(days=6-i)
@@ -272,13 +272,32 @@ class Today(QScrollArea):
         if key!='due' and self.host.current_page()=='review':
             self.host.collection.practice_group(name,set(self.info[key]))
 
+    def open_stats(self):
+        w = self.host
+        if w.retired or w.archiving or w.account_page.frozen or w.current_page()!='home':
+            return
+        if self.stats_dialog is not None:
+            self.stats_dialog.raise_()
+            return
+        self.save()
+        self.stats_dialog = dialog = StudyStats(w)
+        def finished():
+            self.stats_dialog = None
+            dialog.deleteLater()
+        dialog.finished.connect(finished)
+        dialog.open()
+
+    def close_stats(self):
+        if self.stats_dialog is not None:
+            self.stats_dialog.reject()
+
     def report(self):
         self.refresh()
         if self.info is None:
             return
         text = [f'{name}    {int(n)} {unit}' for name,n,unit in zip(METRICS,self.values,UNITS)]
         text[0] = '有效时长    '+self.elapsed
-        text.append(f"共评分 {self.info['attempts']} 次，同一张卡每天只计一次。")
+        text.append(f"共评分 {self.info['attempts']} 次（含重复评分），复习卡片当天去重。")
         QMessageBox.information(self,'今日小结','\n'.join(text))
 
     def configure(self):
