@@ -170,6 +170,56 @@ class Desktop(library.Fixtures):
             w.tick()
             self.assertEqual(s.selected(),(4,))
 
+    def test_pure_listening_covers_burned_in_subtitles_on_video(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage, QColor, QPainter
+        from PySide6.QtMultimedia import QVideoFrame
+        w,v = self.w,self.w.video
+        w.stack.setCurrentWidget(v)
+        w.blind.setChecked(True)
+        for size in ((640,360),(240,320),(960,180)):
+            frame = QImage(*size,QImage.Format_ARGB32)
+            red = QColor('#fc0811')
+            frame.fill(red)
+            v.videoSink().setVideoFrame(QVideoFrame(frame))
+            for level in (1,0):
+                w.blind_level.setCurrentIndex(level)
+                self.app.processEvents()
+                output = QImage(v.viewport().size(),QImage.Format_RGBA8888)
+                output.fill(Qt.black)
+                with QPainter(output) as painter:
+                    v.scene().render(painter)
+                # The entire source frame must disappear, including nonstandard caption positions.
+                self.assertEqual(max(bytes(output.constBits())[::4])>150,level==1,size)
+
+    def test_blind_shortcuts_replay_without_changing_the_exercise(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QMessageBox
+        w,s = self.w,self.s
+        w.blind.setChecked(True)
+        with patch.object(s,'extend') as extend, patch.object(s,'save') as save, \
+                patch.object(QMessageBox,'question',return_value=QMessageBox.No) as ask:
+            for level in range(3):
+                w.blind_level.setCurrentIndex(level)
+                w.reveal.setFocus()
+                QTest.keyClick(w.reveal,Qt.Key_R)
+                self.assertEqual(w.segment[:2],(3780,5200))
+                w.silence()
+                for peek in (False,True):
+                    if peek:
+                        QTest.mousePress(w.reveal,Qt.LeftButton)
+                    self.assertEqual(w.peeking,peek)
+                    QTest.keyClick(w.reveal,Qt.Key_Up,Qt.ShiftModifier)
+                    for key in (Qt.Key_A,Qt.Key_D,Qt.Key_E):
+                        QTest.keyClick(w.reveal,key)
+                    if peek:
+                        QTest.mouseRelease(w.reveal,Qt.LeftButton)
+                self.assertEqual(w.blind_stage(),level)
+            extend.assert_not_called()
+            save.assert_not_called()
+            ask.assert_not_called()
+
     def test_filters_and_shortcuts(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

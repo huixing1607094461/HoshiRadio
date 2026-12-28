@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.1.5'
+APP_VERSION = '4.2.0'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -280,6 +280,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
     def demo(self):
         self.add('示例','え、もう始まったの？','【意思】咦，已经开始了吗？听起来有些意外。\n\n【跟读】え / もう / はじまったの？\n\n【词语】もう　已经\n始まる（はじまる）　开始\n\n【语法】始まる → 始まった，表示已经发生。句尾的「の？」用来向熟人确认情况。\n\n【试说】え、もう終（お）わったの？\n咦，已经结束了吗？')
     def showrow(self,i):
+        if getattr(self,'peeking',False):self.cancel_peek()
         if not self.syncing:self.silence()
         self.help_line(i)
         if i<0:self.edit.clear();self.notes.clear()

@@ -126,6 +126,9 @@ class Workspace(StudioLayout):
         self.init_studio(sp,button)
         self.nav_frame=nav
         self.studio_widgets(utilities)
+        self.stack.currentChanged.connect(self.captions)
+        self.notes.textChanged.connect(self.blind_explanation)
+        self.lessons.currentChanged.connect(self.blind_explanation)
         self.collection=ReviewPage(self)
         from today_ui import Today
         self.today=Today(self,self.study_home)
@@ -276,6 +279,8 @@ class Workspace(StudioLayout):
                 return
             self.collection.leave()
         if page!='studio':
+            if self.current_page()=='studio':
+                self.dismiss_hints()
             if self.playback_full:self.toggle_fullscreen()
             self.checkpoint()
             self.silence()
@@ -317,6 +322,7 @@ class Workspace(StudioLayout):
             self.shelf.text.setFocus()
         elif page=='studio':
             self.sentences.reload()
+            self.blind_explanation()
             self.lines.setFocus()
 
     def import_source(self):
@@ -337,15 +343,47 @@ class Workspace(StudioLayout):
         self.update_columns()
         self.focus_mode.setText('退出专注' if on else '专注')
 
+    def dismiss_hints(self):
+        self.cancel_peek()
+        self.track.dismiss()
+        self.notes.dismiss()
+        QToolTip.hideText()
+
+    def caption_ready(self,i):
+        return (i in self.cues and 0<=i<len(self.rows) and not self.processing
+                and self.stack.currentWidget() is not self.download_panel)
+
     def captions(self,*_):
         i=self.lines.currentRow()
         mode=self.subtitle_mode.currentIndex()
-        show=not self.hidden_answers and i in self.cues and mode!=3
-        self.render_japanese(self.rows[i][1] if show and mode!=2 else '',mode==4)
-        self.zh_caption.setText(self.zh[i] if show and mode in (0,2) else '')
+        stage=self.blind_stage() if self.blind.isChecked() else None
+        ready=self.caption_ready(i)
+        if stage is None:
+            japanese, chinese, kana = mode not in (2,3), mode in (0,2), mode==4
+        else:
+            japanese, chinese, kana = stage>=1, stage==3, stage>=2
+        self.render_japanese(self.rows[i][1] if ready and japanese else '',kana,stage=stage)
+        self.zh_caption.setText(self.zh[i] if ready and chinese and i<len(self.zh) else '')
         for w in (self.jp_caption,self.zh_caption):
             w.setVisible(bool(w.text()))
-            w.setToolTip(w.text())
+            w.setToolTip(w.text() if stage is None else '')
+        self.blind_explanation()
+
+    def blind_explanation(self):
+        """Show the current explanation once, keeping it in the player if the pane is unavailable."""
+        i=self.lines.currentRow()
+        note=''
+        if (self.blind.isChecked() and self.blind_stage()==3 and self.caption_ready(i)
+                and self.edit.text().strip()==self.rows[i][1]):
+            # QPlainTextEdit normalizes line endings in imported explanations.
+            text=(self.rows[i][2] or '').replace('\r\n','\n').replace('\r','\n')
+            in_pane=(not self.playback_full and not self.peeking and self.notes.isVisible()
+                     and self.notes.toPlainText()==text)
+            if text.strip() and text!='等待讲解…' and not in_pane:
+                note=text
+        if self.blind_note.toPlainText()!=note:
+            self.blind_note.setPlainText(note)
+        self.blind_note.setVisible(bool(note))
 
     def file_menu(self):
         menu=QMenu(self)
@@ -445,6 +483,7 @@ class Workspace(StudioLayout):
             QMessageBox.warning(self,'课程未能打开',str(e)[:180])
 
     def prepare_course(self,wav,active,origin,clean,opening):
+        self.dismiss_hints()
         self.lesson_dir=wav.parent if wav.name=='audio.wav' and (self.streaming or (wav.parent/'turbo10.json').exists()) else None
         self.info={}
         self.book={}

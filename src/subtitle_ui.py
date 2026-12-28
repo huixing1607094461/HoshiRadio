@@ -9,7 +9,7 @@ from PySide6.QtGui import QCursor, QImage, QPixmap
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QMenu, QMessageBox, QFileDialog, QLineEdit,
                                QDoubleSpinBox, QLabel, QRubberBand, QPlainTextEdit, QInputDialog)
 
-from examples352 import STATES
+from examples352 import STATES, highlights
 from captions351 import FORMATS, parse, attach, edit_rows, revision
 from courses import timeline, write, update_info
 from design import Choice, label, row, button, Check
@@ -123,27 +123,38 @@ class Crop(QLabel):
 
 
 class SubtitleTools:
-    def render_japanese(self, text, kana):
-        self.caption_source = text
+    def render_japanese(self, text, kana, *, stage=None):
+        interactive = stage is None or stage == 3 and not self.peeking
+        self.caption_source = text if interactive else ''
+        if not text or stage == 1 or text != self.edit.text():
+            self.jp_caption.setText(escape(text))
+            return
+        states = self.words.states
+        if stage is not None and self.words.data and not self.colors.isChecked():
+            states = highlights(self.words.data, self.normalized, self.saved_words)
         spans = []
         pos = 0
-        if text and text == self.edit.text():
-            for index, (word, reading, *_) in enumerate(self.words.data):
-                start = text.find(word, pos)
-                if start < 0:
-                    break
-                spans.append(escape(text[pos:start]))
-                body = escape(word)
-                if kana and reading and re.search('[一-龥々]', word):
-                    body += f'<span style="color:#7266b6;font-size:13px">〔{escape(reading)}〕</span>'
-                color = STATES.get(self.words.states.get(index))
-                bg = f';background-color:{color}' if color else ''
-                spans.append(f'<a style="text-decoration:none;color:#272845{bg}" href="{index}">{body}</a>')
-                pos = start+len(word)
+        for index, (word, reading, *_) in enumerate(self.words.data):
+            start = text.find(word, pos)
+            if start < 0:
+                break
+            spans.append(escape(text[pos:start]))
+            body = escape(word)
+            if kana and reading and re.search('[一-龥々]', word):
+                body += f'<span style="color:#7266b6;font-size:13px">〔{escape(reading)}〕</span>'
+            color = STATES.get(states.get(index))
+            bg = f';background-color:{color}' if color else ''
+            mark = 'underline' if stage is not None and index in self.words.marked else 'none'
+            style = f'text-decoration:{mark};color:#272845{bg}'
+            if interactive:
+                spans.append(f'<a style="{style}" href="{index}">{body}</a>')
+            else:
+                spans.append(f'<span style="{style}">{body}</span>')
+            pos = start+len(word)
         self.jp_caption.setText(''.join(spans)+escape(text[pos:]))
 
     def caption_lookup(self, link):
-        if (not self.hidden_answers and self.caption_source == self.edit.text()
+        if (not self.hidden_answers and self.caption_source and self.caption_source == self.edit.text()
                 and link.isdecimal() and int(link) < len(self.words.data)):
             self.lookup(int(link))
 

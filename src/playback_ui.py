@@ -69,16 +69,19 @@ class PlaybackKeys(QObject):
             else:
                 view.grade(view.RATING_KEYS[key])
             return True
+        allow_edits = not (w.hidden_answers or w.peeking or w.downloading)
         if expand:
-            w.sentences.extend(-1 if key==Qt.Key_Up else 1)
+            if allow_edits:
+                w.sentences.extend(-1 if key==Qt.Key_Up else 1)
         elif special:
             if event.isAutoRepeat():
                 return True
             if key==Qt.Key_F11 or escape_full:
                 w.toggle_fullscreen()
-            elif not w.hidden_answers and not w.downloading:
-                if key==Qt.Key_R:w.play()
-                elif key==Qt.Key_A:w.sentences.save('save')
+            elif key==Qt.Key_R and not w.downloading:
+                w.play()
+            elif allow_edits:
+                if key==Qt.Key_A:w.sentences.save('save')
                 elif key==Qt.Key_D:w.sentences.save('hard')
                 elif key==Qt.Key_E and w.lines.currentRow() in w.cues:
                     if QMessageBox.question(w,'讲解选中内容','将发送选中台词与上下文，云端可能计费。继续？',

@@ -50,6 +50,7 @@ class Studio(Timing):
         self.subtitle_mode=Choice()
         self.subtitle_mode.addItems(['双语字幕','日语字幕','中文字幕','隐藏字幕','日语＋假名'])
         self.subtitle_mode.currentIndexChanged.connect(self.captions)
+        self.caption_source=''
         self.jp_caption=label('')
         self.jp_caption.setTextFormat(Qt.RichText)
         self.jp_caption.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
@@ -103,7 +104,7 @@ class Studio(Timing):
     def describe_position(self, ms):
         stamp=clock(ms)
         mode=self.subtitle_mode.currentIndex()
-        if self.hidden_answers or self.blind.isChecked() or mode==3 or self.downloading:
+        if self.hidden_answers or self.blind.isChecked() or mode==3 or self.downloading or self.processing:
             return stamp
         i=bisect.bisect_right(self.starts,ms/1000-self.offset.value())-1
         if i not in self.cues or i>=len(self.rows) or ms/1000>=self.bounds(i)[1]:
@@ -122,6 +123,8 @@ class Studio(Timing):
             return
         self.source.setText(urls[0].toLocalFile());e.acceptProposedAction();self.begin()
     def open_video(self,path):
+        self.dismiss_hints()
+        self.captions()
         self.clear_ab();self.last_pos=None;self.segment=None;self.player.stop()
         self.stack.widget(0).setText('拖入视频开始精听')
         self.stack.setCurrentIndex(int(bool(path)))

@@ -1,8 +1,7 @@
 """Resizable studio panes and playback-only fullscreen."""
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QGridLayout, QLineEdit, QMenu, QScrollArea, QSizePolicy, QSplitter,
+    QAbstractItemView, QGridLayout, QLineEdit, QMenu, QPlainTextEdit, QScrollArea, QSizePolicy, QSplitter,
     QStackedWidget, QVBoxLayout, QWidget, QWidgetAction,
 )
 from design import Choice, button, label, panel, row
@@ -44,7 +43,7 @@ class PlaybackSurface(QWidget):
         self.setAttribute(Qt.WA_DontShowOnScreen, studio.testAttribute(Qt.WA_DontShowOnScreen))
         self.setWindowModality(Qt.WindowModal)
         QVBoxLayout(self).setContentsMargins(0, 0, 0, 0)
-        QShortcut(QKeySequence('F8'), self, activated=studio.blind.toggle)
+        studio.blind_shortcut(self)
 
     def closeEvent(self, event):
         studio = self.parentWidget()
@@ -87,7 +86,7 @@ class StudioLayout:
                              (self.middle_column, [490, 220]),
                              (self.assistant, [310, 380])]:
             split.setChildrenCollapsible(False)
-            split.setHandleWidth(10)
+            split.setHandleWidth(8 if split is self.base_split else 10)
             split.setSizes(sizes)
         self._pending_panels = {}
         self._drafts = {}
@@ -217,6 +216,7 @@ class StudioLayout:
                                len(text[first:pos].encode('utf-16-le'))//2)
 
     def controls(self):
+        self.screen_frame.setStyleSheet('QPushButton{font-size:13px;padding:6px 4px}')
         self.pause.setFixedSize(34, 34)
         self.pause.setAccessibleName('播放')
         self.pause.setStyleSheet('border-radius:17px;padding:0')
@@ -224,9 +224,11 @@ class StudioLayout:
         self.blind.setText('盲听')
         self.blind.setToolTip('盲听 F8')
         self.reveal.setText('看答案')
-        self.reveal.setToolTip('按住看答案')
+        self.reveal.setToolTip('按住看答案，松开后恢复原提示层级')
         self.speed.setFixedWidth(68)
         self.subtitle_mode.setFixedWidth(98)
+        self.blind_level.setFixedWidth(98)
+        self.blind_level.hide()
         volume = button('', None, 'ghost', 'sound')
         popup(volume, '音量', [(self.volume_text, self.vol)])
         self.ab_menu = button('A–B', None, 'ghost')
@@ -249,7 +251,7 @@ class StudioLayout:
         self.replay = button('重听', lambda: self.play(), 'ghost')
         self.controls_row = row(self.player_layout, self.pause, self.replay,
             self.loop_button, self.pause_each, self.blind, self.reveal, self.ab_menu,
-            None, self.speed, volume, self.subtitle_mode, self.full_button, self.player_more, gap=2)
+            None, self.speed, volume, self.subtitle_mode, self.blind_level, self.full_button, self.player_more, gap=1)
         self.player_layout.removeWidget(self.stack)
         stage = QGridLayout()
         stage.setContentsMargins(0,0,0,0)
@@ -272,10 +274,20 @@ class StudioLayout:
             self.player_layout.removeWidget(caption)
             caption.setStyleSheet(caption.styleSheet()+';background:#eaf9f9ff;padding:3px')
             captions.addWidget(caption)
+        self.blind_note = QPlainTextEdit()
+        self.blind_note.setAccessibleName('本句讲解')
+        self.blind_note.setReadOnly(True)
+        self.blind_note.setFocusPolicy(Qt.NoFocus)
+        self.blind_note.setContextMenuPolicy(Qt.NoContextMenu)
+        self.blind_note.setFixedHeight(68)
+        self.blind_note.setStyleSheet('background:#f6f6ff;color:#413b69;padding:3px;border:none')
+        self.blind_note.hide()
+        captions.addWidget(self.blind_note)
         stage.addWidget(strip, 0, 0, Qt.AlignBottom)
         self.player_layout.insertLayout(0, stage, 1)
         self.stack.currentChanged.connect(lambda i: heading.setVisible(i!=2))
-        self.screen_frame.setMinimumWidth(max(490, self.controls_row.minimumSize().width()+28))
+        # Reserve space in the splitter even when the player moves to a fullscreen window.
+        self.screen_slot.parentWidget().setMinimumWidth(max(490, self.controls_row.minimumSize().width()+26))
 
     def loop_sentence(self):
         if self.segment and self.segment[2]:
@@ -365,14 +377,18 @@ class StudioLayout:
             self.context_dialog.set_question((field.toPlainText()+'\n「'+text+'」在这里是什么意思？').strip())
 
     def update_columns(self, *_):
-        visible = (not self.playback_full or self.full_surface is not None) and not self.hidden_answers
+        # Keep the player and the held button stationary during a temporary reveal.
+        visible = (not self.playback_full or self.full_surface is not None) and not self.hidden_answers and not self.peeking
         sides = visible and not self.focus_mode.isChecked()
         self.left_column.setVisible(sides and self.show_left.isChecked())
         self.right_column.setVisible(sides and self.show_right.isChecked())
         self.side.setVisible(visible)
         self.focus_mode.setVisible(not self.playback_full)
+        if hasattr(self,'blind_note'):
+            self.blind_explanation()
 
     def toggle_fullscreen(self):
+        self.cancel_peek()
         self.track.dismiss()
         self.playback_full = not self.playback_full
         self.full_button.setAccessibleName('退出全屏' if self.playback_full else '全屏播放')
@@ -384,6 +400,7 @@ class StudioLayout:
             self.full_surface.layout().addWidget(self.screen_frame)
             self.screen_frame.show()
             self.full_surface.showFullScreen()
+            self.blind_explanation()
         elif self.full_surface is not None:
             surface, self.full_surface = self.full_surface, None
             self.screen_slot.addWidget(self.screen_frame)

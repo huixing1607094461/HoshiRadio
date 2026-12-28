@@ -4,7 +4,7 @@ from examples352 import STATES, vocabulary, highlights
 from word_forms import forms, selection_key
 import sqlite3, re, wave, io
 from design import Choice, Percent, Check
-from PySide6.QtCore import Qt,Signal,QRectF
+from PySide6.QtCore import Qt,Signal,QRectF,QEvent,QObject,QSignalBlocker
 from PySide6.QtGui import QColor,QPainter,QFont,QFontMetrics,QShortcut,QKeySequence
 from PySide6.QtWidgets import *
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
@@ -134,6 +134,33 @@ def tokenize(tokenizer,line,gloss,normalized=None,morphemes=None):
         result.append((s,kana if kana!=s else '',base,' · '.join(x for x in (label,form) if x!='*'),meaning))
     return result
 
+class PeekGuard(QObject):
+    """A popup or window switch may swallow the button's ordinary release."""
+    def eventFilter(self,obj,event):
+        kind=event.type()
+        if kind not in (QEvent.MouseMove,QEvent.MouseButtonRelease,QEvent.FocusOut,QEvent.Hide,QEvent.EnabledChange,
+                        QEvent.WindowDeactivate,QEvent.UngrabMouse,QEvent.Show,QEvent.ApplicationStateChange):
+            return False
+        host=self.parent()
+        reveal=getattr(host,'reveal',None)
+        if reveal is None:
+            return False
+        if not host.peeking:
+            # Dragging back into a cancelled press must not reveal a new line.
+            return (obj is reveal and kind==QEvent.MouseMove and not reveal.isDown()
+                    and bool(event.buttons() & Qt.LeftButton))
+        if ((obj in (reveal,reveal.window(),host) and kind in
+             (QEvent.FocusOut,QEvent.Hide,QEvent.WindowDeactivate,QEvent.UngrabMouse))
+                or (kind==QEvent.EnabledChange and obj is reveal and not reveal.isEnabled())
+                or (kind==QEvent.Show and isinstance(obj,QWidget) and
+                    (obj.windowType()==Qt.Popup or isinstance(obj,QDialog)))
+                or kind==QEvent.ApplicationStateChange
+                or (kind==QEvent.MouseButtonRelease and event.button()==Qt.LeftButton
+                    and (obj is not reveal or not reveal.rect().contains(event.position().toPoint())))):
+            host.cancel_peek()
+        return False
+
+
 class Practice:
     def init_practice(self,box,side,btn):
         self.side=side
@@ -168,17 +195,25 @@ class Practice:
         self.words.pointing.connect(self.highlight_words)
         self.edit.textChanged.connect(self.annotate)
         self.blind=Check('盲听  F8')
+        self.blind_level=Choice()
+        self.blind_level.addItems(['纯听','日文','假名重点','译文讲解'])
+        self.blind_level.setAccessibleName('盲听提示层级')
+        self.blind_level.setToolTip('纯听 · 日文 · 假名与重点 · 译文与讲解')
+        self.blind_level.currentIndexChanged.connect(self.change_blind_level)
         self.mask=Check('遮字幕')
         self.top=Percent();self.top.setRange(0,99);self.top.setValue(72);self.top.setSuffix('%')
         self.height_pct=Percent();self.height_pct.setRange(1,100);self.height_pct.setValue(28);self.height_pct.setSuffix('%')
         self.reveal=btn('按住看答案',lambda:None)
         self.reveal.setEnabled(False)
-        self.reveal.pressed.connect(lambda:self.blind_view(False))
-        self.reveal.released.connect(lambda:self.blind_view(self.blind.isChecked()))
+        self.peeking=False
+        self.peek_guard=PeekGuard(self)
+        self.reveal.installEventFilter(self.peek_guard)
+        self.reveal.pressed.connect(self.peek_answer)
+        self.reveal.released.connect(self.cancel_peek)
         self.blind.toggled.connect(self.switch_blind)
         for w in [self.mask,self.top,self.height_pct]:
             (w.toggled if w==self.mask else w.valueChanged).connect(self.update_band)
-        QShortcut(QKeySequence('F8'),self,activated=lambda:self.blind.toggle() if self.current_page()=='studio' else None)
+        self.blind_shortcut(self)
         self.hidden_answers=False
         self.db_path=self.study_home/'收藏.sqlite3'
     def step(self,delta):
@@ -186,18 +221,64 @@ class Practice:
         while i in self.cues and self.lines.item(i).isHidden():i+=delta
         if i in self.cues:
             self.lines.setCurrentRow(i);self.play()
+    def blind_shortcut(self,window):
+        shortcut=QShortcut(QKeySequence('F8'),window,activated=self.toggle_blind)
+        shortcut.setAutoRepeat(False)
+
+    def toggle_blind(self):
+        if (self.current_page()=='studio' and not QApplication.activePopupWidget()
+                and QApplication.activeModalWidget() in (None,self.full_surface)):
+            self.blind.toggle()
+
     def switch_blind(self,on):
-        self.reveal.setEnabled(on);self.reveal.setVisible(on);self.blind_view(on)
-    def blind_view(self,on):
+        if on:
+            with QSignalBlocker(self.blind_level):
+                self.blind_level.setCurrentIndex(0)
+        self.subtitle_mode.setVisible(not on)
+        self.blind_level.setVisible(on)
+        self.mask.setEnabled(not on)
+        self.change_blind_level()
+
+    def blind_stage(self):
+        return self.blind_level.currentIndex() if self.blind.isChecked() and not self.peeking else 3
+
+    def peek_answer(self):
+        if (self.blind_stage()==3 or not self.reveal.isEnabled() or self.current_page()!='studio'
+                or QApplication.activePopupWidget() or QApplication.activeModalWidget() not in (None,self.full_surface)):
+            return
+        self.peeking=True
+        QApplication.instance().installEventFilter(self.peek_guard)
+        self.apply_blind_stage()
+
+    def cancel_peek(self):
+        if self.peeking:
+            self.peeking=False
+            QApplication.instance().removeEventFilter(self.peek_guard)
+            self.reveal.setDown(False)
+            self.apply_blind_stage()
+
+    def change_blind_level(self):
+        if self.peeking:
+            self.cancel_peek()
+        else:
+            self.apply_blind_stage()
+        can_peek=self.blind.isChecked() and self.blind_level.currentIndex()<3
+        self.reveal.setEnabled(can_peek)
+        self.reveal.setVisible(can_peek)
+
+    def apply_blind_stage(self):
         self.track.dismiss()
-        self.hidden_answers=on
+        self.notes.dismiss()
+        QToolTip.hideText()
+        self.hidden_answers=self.blind_stage()<3
+        self.program_name.setVisible(not self.hidden_answers)
         self.update_columns()
         self.captions()
-        self.mask.setEnabled(not self.blind.isChecked())
         self.update_band()
+
     def update_band(self,*_):
         on=self.hidden_answers or (not self.blind.isChecked() and self.mask.isChecked())
-        self.video.band=(on,self.top.value(),self.height_pct.value())
+        self.video.band=(True,0,100) if self.blind_stage()==0 else (on,self.top.value(),self.height_pct.value())
         self.video.refresh()
     def refresh_vocabulary(self):
         try:
