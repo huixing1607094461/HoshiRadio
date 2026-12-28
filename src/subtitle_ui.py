@@ -141,7 +141,8 @@ class SubtitleTools:
             spans.append(escape(text[pos:start]))
             body = escape(word)
             if kana and reading and re.search('[一-龥々]', word):
-                body += f'<span style="color:#7266b6;font-size:13px">〔{escape(reading)}〕</span>'
+                size = 13 + self.words.reading_size
+                body += f'<span style="color:#7266b6;font-size:{size}px">〔{escape(reading)}〕</span>'
             color = STATES.get(states.get(index))
             bg = f';background-color:{color}' if color else ''
             mark = 'underline' if stage is not None and index in self.words.marked else 'none'

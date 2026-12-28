@@ -71,7 +71,7 @@ class Workspace(StudioLayout):
         self.preferences.setToolTip('导入选项与讲解设置')
         self.preferences.setAccessibleName(self.preferences.toolTip())
         self.appearance_btn=button('外观',lambda:self.appearance.open(),'ghost')
-        self.appearance_btn.setToolTip('预览背景和恢复固定彩羽')
+        self.appearance_btn.setToolTip('背景轮播、可读性、字体与布局')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
@@ -94,6 +94,8 @@ class Workspace(StudioLayout):
         utilities.addWidget(self.preferences)
         header.addLayout(utilities,1)
         content_box=QVBoxLayout()
+        self.content_box=content_box
+        self.compact=False
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
         self.pages=QStackedWidget()
@@ -281,6 +283,25 @@ class Workspace(StudioLayout):
         dialog = self.playlist_dialog
         if dialog is not None and dialog.background and state==QMediaPlayer.PlayingState:
             dialog.stop()
+
+    def set_density(self, compact):
+        if compact == self.compact:
+            return
+        self.compact = compact
+        self.layout().setSpacing(5 if compact else 10)
+        self.layout().setContentsMargins(0, 0, 0, 5 if compact else 10)
+        side, top = (12, 4) if compact else (22, 9)
+        self.nav_frame.layout().setContentsMargins(side, top, side, top)
+        margin = 8 if compact else 16
+        self.content_box.setContentsMargins(margin, 0, margin, 0)
+        foot = 12 if compact else 26
+        self.footer.layout().setContentsMargins(foot, 0, foot, 0)
+        self.navigation.setStyleSheet('QPushButton#navTab {padding:5px 8px}' if compact else '')
+        self.lines.setProperty('compact', compact)
+        self.lines.style().unpolish(self.lines)
+        self.lines.style().polish(self.lines)
+        self.lines.doItemsLayout()
+        self.base_split.setHandleWidth(6 if compact else 8)
 
     def switch(self,page,*,review_card=None):
         if self.retired or self.account_page.frozen:

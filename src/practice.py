@@ -48,6 +48,8 @@ class Words(QWidget):
         super().__init__()
         self.data=[];self.cells=[];self.marked=set();self.states={}
         self.ruby=True;self.fine=True
+        self.reading_family='Yu Gothic UI'
+        self.reading_size=0
         self.setMouseTracking(True)
         self.hover=self.anchor=-1
         self.setToolTip('点一个词查释义，拖过多个词查表达。金色下划线表示有语法提示。')
@@ -57,20 +59,40 @@ class Words(QWidget):
     def reflow(self):
         self.cells=[];self.runs=[];self.anchor=-1
         x=y=3
-        h=49 if self.ruby else 32
-        self.fonts=[QFont('Yu Gothic UI',13,QFont.DemiBold),QFont('Yu Gothic UI',9)]
+        self.fonts=[QFont(self.reading_family), QFont(self.reading_family)]
+        self.fonts[0].setWeight(QFont.DemiBold)
+        for font,size in zip(self.fonts,(17,12)):
+            font.setPixelSize(size+self.reading_size)
         big,small=map(QFontMetrics,self.fonts)
+        available=max(1,self.width()-20)
+        row_height=0
         for surface,kana,*_ in self.data:
             parts=ruby_parts(surface,kana) if self.fine else [(surface,kana)]
             run=[(s,k,max(big.horizontalAdvance(s),small.horizontalAdvance(k) if self.ruby else 0)) for s,k in parts]
-            width=sum(n for _,_,n in run)+14
-            if x>3 and x+width>self.width():x=3;y+=h+4
-            self.cells.append(QRectF(x,y,width,h));self.runs.append(run)
+            width=sum(n for _,_,n in run)
+            flags=Qt.AlignCenter
+            body=big.height()
+            reading=small.height() if self.ruby else 0
+            if width>available:
+                # Wrap an oversized token as one target, without guessing ruby splits.
+                width=available
+                flags |= Qt.TextWrapAnywhere
+                run=[(surface,kana,width)]
+                body=big.boundingRect(0,0,width,0,flags,surface).height()
+                if self.ruby and kana:
+                    reading=small.boundingRect(0,0,width,0,flags,kana).height()
+            width+=14
+            if x>3 and x+width>self.width()-3:
+                x=3;y+=row_height+4;row_height=0
+            height=body+reading+10
+            self.cells.append(QRectF(x,y,width,height))
+            self.runs.append((run,reading,flags))
+            row_height=max(row_height,height)
             x+=width+4
-        self.setFixedHeight(y+h+4);self.update()
+        self.setFixedHeight(y+row_height+4);self.update()
     def paintEvent(self,e):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
-        for i,(rect,run) in enumerate(zip(self.cells,self.runs)):
+        for i,(rect,(run,reading,flags)) in enumerate(zip(self.cells,self.runs)):
             selected=self.anchor>=0 and min(self.anchor,self.hover)<=i<=max(self.anchor,self.hover)
             fill=STATES.get(self.states.get(i),'#f1f0fc')
             p.setPen(Qt.NoPen);p.setBrush(QColor('#c5bfff' if selected else '#dcd9ff' if i==self.hover else fill))
@@ -78,12 +100,11 @@ class Words(QWidget):
             if i in self.marked:p.fillRect(rect.adjusted(4,rect.height()-3,-4,-1),QColor('#c5842e'))
             x=rect.x()+7
             for word,kana,width in run:
-                r=QRectF(x,rect.y(),width,rect.height())
                 if self.ruby:
                     p.setFont(self.fonts[1]);p.setPen(QColor('#6357b7'))
-                    p.drawText(r.adjusted(0,1,0,-27),Qt.AlignCenter,kana)
+                    p.drawText(QRectF(x,rect.y()+3,width,reading),flags,kana)
                 p.setFont(self.fonts[0]);p.setPen(QColor('#272853'))
-                p.drawText(r.adjusted(0,17 if self.ruby else 0,0,0),Qt.AlignCenter,word)
+                p.drawText(QRectF(x,rect.y()+3+reading,width,rect.height()-reading-10),flags,word)
                 x+=width
         p.end()
     def hit(self,e):

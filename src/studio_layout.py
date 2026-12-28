@@ -1,12 +1,13 @@
 """Resizable studio panes and playback-only fullscreen."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QGridLayout, QLineEdit, QMenu, QPlainTextEdit, QScrollArea, QSizePolicy, QSplitter,
+    QAbstractItemView, QGridLayout, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QScrollArea, QSizePolicy, QSplitter,
     QStackedWidget, QVBoxLayout, QWidget, QWidgetAction,
 )
 from design import Choice, button, label, panel, row
 from notes355 import DEPTHS
 from passage import Passage
+from reading453 import CaptionArea
 from context362 import ContextPanel, FILE, _identity
 from word_popup import Explanation
 
@@ -22,7 +23,8 @@ def popup(host, title, widgets):
     action = QWidgetAction(menu)
     page = QWidget()
     box = QVBoxLayout(page)
-    box.addWidget(label(title, 'head'))
+    heading = label(title, 'head')
+    box.addWidget(heading)
     for item in widgets:
         if isinstance(item, tuple):
             row(box, *item)
@@ -32,6 +34,7 @@ def popup(host, title, widgets):
     menu.addAction(action)
     host.setToolTip(title)
     host.clicked.connect(lambda: menu.popup(host.mapToGlobal(host.rect().topRight())))
+    return box, heading
 
 
 class PlaybackSurface(QWidget):
@@ -74,6 +77,7 @@ class StudioLayout:
             QSplitter#studioSplit QPushButton {font-size:13px;padding:6px 7px}
             QSplitter#studioSplit QLineEdit {padding:4px 7px}
             QSplitter#studioSplit QComboBox {padding:4px 5px}
+            QListWidget[compact="true"]::item {padding-top:4px;padding-bottom:4px}
         """)
         self.transcript_pane()
         self.reading_pane()
@@ -251,7 +255,7 @@ class StudioLayout:
         self.blind_dictation.hide()
         self.blind.toggled.connect(self.sync_dictation_button)
         self.blind_level.currentIndexChanged.connect(self.sync_dictation_button)
-        popup(self.player_more, '听写、字幕偏移与遮罩', [
+        extras, self.more_heading = popup(self.player_more, '听写、字幕偏移与遮罩', [
             (self.dictation_button, self.listening_button),
             (label('整期偏移'), self.offset, button('重置', lambda: self.offset.setValue(0))),
             label('负数提前，正数推迟。', 'hint'), self.mask,
@@ -260,6 +264,11 @@ class StudioLayout:
              button('前进 5 秒', lambda: self.seek(self.player.position()+5000))),
             (button('上一句', lambda: self.step(-1)), button('下一句', lambda: self.step(1))),
             button('停止回听', self.silence)])
+        self.player_more.setAccessibleName('更多播放选项')
+        self.player_more.setMinimumWidth(26)
+        self.simple_controls = False
+        self.extra_controls = QHBoxLayout()
+        extras.insertLayout(1, self.extra_controls)
         self.loop_button = button('单句循环', self.loop_sentence, 'ghost')
         self.replay = button('重听', lambda: self.play(), 'ghost')
         self.controls_row = row(self.player_layout, self.pause, self.replay,
@@ -286,7 +295,8 @@ class StudioLayout:
         for caption in (self.jp_caption, self.zh_caption):
             self.player_layout.removeWidget(caption)
             caption.setStyleSheet(caption.styleSheet()+';background:#eaf9f9ff;padding:3px')
-            captions.addWidget(caption)
+        self.caption_area = CaptionArea(self.jp_caption, self.zh_caption, self.stack)
+        captions.addWidget(self.caption_area)
         self.blind_note = QPlainTextEdit()
         self.blind_note.setAccessibleName('本句讲解')
         self.blind_note.setReadOnly(True)
@@ -300,7 +310,25 @@ class StudioLayout:
         self.player_layout.insertLayout(0, stage, 1)
         self.stack.currentChanged.connect(lambda i: heading.setVisible(i!=2))
         # Reserve space in the splitter even when the player moves to a fullscreen window.
-        self.screen_slot.parentWidget().setMinimumWidth(max(490, self.controls_row.minimumSize().width()+26))
+        self.regular_minimum = max(490, self.controls_row.minimumSize().width()+26)
+        self.screen_slot.parentWidget().setMinimumWidth(self.regular_minimum)
+
+    def simplify_controls(self, simple):
+        if self.simple_controls == simple:
+            return
+        # Reuse the same controls, including their key bindings, state and menus.
+        self.simple_controls = simple
+        for index, control in ((2, self.loop_button), (3, self.pause_each), (8, self.ab_menu)):
+            if simple:
+                self.controls_row.removeWidget(control)
+                self.extra_controls.addWidget(control)
+            else:
+                self.extra_controls.removeWidget(control)
+                self.controls_row.insertWidget(index, control)
+            control.show()
+        self.more_heading.setText('循环、听写与字幕设置' if simple else '听写、字幕偏移与遮罩')
+        self.player_more.setToolTip('单句循环、逐句停、A–B、听写与字幕设置' if simple else '听写、字幕偏移与遮罩')
+        self.screen_slot.parentWidget().setMinimumWidth(420 if simple else self.regular_minimum)
 
     def sync_dictation_button(self, *_):
         show = self.blind.isChecked() and self.blind_level.currentIndex()<3

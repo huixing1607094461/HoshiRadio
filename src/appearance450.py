@@ -32,6 +32,10 @@ class Settings:
     brightness: int = 0
     mask: int = 0
     blur: int = 0
+    font: str = 'auto'
+    size: int = 0
+    compact: bool = False
+    simple: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,7 +87,10 @@ def _check(settings, *, preview=False):
             or settings.minutes not in MINUTES or type(settings.brightness) is not int
             or not -50 <= settings.brightness <= 50 or type(settings.mask) is not int
             or not 0 <= settings.mask <= 80 or type(settings.blur) is not int
-            or not 0 <= settings.blur <= 20):
+            or not 0 <= settings.blur <= 20
+            or settings.font not in ('auto', 'gothic', 'serif')
+            or type(settings.size) is not int or settings.size not in (0, 2, 4)
+            or type(settings.compact) is not bool or type(settings.simple) is not bool):
         raise ValueError(_INVALID)
     if not settings.folder:
         if preview or settings.name or settings.shuffle or settings.startup or settings.minutes:
@@ -167,8 +174,10 @@ def load(home):
         version = obj.pop('v', None)
         original = {'folder', 'name'}
         rotation = original | {'shuffle', 'startup', 'minutes'}
+        effects = rotation | {'brightness', 'mask', 'blur'}
+        layout = effects | {'font', 'size', 'compact', 'simple'}
         if (type(version) is not int or version != 1
-                or set(obj) not in (original, rotation, rotation | {'brightness', 'mask', 'blur'})):
+                or set(obj) not in (original, rotation, effects, layout)):
             return Settings()
         settings = Settings(**obj)
         _check(settings)

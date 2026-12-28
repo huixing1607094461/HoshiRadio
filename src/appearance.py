@@ -4,6 +4,7 @@ import threading
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 import appearance450 as files
+from reading453 import ReadingStyle
 from twilight import Landscape
 
 
@@ -61,6 +62,9 @@ class Appearance(QObject):
         self.dialog = self.slide = None
         self.failed = False
         self.settings = files.load(self.home)
+        self.reading = ReadingStyle(w)
+        self._layout = None
+        self._apply_layout()
         self.closed = False
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -74,6 +78,15 @@ class Appearance(QObject):
             self.loader.request(self.settings, advance=self.settings.startup)
         else:
             self._render(None)
+
+    def _apply_layout(self):
+        settings = self.settings
+        key = settings.font, settings.size, settings.compact, settings.simple
+        if key != self._layout:
+            self.reading.apply(settings)
+            self.host.set_density(settings.compact)
+            self.host.simplify_controls(settings.simple)
+            self._layout = key
 
     def _current(self):
         return not self.closed and not self.host.retired and self.home == self.host.study_home
@@ -137,6 +150,7 @@ class Appearance(QObject):
         except (OSError, ValueError):
             return False
         self.settings, self.failed = settings, False
+        self._apply_layout()
         self._render(slide)
         self.remaining = None
         self._schedule()

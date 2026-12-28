@@ -1,4 +1,4 @@
-"""Preview a local banner without changing the active window until Apply."""
+"""Preview the banner and reading preferences before applying them."""
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, QSignalBlocker
@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QGridLayout, QSlider, QTabWi
 from appearance import SlideLoader
 from appearance450 import MINUTES, Settings
 from design import Check, Choice, button, label, panel, row
+from reading453 import family
 from twilight import Landscape
 
 
@@ -62,6 +63,7 @@ class AppearanceDialog(QDialog):
         """)
         self.rotation_tab()
         self.effects_tab(controller.settings)
+        self.layout_tab(controller.settings)
         layout.addWidget(self.tabs)
         self.message = label('')
         self.message.setWordWrap(True)
@@ -69,7 +71,7 @@ class AppearanceDialog(QDialog):
         self.apply_btn = button('应用', self.apply, 'go')
         row(layout, self.message, self.cancel_btn, self.apply_btn).setStretch(0, 1)
         for action in (self.choose, self.reset, self.next_btn, self.stop, self.reset_effects,
-                       self.cancel_btn, self.apply_btn):
+                       self.reset_layout, self.cancel_btn, self.apply_btn):
             action.setAutoDefault(False)
             action.setMinimumHeight(36)
 
@@ -142,11 +144,57 @@ class AppearanceDialog(QDialog):
         help_text.setWordWrap(True)
         row(box, help_text, self.reset_effects).setStretch(0, 1)
 
+    def layout_tab(self, settings):
+        controls, box = panel(12, 4)
+        self.tabs.addTab(controls, '字体与布局')
+        self.typeface = Choice()
+        self.typeface.setAccessibleName('精听字体')
+        for name, key in (('默认', 'auto'), ('黑体', 'gothic'), ('宋体', 'serif')):
+            self.typeface.addItem(name, key)
+        self.text_size = Choice()
+        self.text_size.setAccessibleName('精听字号')
+        for name, size in (('标准', 0), ('较大', 2), ('大号', 4)):
+            self.text_size.addItem(name, size)
+        self.reset_layout = button('恢复字体与布局', lambda: self.set_layout(Settings()))
+        row(box, label('精听字体'), self.typeface, label('字号'), self.text_size,
+            None, self.reset_layout)
+        self.sample_jp = label('明日〔あした〕も聞こう。')
+        self.sample_zh = label('明天也一起听吧。')
+        row(box, self.sample_jp, self.sample_zh, None, gap=16)
+        self.compact = Check('紧凑布局')
+        self.simple = Check('简洁播放')
+        row(box, self.compact, label('缩小导航栏、页面边距和台词行距。', 'muted'), None)
+        row(box, self.simple, label('单句循环、逐句停和 A–B 移到播放栏「⋯」。', 'muted'), None)
+        self.set_layout(settings)
+        self.typeface.currentIndexChanged.connect(self.update_layout)
+        self.text_size.currentIndexChanged.connect(self.update_layout)
+        self.compact.toggled.connect(self.update_layout)
+        self.simple.toggled.connect(self.update_layout)
+
+    def set_layout(self, settings):
+        with (QSignalBlocker(self.typeface), QSignalBlocker(self.text_size),
+              QSignalBlocker(self.compact), QSignalBlocker(self.simple)):
+            self.typeface.setCurrentIndex(self.typeface.findData(settings.font))
+            self.text_size.setCurrentIndex(self.text_size.findData(settings.size))
+            self.compact.setChecked(settings.compact)
+            self.simple.setChecked(settings.simple)
+        self.update_layout()
+
+    def update_layout(self):
+        s = self.settings
+        if self.slide is not None:
+            self.slide = replace(self.slide, settings=s)
+        self.sample_jp.setStyleSheet(f'font:600 {17+s.size}px "{family(s.font)}";color:#272845')
+        self.sample_zh.setStyleSheet(f'font:{14+s.size}px "{family(s.font, chinese=True)}";color:#676b92')
+        self.reset_layout.setEnabled(s.font != 'auto' or bool(s.size) or s.compact or s.simple)
+
     @property
     def settings(self):
         base = self.slide.settings if self.slide else Settings()
         return replace(base, brightness=self.brightness.value(),
-                       mask=self.mask.value(), blur=self.blur.value())
+                       mask=self.mask.value(), blur=self.blur.value(),
+                       font=self.typeface.currentData(), size=self.text_size.currentData(),
+                       compact=self.compact.isChecked(), simple=self.simple.isChecked())
 
     def update_effects(self):
         settings = self.settings
