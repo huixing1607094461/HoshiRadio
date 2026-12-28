@@ -34,6 +34,16 @@
 
 开发前参考 [Plasma 6.4.5 的背景分层](https://github.com/KDE/plasma-workspace/blob/d9a08be85dd0ca597f70aa1dd15334e2c9136aca/lookandfeel/components/WallpaperFader.qml#L1-L54)、[Gwenview 25.12.3 的亮度与恢复](https://github.com/KDE/gwenview/blob/8ba679805fc516ccfb3363db83e973092e632fdd/lib/bcg/bcgwidget.cpp#L49-L102)（均为 GPL-2.0-or-later）、[Qt 6.12.1 的缩放模糊](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/gui/painting/qimageeffects.cpp#L293-L317)（可选 LGPL-3.0-only）和 [axe-core 4.10.3 的图片背景测试](https://github.com/dequelabs/axe-core/blob/f49c1c49b5eafe1f8065e07c314f75968dd91333/test/checks/color/color-contrast.js#L219-L249)（MPL-2.0）。只采用交互和验证思路，使用 Qt 公开接口。
 
+## 字体与布局
+
+4.5.3 的[字体与布局](../使用说明.md#453-字体与布局)和背景共用学习库内的外观设置。原有配置默认使用原字体、原字号、常规布局和完整播放条。字体预设保存稳定标识，字号为逻辑像素增量，缺少对应字形时由系统回退。没有附带字体文件。
+
+- 阅读字体影响精听室的日中字幕、原文、译文、跟读和分词。假名跟随字号调整，重新计算分词区域和点击范围。[CaptionArea](../../src/reading453.py) 按播放区域宽度计算换行高度，过长时允许滚动。换句回顶，盲听仍按当前层级限制可见文字。预览使用示例，确认后才更新主窗。轮播只换图片时不刷新字体。
+- 紧凑模式压缩导航和页面留白。简洁模式将原有单句循环、逐句停和 A–B 放入更多菜单。关闭简洁模式时按原顺序移回，保留原控件和信号连接。沿用常规和最大化两种全屏路径，保持原有输入焦点和快捷键规则。
+- [回归](../../tests/test_appearance453.py)核对配置、预览、取消、应用、恢复、按键和学习位置。另在 Windows 用临时节目检查中日长句、假名、窄窗、宽窗和缩放。额外缩放由 Qt 环境变量模拟，未实测跨屏热插拔。
+
+先核对 [Haruna 1.4.0 字体与字号还原](https://github.com/KDE/haruna/blob/0b66f2f193c2ef95f8cfd13b3873e6c70dce776d/src/qml/Settings/SubtitlesSettings.qml#L122-L166)（GPL-3.0-or-later）、[Konsole 25.12.3 的字体预览](https://github.com/KDE/konsole/blob/cd42390ed23b2f5b56d54644c046a2fdb32c454c/src/widgets/EditProfileDialog.cpp#L841-L856)和 [VLC 3.0.21 精简视图](https://github.com/videolan/vlc/blob/dd8bfdbabe8ae3974ca3864ad3125879f523e3a2/modules/gui/qt/main_interface.cpp#L1127-L1198)（均为 GPL-2.0-or-later），参考 [Qt 6.8.3 快捷键与焦点测试](https://github.com/qt/qtbase/blob/c07c2d5a527a644d36e7853d55132ae38921682f/tests/auto/widgets/kernel/qshortcut/tst_qshortcut.cpp#L953-L1074)（可选 GPL-3.0-only）。只采用交互和测试思路。
+
 ## 核对方法
 
 [背景回归](../../tests/test_appearance450.py)用临时目录与合成图检查未选择时不扫描、坏图、预览后替换、取消、重启、切库和迟到任务。目录选择使用模拟返回值。Windows 窗口另用两张渐变图核对五个横幅、节目库缩略图、失效提示和恢复。升级与发布分别见[迁移测试](../../tests/test_migrate_install.py)和[隐私检查](../../tests/test_release_check.py)。
