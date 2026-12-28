@@ -170,6 +170,35 @@ class Desktop(library.Fixtures):
             w.tick()
             self.assertEqual(s.selected(),(4,))
 
+    def test_dictation_uses_single_cue_and_shared_activity_clock(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        w = self.w
+        self.s.smart.click()
+        self.assertEqual(w.passage.rows,(1,2,3))
+        state = w.lines.currentRow(),w.passage.rows,w.player.position()
+        activity = w.today.activity
+        activity.tick(leave=True)
+        marks = set(activity.marks)
+        w.open_dictation()
+        dialog = w.dictation_dialog
+        try:
+            self.wait_for(lambda: activity.playing and dialog.session.player.duration()>0)
+            self.assertEqual(dialog.session.player.duration(),1000)
+            self.assertFalse(w.player.isPlaying())
+            dialog.session.stop()
+            self.assertFalse(activity.playing)
+            activity.tick(leave=True)
+            QTest.keyClick(dialog.input,Qt.Key_A)
+            self.assertGreater(activity.read_until,activity.last)
+            dialog.replay.click()
+            self.wait_for(lambda: activity.playing)
+        finally:
+            dialog.reject()
+        self.assertFalse(activity.playing)
+        self.assertEqual(activity.marks,marks)
+        self.assertEqual((w.lines.currentRow(),w.passage.rows,w.player.position()),state)
+
     def test_pure_listening_covers_burned_in_subtitles_on_video(self):
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QImage, QColor, QPainter

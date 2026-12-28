@@ -1,6 +1,7 @@
 """Offline sentence boundaries and optional metadata in the existing card database."""
 import io
 import json
+import math
 import re
 import time
 import wave
@@ -55,16 +56,22 @@ class BoundaryRequest:
         return ()
 
 
-def clip(path, start, end):
+def clip(path, start, end, *, padding=True):
+    """Keep the existing context around bookmarks. Dictation uses only whole frames in the cue."""
     buf = io.BytesIO()
-    with wave.open(str(path),'rb') as src, wave.open(buf,'wb') as dest:
+    with wave.open(str(path),'rb') as src:
         rate = src.getframerate()
-        first = max(0,int((start-.22)*rate))
-        if first>=src.getnframes() or end<=start:
+        first = max(0, int((start-.22)*rate) if padding else math.ceil(start*rate))
+        last = int((end+.2)*rate) if padding else min(src.getnframes(), math.floor(end*rate))
+        if first>=src.getnframes() or end<=start or last<=first:
             raise ValueError('选段超出音频，请检查字幕偏移')
         src.setpos(first)
-        dest.setparams(src.getparams())
-        dest.writeframes(src.readframes(int((end+.2)*rate)-first))
+        data = src.readframes(last-first)
+        if not padding and len(data)!=(last-first)*src.getnchannels()*src.getsampwidth():
+            raise wave.Error('音频不完整')
+        with wave.open(buf,'wb') as dest:
+            dest.setparams(src.getparams())
+            dest.writeframes(data)
     return buf.getvalue()
 
 

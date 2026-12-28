@@ -155,9 +155,11 @@ class Today(QScrollArea):
         self.activity.tick(reading=True)
 
     def play_state(self,*_):
+        dialog = getattr(self.host, 'dictation_dialog', None)
+        players = self.players if dialog is None else (*self.players, dialog.session.player)
         self.activity.tick(playing=any(p.isPlaying() and p.mediaStatus() not in
             (QMediaPlayer.StalledMedia,QMediaPlayer.InvalidMedia,QMediaPlayer.EndOfMedia)
-            for p in self.players))
+            for p in players))
 
     def save(self,goals=None):
         if self.host.archiving or self.restored:
