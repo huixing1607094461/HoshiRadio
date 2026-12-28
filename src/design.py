@@ -36,7 +36,7 @@ QPushButton#go, QPushButton:checked {background:qlineargradient(x1:0,y1:0,x2:1,y
 QPushButton#go:hover {background:#433bb2}
 QPushButton#navTab {background:transparent;padding:10px 17px;color:#666a88;font-weight:600}
 QPushButton#navTab:hover, QPushButton#navTab:checked {background:#eeedfd;color:#504abf}
-QWidget#stationNav QPushButton#navTab {padding:8px 15px;background:transparent;color:#595f7e}
+QWidget#stationNav QPushButton#navTab {padding:8px 12px;background:transparent;color:#595f7e}
 QWidget#stationNav QPushButton#navTab:hover {background:#70ffffff;color:#4940ad}
 QWidget#stationNav QPushButton#navTab:checked {background:transparent;color:#5146bf}
 QPushButton#ghost {background:transparent;color:#525977}

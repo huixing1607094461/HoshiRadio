@@ -12,7 +12,8 @@
 | --- | --- | --- |
 | [整句工具](../src/sentence_ui.py) 与 [整句数据](../src/sentences.py) | 本机建议和独立确认的 AI 范围请求，按台词键与原文重新定位 | 收藏库 ranges361 保存关联、笔记及标难，drills361 记录评分当天的手动难句。见[规范](specs/sentences.md) |
 | [Today](../src/today_ui.py) 与 [Activity](../src/today.py) | 监听播放器状态与阅读操作，按日合并时段，首页读取最近课程和评分历史 | today360.sqlite3 单独保存时段、句键摘要、目标，随学习备份恢复。详见[今日学习](specs/today.md) |
-| [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
+| [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习、我的。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
+| [AccountPage](../src/account_ui.py) 与 [AuthService](../src/auth365.py) | 读取程序目录的可选公开配置，后台调用托管邮箱验证，界面用计时器处理结果与过期 | [会话](specs/account365.md) 只在内存持有。对话框关闭后不接纳迟到结果。账号不改变原学习库路径、B 站或讲解设置 |
 | [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
 | [VideoImport](../src/import_video.py) 与 [TaskCenter](../src/tasks353.py) | 选择导入模式、启停后台任务、接收阶段结果 | [recording.run](../src/recording.py) 处理识别，[断点模块](../src/resume353.py) 处理可恢复阶段 |
 | [Studio](../src/studio.py)、[Timing](../src/timing.py) 与 [字幕编辑](../src/subtitle_ui.py) | 播放器位置、台词时间、偏移、选句与回听 | `Studio.advance` 从毫秒换算为秒，`Timing.bounds` 应用偏移。查错时区分原时间、偏移和播放位置 |

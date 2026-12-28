@@ -13,6 +13,7 @@ INK = '#222644'
 IRIS = '#5752c6'
 GLYPHS = {
     'home': '2,11 12,3 22,11;5,9 5,21 10,21 10,15 14,15 14,21 19,21 19,9',
+    'person': '3,21 3,19 4,16 7,14 17,14 20,16 21,19 21,21',
     'shelf': '3,4 8,4 8,20 3,20 3,4;12,4 12,20;16,5 20,4 23,19 19,20 16,5',
     'play': '6,3 21,12 6,21 6,3',
     'pause': '8,5 8,19;16,5 16,19',
@@ -44,6 +45,8 @@ def icon(key, color=INK):
             p.drawPolyline(QPolygonF([QPointF(*map(float, pt.split(','))) for pt in stroke.split()]))
     if key == 'search':
         p.drawEllipse(QPointF(10,10),7.5,7.5)
+    if key == 'person':
+        p.drawEllipse(QPointF(12,6.5),4,4)
     if key == 'settings':
         for x,y in [(9,7),(15,17)]:
             p.drawEllipse(QPointF(x,y),2.3,2.3)

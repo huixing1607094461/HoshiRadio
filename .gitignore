@@ -54,6 +54,7 @@ timeline351.json
 
 # Local task state
 preferences353.json
+account-service.json
 asr353.json
 ocr353.json
 .hoshi-part-*/

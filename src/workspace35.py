@@ -23,6 +23,7 @@ from recording import HOME
 from passage import Passage, TranscriptList
 from studio_layout import StudioLayout
 from usage_ui362 import UsageDialog
+from account_ui import AccountPage
 
 
 class Workspace(StudioLayout):
@@ -57,7 +58,7 @@ class Workspace(StudioLayout):
         self.sections={
             'home': ('首页','home'), 'library': ('节目库','shelf'),
             'studio': ('精听室','wave'), 'search': ('搜台词','search'),
-            'review': ('收藏与复习','save'),
+            'review': ('收藏与复习','save'), 'account': ('我的','person'),
         }
         for name,(title,symbol) in self.sections.items():
             b=button(' '+title,lambda _,j=name:self.switch(j),'navTab',symbol)
@@ -70,7 +71,7 @@ class Workspace(StudioLayout):
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('3.6.2.2','tag')
+        version=label('3.6.5','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
@@ -126,8 +127,9 @@ class Workspace(StudioLayout):
         self.collection=ReviewPage(self)
         from today_ui import Today
         self.today=Today(self,HOME)
+        self.account_page=AccountPage(self,HOME)
         views=dict(home=self.today,library=self.shelf,studio=studio,
-                   search=self.shelf.search_page,review=self.collection)
+                   search=self.shelf.search_page,review=self.collection,account=self.account_page)
         for name in self.sections:
             views[name].setProperty('pageName',name)
             self.pages.addWidget(views[name])
@@ -277,6 +279,9 @@ class Workspace(StudioLayout):
             b.setIcon(icon(self.sections[j][1],IRIS if j==page else INK))
         if page=='review':
             self.collection.setFocus()
+        elif page=='account':
+            self.status.setText('学习数据保存在本机。放送部账号与 B 站登录相互独立。')
+            self.account_page.refresh()
         elif page=='search':
             self.status.setText('在例句库试听不会改变精听进度。双击台词可返回对应节目。')
             self.shelf.search_choices()
