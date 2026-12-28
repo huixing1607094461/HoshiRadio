@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.0.2'
+APP_VERSION = '4.1.0'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -80,7 +80,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.retired=False
         self.setWindowTitle(WINDOW_TITLE)
         self.cues={};self.wav=None;self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.layout35(Reader,completion)
+        self.layout35(Reader,completion,APP_VERSION)
         self.ai_usage = UsageStore(self.study_home)
         self.rows=[];self.events=queue.Queue();self.tasks=queue.Queue();self.stop=threading.Event()
         self.desk=NoteDesk(self)
@@ -260,9 +260,10 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.teaching.flush()
         self.account_page.shutdown()
         self.end_session()
+        # Clearing the source can synchronously emit positionChanged(0).
+        self.retired=True
         self.silence();self.player.setSource(QUrl());self.stop.set();self.generation+=1
         self.shelf.stop_preview()
-        self.retired=True
         self.timer.stop()
         self.today.timer.stop()
         QApplication.instance().removeEventFilter(self.playback_keys)

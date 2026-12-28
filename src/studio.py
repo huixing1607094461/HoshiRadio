@@ -141,6 +141,7 @@ class Studio(Timing):
         i=self.lines.row(item)
         if i in self.cues and self.wav and (self.streaming or self.start.isEnabled()):self.seek(int(self.bounds(i)[0]*1000))
     def advance(self,pos):
+        if self.retired:return
         if not self.track.isSliderDown():self.track.setValue(pos)
         self.timecode.setText(clock(pos)+' / '+clock(self.player.duration()))
         if self.segment:

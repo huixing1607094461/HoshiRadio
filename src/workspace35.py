@@ -28,7 +28,7 @@ from account_ui import AccountPage
 
 
 class Workspace(StudioLayout):
-    def layout35(self,reader_type,completion):
+    def layout35(self,reader_type,completion,app_version):
         self.study_home=self.study_home or HOME
         if QApplication.style().objectName().lower()!='fusion':
             QApplication.setStyle('Fusion')
@@ -73,14 +73,14 @@ class Workspace(StudioLayout):
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('4.0.2','tag')
-        version.setFixedHeight(24)
+        self.version_tag=label(app_version,'tag')
+        self.version_tag.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
         identity=QHBoxLayout()
         identity.addWidget(Emblem())
         identity.addWidget(label('絵星☆放送部','brand'))
-        identity.addWidget(version)
+        identity.addWidget(self.version_tag)
         identity.addStretch()
         header.addLayout(identity,1)
         header.addWidget(self.navigation)

@@ -3,6 +3,7 @@ from functools import lru_cache
 from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
+from random import choice
 import sqlite3
 import time
 
@@ -223,7 +224,10 @@ class ReviewPage(QWidget):
         self.occurrence.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.occurrence.setMinimumContentsLength(8)
         self.occurrence.setToolTip('切换同一词条下的收藏例句，每句独立复习')
-        v.addWidget(self.occurrence)
+        self.occurrence.setAccessibleName('选择同词例句')
+        self.random_example = button('随机换例',self.choose_random,'ghost')
+        self.random_example.setToolTip('换到另一个匹配的收藏例句，不改变复习进度')
+        row(v,self.occurrence,self.random_example).setStretch(0,1)
         self.answer = QTextBrowser()
         self.answer.setStyleSheet('QTextBrowser{background:white;border:none;padding:0}')
         self.answer.setOpenLinks(False)
@@ -432,6 +436,7 @@ class ReviewPage(QWidget):
         self.stop()
         self.list.blockSignals(True)
         self.list.clear()
+        self.scenes = {}
         studying = self.mode==review.STUDY
         self.catalog.setVisible(not studying)
         self.study_box.setVisible(studying)
@@ -446,27 +451,34 @@ class ReviewPage(QWidget):
         rows = self.rows if not self.focus_group else [r for r in self.rows if r["id"] in self.focus_group[1]]
         if self.mode==review.HARD:
             rows = [r for r in rows if r['id'] in self.hard_ids]
-        for i,r in enumerate(review.matches(rows,self.mode,self.search.text(),now,only_words)):
+        # Apply search before grouping so the count, dropdown and random choice agree.
+        query = self.search.text()
+        if self.mode in (0,1) and not self.focus_group:
+            if query:
+                rows = list(review.matches(rows,0,query,now))
+            self.scenes = review.groups(rows) if query else self.groups
+            if self.mode==1:
+                rows = (preferred_row if preferred_row in group else group[0] for group in self.scenes.values())
+        else:
+            rows = review.matches(rows,self.mode,query,now,only_words)
+        for i,r in enumerate(rows):
+            if r['id']==preferred:
+                index = i
+            self.ids.append(r['id'])
+            self.list.addItem('')
+            if self.mode==1:
+                self.book_item(i,r)
+                continue
             if only_words:
                 text = f"{i+1:02d}    {r['word']}"
             elif self.mode==3 or self.focus_group:
                 text = f'听力练习  {i+1:02d}' if r['lesson']!='manual' else f'文字练习  {i+1:02d}'
-            elif self.mode==1:
-                n = len(self.groups[review.key(r)])
-                if preferred_row and review.key(preferred_row)==review.key(r):
-                    r = preferred_row
-                text = f"{r['base'] or r['word']}    ·    {n} 句"
-                if r['meaning']:
-                    text += '    ·    '+r['meaning']
             else:
                 text = '词   '+r['word'] if r['word'] else '句   '+r['line']
                 if r['word'] and r['lesson']!='manual':
                     text += '    ·    '+r['line']
-            if r['id']==preferred:
-                index = i
-            self.ids.append(r['id'])
-            self.list.addItem(text.replace('\n',' '))
             item = self.list.item(i)
+            item.setText(text.replace('\n',' '))
             if self.mode!=3 and not self.focus_group:
                 state = learning_state(r['days'],r['due'])
                 item.setIcon(self.badges[state])
@@ -496,6 +508,16 @@ class ReviewPage(QWidget):
             self.selected_id = self.card = None
             self.display()
 
+    def book_item(self, index, r):
+        count = len(self.scenes[review.key(r)])
+        text = f"{r['base'] or r['word']}    ·    {count} 句"
+        if r['meaning']:
+            text += '    ·    '+r['meaning']
+        item = self.list.item(index)
+        item.setText(text.replace('\n',' '))
+        item.setToolTip(text)
+        item.setIcon(self.badges[learning_state(r['days'],r['due'])])
+
     def program(self, r):
         if r['lesson']=='manual':
             return '手动讲解'
@@ -511,19 +533,32 @@ class ReviewPage(QWidget):
         try:
             self.card = self.db.execute('SELECT * FROM cards WHERE id=?',(card_id,)).fetchone()
             if self.mode==1 and self.card:
-                self.ids[self.list.currentRow()] = card_id
+                index = self.list.currentRow()
+                if self.ids[index]!=card_id:
+                    self.ids[index] = card_id
+                    self.book_item(index,self.card)
             self.selected_id = card_id
             self.display()
         except (OSError,sqlite3.Error):
             self.host.status.setText('无法读取这张卡片，请重新进入收藏页')
 
     def choose_example(self, index):
-        if index>=0 and self.db is not None:
-            other = self.occurrence.itemData(index)
-            if self.mode!=1 and other in self.ids:
-                self.list.setCurrentRow(self.ids.index(other))
-            else:
-                self.load_card(other)
+        if index<0 or self.db is None or not self.card or self.focus_group:
+            return
+        other = self.occurrence.itemData(index)
+        if not any(r['id']==other for r in self.scenes.get(review.key(self.card),())):
+            return
+        if self.mode==1:
+            self.load_card(other)
+        elif self.mode==0 and other in self.ids:
+            self.list.setCurrentRow(self.ids.index(other))
+
+    def choose_random(self):
+        if self.mode!=1 or self.db is None or not self.card:
+            return
+        candidates = [i for i in range(self.occurrence.count()) if self.occurrence.itemData(i)!=self.selected_id]
+        if candidates:
+            self.occurrence.setCurrentIndex(choice(candidates))
 
     def display(self):
         r = self.card
@@ -543,6 +578,7 @@ class ReviewPage(QWidget):
         self.source.clear()
         self.cover_title.setToolTip('')
         self.source.setToolTip("")
+        self.random_example.hide()
         self.occurrence.hide()
         self.occurrence.blockSignals(True)
         self.occurrence.clear()
@@ -621,8 +657,8 @@ class ReviewPage(QWidget):
             delay.show()
             b.setEnabled(True)
             delay.setText(review.delay_text(*review.schedule(r['days'],grade)))
-        group = self.groups.get(review.key(r),[])
-        if len(group)>1 and self.mode in (0,1):
+        group = self.scenes.get(review.key(r),[])
+        if len(group)>1:
             self.occurrence.blockSignals(True)
             self.occurrence.clear()
             for i,example in enumerate(group,1):
@@ -631,11 +667,18 @@ class ReviewPage(QWidget):
             self.occurrence.setCurrentIndex(self.occurrence.findData(r['id']))
             self.occurrence.blockSignals(False)
             self.occurrence.show()
+            self.random_example.setVisible(self.mode==1)
         def heading(title):
             return paragraph(title,IRIS,13,True)
         body = ''
+        detail,pairs = self.inflection(r['base']) if r['word'] and r['base'] else ('',[])
         if r['word']:
-            body += paragraph(r['word'],size=23,bold=True)
+            if self.mode==1:
+                body += heading('原形' if r['base'] else '收藏词条')
+                body += paragraph(r['base'] or r['word'],size=23,bold=True)
+                body += paragraph('收藏词形  ·  '+r['word'],size=17,bold=True)
+            else:
+                body += paragraph(r['word'],size=23,bold=True)
             body += paragraph('    '.join(x for x in (r['kana'],r['pos']) if x),'#6b718f',13)
             meaning = r['meaning']
             if not meaning:
@@ -644,7 +687,13 @@ class ReviewPage(QWidget):
                 meaning = ('词典参考  ·  '+hits[0][2].splitlines()[0] if hits and hits[0][2]
                            else '暂无中文释义，可结合例句回忆。')
             body += paragraph(meaning)
-            body += heading('收藏原句')
+            if self.mode==1:
+                phrase = review.collocation(r,self.tokenizer or self.host.tokenizer)
+                if phrase:
+                    body += heading('句中搭配')+paragraph(phrase)
+                body += heading('收藏原句  ·  '+self.source.text())
+            else:
+                body += heading('收藏原句')
         body += paragraph(r['line'],size=17,bold=True)+paragraph(r['zh'],'#555b80')
         note = '' if r['note']=='等待讲解…' else r['note']
         anchor,memo,hard = sentences.details(self.db,r['id'])
@@ -671,9 +720,11 @@ class ReviewPage(QWidget):
         if note:
             body += heading('句子讲解')+paragraph(note)
         if r['word'] and r['base']:
-            body += heading('原形  ·  '+r['base'])
-            detail,pairs = self.inflection(r['base'])
+            if self.mode!=1:
+                body += heading('原形  ·  '+r['base'])
             if pairs:
+                if self.mode==1:
+                    body += heading('活用参考')
                 body += paragraph(detail,'#717692',13)
                 body += '<table width="100%" cellpadding="3" cellspacing="1">'
                 for name,text in pairs:
@@ -725,13 +776,17 @@ class ReviewPage(QWidget):
 
     def inflection(self, base):
         try:
+            from sudachipy import Dictionary
+            from sudachipy.errors import SudachiError
+        except ImportError:
+            return '',[]
+        try:
             if self.tokenizer is None:
-                import sudachipy
-                self.tokenizer = self.host.tokenizer or sudachipy.Dictionary().tokenizer()
+                self.tokenizer = self.host.tokenizer or Dictionary().tokenizer()
             for part in self.tokenizer.tokenize(base):
                 if part.dictionary_form()==base:
                     return forms(base,part.part_of_speech())
-        except (ImportError,OSError,RuntimeError):
+        except (ImportError,OSError,RuntimeError,ValueError,SudachiError):
             pass
         return '',[]
 

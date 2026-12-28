@@ -3,6 +3,7 @@ from random import shuffle
 import sentences
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from examples352 import norm, word_key
 
 GRADES = ('忘记了', '有点难', '记住了', '很简单')
@@ -135,6 +136,98 @@ def entries(db):
 
 def key(card):
     return word_key(card['word'], card['base'], card['pos']) if card['word'] else ''
+
+
+@lru_cache(maxsize=1)
+def _dictionary():
+    # Cache only the local dictionary, never a transcript or a card.
+    import sudachipy
+    return sudachipy.Dictionary()
+
+
+def _predicate_end(parts, index):
+    """Include inflections and short て/で auxiliaries, excluding sentence-final particles."""
+    end = index + 1
+    while end < len(parts):
+        part = parts[end]
+        if part.part_of_speech()[0] == '助動詞' or part.dictionary_form() == 'ない':
+            end += 1
+        elif (part.surface() in ('て', 'で') and end + 1 < len(parts)
+              and parts[end + 1].dictionary_form() in ('いる', 'ある', 'くれる', 'しまう', 'みる', 'おく', 'くださる')):
+            end += 2
+        else:
+            break
+    return end
+
+
+def collocation(card, tokenizer=None) -> str:
+    """Return one short, verbatim phrase anchored to the saved surface, or nothing."""
+    try:
+        word, line = card['word'], card['line']
+    except (KeyError, IndexError, TypeError):
+        return ''
+    if not isinstance(word, str) or not isinstance(line, str) or not 0 < len(word) < 18 or len(line) > 256:
+        return ''
+    start = line.find(word)
+    if start < 0 or line.find(word, start + 1) >= 0:
+        return ''
+    try:
+        from sudachipy.errors import SudachiError
+    except ImportError:
+        return ''
+    try:
+        if tokenizer is None:
+            tokenizer = _dictionary().tokenizer()
+        parts = list(tokenizer.tokenize(line))
+    except (ImportError, OSError, RuntimeError, ValueError, SudachiError):
+        return ''
+    selected = [i for i, p in enumerate(parts) if p.begin() < start + len(word) and p.end() > start]
+    if not selected:
+        return ''
+    first, last = selected[0], selected[-1]
+    head = parts[first]
+    if head.begin() != start or parts[last].end() != start + len(word):
+        return ''
+    base = card['base'] if 'base' in card.keys() else ''
+    kana = card['kana'] if 'kana' in card.keys() else ''
+    label = card['pos'] if 'pos' in card.keys() else ''
+    expected = {'名词': '名詞', '代词': '代名詞', '动词': '動詞', '形容词': '形容詞',
+                '形容动词词干': '形状詞', '连体词': '連体詞', '副词': '副詞'}
+    if label and (not isinstance(label, str) or expected.get(label.split(' · ')[0]) != head.part_of_speech()[0]):
+        return ''
+    if base and base not in (word, head.dictionary_form(), head.normalized_form()):
+        return ''
+    if kana and (not isinstance(kana, str) or norm(kana) != norm(''.join(parts[k].reading_form() for k in selected))):
+        return ''
+
+    # Require two lexical heads, joined directly or by a single case/topic particle.
+    pos = [p.part_of_speech() for p in parts]
+    nouns = ('名詞', '代名詞')
+    predicates = ('動詞', '形容詞', '形状詞')
+    found = set()
+    for i in range(max(0, first - 2), min(first + 1, len(parts) - 1)):
+        j = i + 1
+        if (pos[i][0] in nouns and pos[j][0] == '助詞' and j + 1 < len(parts)
+                and parts[j].surface() in ('を', 'が', 'に', 'へ', 'で', 'と', 'から', 'まで', 'は', 'も', 'の')):
+            link = parts[j].surface()
+            j += 1
+            if pos[j][0] not in (nouns if link == 'の' else predicates):
+                continue
+        elif not ((pos[i][0] in ('形容詞', '連体詞') and pos[j][0] in nouns)
+                  or ((pos[i][0] == '副詞' or pos[i][0] == '形容詞' and pos[i][-1].startswith('連用形'))
+                      and pos[j][0] in predicates)):
+            continue
+        if first not in (i, j) or first == i and first != last:
+            continue
+        left = i - 1 if i and pos[i - 1][0] == '接頭辞' else i
+        end = _predicate_end(parts, j) if pos[j][0] in predicates else j + 1
+        if last >= end or end - j > 6 or pos[end - 1][-1].startswith(('連用形', '未然形', '仮定形')):
+            continue
+        phrase = line[parts[left].begin():parts[end - 1].end()]
+        if (len(phrase) <= 18 and not any(p.is_oov() for p in parts[left:end])
+                and phrase == ''.join(p.surface() for p in parts[left:end])):
+            found.add(phrase)
+    return found.pop() if len(found) == 1 else ''
 
 
 def groups(rows):
