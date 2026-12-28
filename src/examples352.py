@@ -9,10 +9,11 @@ import wave
 from knowledge430 import CHANGED, Index, lines, norm, owner, source
 import knowledge431 as notes
 from knowledge432 import parse as parse_contraction
+from knowledge433 import Catalog
 from language import RULES, patterns
 import sentences
 
-SCOPES = ('全部内容', '日语台词', '中文字幕', '语法表达', '声优与角色', '我的收藏',
+SCOPES = ('全部内容', '日语台词', '中文字幕', '语法表达', '声优、角色与歌曲', '我的收藏',
           '生词', '语法', '表达', '台词', notes.SINGLE, notes.PASSAGE, notes.MEMO)
 STATES = {
     '已收藏': '#ffedaf', '学习中': '#d8eaff', '待加强': '#ffdbde', '已掌握': '#cdf2de'
@@ -115,26 +116,27 @@ def surface(raw, normalized, needle, query):
 
 
 class Matcher:
-    def __init__(self, query, forms, scope, terms):
+    def __init__(self, query, forms, scope, terms, *, entity=None):
         self.scope = scope
         self.query = query.strip()
         self.needle = norm(query)
         self.bases = set()
-        self.aliases = []
+        self.aliases = None
+        self.names_only = entity is not None or scope == 4
         self.grammar = set()
         self.analyzer = None
         expanded = forms and scope not in (2, 3, 4, 7)
+        self.contraction = None
+        if (scope == 4 or scope == 0 and expanded) and len(self.needle) >= 2 and terms:
+            catalog = terms if isinstance(terms, Catalog) else Catalog(terms)
+            self.aliases = catalog.lookup(query, entity)
+            if self.names_only and self.aliases:
+                # A selected name must constrain every source before the result limit.
+                return
         self.contraction = parse_contraction(query) if expanded else None
         if self.contraction:
             self.needle = self.contraction.needle
             self.query = self.query.lstrip('～~〜').strip()
-        if (scope == 4 or scope == 0 and expanded) and len(self.needle) >= 2:
-            for _, kind, name, roman, other in terms:
-                if kind not in ('角色', '声优', '用户'):
-                    continue
-                names = (name, roman, *other.split('|'))
-                if any(self.needle == norm(x) for x in names):
-                    self.aliases.extend((norm(x), name) for x in names if len(norm(x)) >= 2)
         if scope in (3, 7) or scope == 0 and expanded and not self.contraction:
             key = grammar_key(query)
             for _, title, hint, _ in RULES:
@@ -164,6 +166,13 @@ class Matcher:
                         self.bases = {norm(first.dictionary_form()), norm(first.normalized_form())} - {'', '*'}
 
     def match(self, jp, zh, normalized=None):
+        if self.aliases:
+            result = self.aliases.match(jp, zh)
+            if result or self.names_only:
+                return result
+        return self.ordinary(jp, zh, normalized)
+
+    def ordinary(self, jp, zh, normalized=None):
         text, chinese = normalized or (norm(jp), norm(zh))
         if not self.needle:
             return None
@@ -176,9 +185,6 @@ class Matcher:
             if self.analyzer:
                 return self.contraction.match(jp, self._parts(jp))
             return None
-        for alias, name in self.aliases:
-            if alias in text or alias in chinese:
-                return '人名', alias, name
         if self.grammar or self.bases:
             tokens = self.tokens(jp)
             if self.grammar and (rule := self.rule(tokens)):
@@ -189,10 +195,22 @@ class Matcher:
                         return '词形', spelling, '原形  '+base
         return None
 
+    def record(self, jp, zh, fields, kind):
+        if self.aliases:
+            result = self.aliases.match(jp, '\n'.join((zh, *fields)))
+            if result or self.names_only:
+                return result
+        if not self.needle or any(self.needle in norm(x) for x in fields):
+            return kind, self.query, ''
+        return self.ordinary(jp, zh)
+
     def evidence(self, kind, term, extra=''):
         if not self.needle:
             return {}
-        label = {'词形': '词形关联', '口语': '口语关联', '语法': '语法关联', '人名': '别名关联'}.get(kind)
+        if self.aliases and kind in ('日语', '中文', '人名', '歌曲'):
+            label = '原文命中' if kind in ('日语', '中文') else '别名关联'
+            return dict(relation=label, reason=extra)
+        label = {'词形': '词形关联', '口语': '口语关联', '语法': '语法关联'}.get(kind)
         if not label or self.needle in norm(term):
             return dict(relation='原文命中')
         return dict(relation=label, reason=extra)
@@ -249,7 +267,8 @@ def _transcripts(entries, track, matcher, stop):
         if not data:
             continue
         rows = data.rows
-        candidates = (matcher.contraction.candidates(data) if matcher.contraction and matcher.analyzer
+        candidates = (matcher.contraction.candidates(data)
+                      if matcher.contraction and matcher.analyzer and not matcher.aliases
                       else data.candidates(matcher.needle if literal else ''))
         for i in candidates:
             if stop.is_set():
@@ -294,12 +313,10 @@ def _explanations(category, entries, track, notebook, positions, matcher, stop):
                 i = rows[0] if rows else -1
                 jp = notes.original(item.anchor)
                 zh = data.rows[i][3] if rows and category == notes.SINGLE else item.translation
-                kind, term, reason = '讲解', matcher.query, ''
-                if matcher.needle and matcher.needle not in norm(item.note):
-                    matched = matcher.match(jp, zh)
-                    if not matched:
-                        continue
-                    kind, term, reason = matched
+                matched = matcher.record(jp, zh, (item.note,), '讲解')
+                if not matched:
+                    continue
+                kind, term, reason = matched
                 a, b = (data.rows[i][0], data.rows[rows[-1]][1]) if rows else (0, 0)
                 version = ''
                 if category == notes.SINGLE:
@@ -324,12 +341,10 @@ def _saved(records, entries, track, matcher, stop, database, positions, memos=No
                 and isinstance(card['id'], int) and card['id'] > 0
                 and all(isinstance(x, str) for x in (jp, zh, *fields))):
             continue
-        kind, term, reason = '收藏', matcher.query, ''
-        if matcher.needle and not any(matcher.needle in norm(x) for x in fields):
-            matched = matcher.match(jp, zh)
-            if not matched:
-                continue
-            kind, term, reason = matched
+        matched = matcher.record(jp, zh, fields, '收藏')
+        if not matched:
+            continue
+        kind, term, reason = matched
         evidence = matcher.evidence(kind, term, reason)
         entry = entries.get(lesson)
         data = track(lesson) if entry else None
@@ -356,7 +371,7 @@ def _saved(records, entries, track, matcher, stop, database, positions, memos=No
 
 
 def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=300, restricted=False,
-           *, index=None, warnings=None):
+           *, index=None, warnings=None, entity=None):
     """Apply the program filter to every source, then interleave distinct kinds of results."""
     if stop.is_set() or limit <= 0 or not norm(query) and scope < 5:
         return
@@ -390,7 +405,9 @@ def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=30
             pass
         return {}
 
-    matcher = Matcher(query, forms, scope, terms)
+    matcher = Matcher(query, forms, scope, terms, entity=entity)
+    if entity is not None and not matcher.aliases:
+        return
     streams = []
     if scope in (0, 1, 2, 3, 4, 7, 9):
         streams.append(_transcripts(entries, track, matcher, stop))

@@ -16,6 +16,7 @@ from courses import scan, programs
 from design import button, label, panel, row, Choice, Check
 from examples352 import SCOPES, search, clip, norm, validate
 from knowledge430 import Index
+from knowledge433 import Catalog
 from twilight import icon, IRIS
 
 
@@ -146,6 +147,7 @@ class ExampleRoom:
     def build_search(self):
         self.search_index = Index(self.home)
         self.search_db = None
+        self.term_rows = self.catalog = None
         self.search_page = QWidget()
         page = QVBoxLayout(self.search_page)
         page.setContentsMargins(12, 8, 12, 4)
@@ -183,7 +185,7 @@ class ExampleRoom:
             button('搜索', self.search, 'go')).setStretch(0, 1)
         self.scope.currentIndexChanged.connect(self.scope_changed)
         self.text.textChanged.connect(self.query_changed)
-        self.program.currentIndexChanged.connect(self.query_changed)
+        self.program.currentIndexChanged.connect(lambda: self.query_changed(keep_entity=True))
         self.forms.toggled.connect(self.query_changed)
         body = QHBoxLayout()
         body.setSpacing(14)
@@ -191,7 +193,16 @@ class ExampleRoom:
         left, column = panel(14, 8)
         body.addWidget(left, 11)
         self.count_hits = label('0', 'tag')
-        row(column, label('搜索结果', 'head'), self.count_hits, None, label('双击定位原句、选段或试听存档', 'hint'))
+        self.hit_hint = label('双击定位原句、选段或试听存档', 'hint')
+        self.entity = Choice()
+        self.entity.setAccessibleName('按对象筛选')
+        self.entity.setAccessibleDescription('选择单个对象时，只显示能区分的匹配。选「全部对象」可查看共用称呼。')
+        self.entity.setPlaceholderText('词库已更新，请重选对象')
+        self.entity.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.entity.setFixedWidth(352)
+        self.entity.hide()
+        self.entity.currentIndexChanged.connect(self.search)
+        row(column, label('搜索结果', 'head'), self.count_hits, None, self.hit_hint, self.entity)
         self.hits = QListWidget()
         self.hits.setItemDelegate(ExampleDelegate(self.hits))
         self.hits.setUniformItemSizes(True)
@@ -237,13 +248,36 @@ class ExampleRoom:
     def scope_changed(self, scope):
         self.forms.setEnabled(scope not in (2, 3, 4))
         hints = ('搜索台词、生词、语法、人名、讲解或笔记', '例如 食べた、楽しい',
-                 '输入中文字幕中的词语', '例如 ～てみる、～てしまう', '输入姓名、译名或昵称')
+                 '输入中文字幕中的词语', '例如 ～てみる、～てしまう', '输入姓名、昵称、译名或歌名')
         self.text.setPlaceholderText(hints[scope] if scope < 5 else f'可留空，浏览「{SCOPES[scope]}」')
         self.query_changed()
 
-    def query_changed(self, *_):
+    def set_entities(self, choices=None):
+        selected = self.entity.currentData() if choices is not None else None
+        # Keep a removed choice invalid, even on a second Enter, until the user chooses again.
+        filtered = selected is not None or self.entity.count() > 0 and self.entity.currentIndex() != 0
+        invalid = choices is not None and filtered and selected not in choices
+        with QSignalBlocker(self.entity):
+            self.entity.clear()
+            if choices is not None and (len(choices) > 1 or filtered):
+                self.entity.addItem(f'全部对象（{len(choices)}）' if choices else '全部对象')
+                for key in choices:
+                    title = ' · '.join(key)
+                    self.entity.addItem(title, key)
+                    self.entity.setItemData(self.entity.count()-1, '<p>'+escape(title)+'</p>', Qt.ToolTipRole)
+                index = choices.index(selected)+1 if selected in choices else 0
+                self.entity.setCurrentIndex(-1 if invalid else index)
+        title = self.entity.currentText() or self.entity.placeholderText()
+        self.entity.setToolTip('<b>'+escape(title)+'</b><br>'+self.entity.accessibleDescription())
+        self.entity.setVisible(bool(self.entity.count()))
+        self.hit_hint.setVisible(not self.entity.count())
+        return not invalid
+
+    def query_changed(self, *_, keep_entity=False):
         if self.result_set or not self.stop_btn.isHidden():
-            self.stopped_search()
+            self.stopped_search(keep_entity=True)
+        if not keep_entity:
+            self.set_entities()
         self.empty_hits.setText('按回车开始搜索')
         self.message.setText('按回车或点击「搜索」查看当前条件的结果。')
 
@@ -256,7 +290,7 @@ class ExampleRoom:
                 self.program.addItem(entry['title'], entry['folder'].name)
             self.program.setCurrentIndex(max(0, self.program.findData(previous)))
         if previous != self.program.currentData():
-            self.query_changed()
+            self.query_changed(keep_entity=True)
 
     def find_examples(self, phrase):
         self.host.switch('search')
@@ -274,7 +308,7 @@ class ExampleRoom:
         self.buffer.close()
         self.buffer.setData(b'')
 
-    def stopped_search(self, *, keep=False):
+    def stopped_search(self, *, keep=False, keep_entity=False):
         # Queued result batches may already be on the GUI thread's event queue.
         running = not self.stop_btn.isHidden()
         self.run_id += 1
@@ -282,6 +316,9 @@ class ExampleRoom:
         self.stop_preview()
         self.stop_btn.hide()
         if not keep:
+            if not keep_entity:
+                self.set_entities()
+                self.term_rows = self.catalog = None
             self.result_set = []
             self.hits.clear()
             self.count_hits.setText('0')
@@ -297,25 +334,38 @@ class ExampleRoom:
             return
         phrase = self.text.text().strip()
         scope = self.scope.currentIndex()
-        self.stopped_search()
+        self.stopped_search(keep_entity=True)
         if not phrase and scope < 5:
             self.message.setText('请输入关键词，或选择「我的收藏」及其下方的分类直接浏览。')
             self.text.setFocus()
             return
+        forms = self.forms.isEnabled() and self.forms.isChecked()
+        terms = ()
+        if scope == 4 or scope == 0 and forms:
+            # The worker retains this immutable snapshot even if the local glossary is reloaded.
+            rows = tuple(tuple(row) for row in self.host.terms.rows)
+            if self.term_rows != rows:
+                self.catalog = Catalog(rows)
+                self.term_rows = rows
+            terms = self.catalog
+            if not self.set_entities(terms.choices(phrase)):
+                self.message.setText('词库已变化，请重新选择对象。')
+                self.empty_hits.setText('请在右上方重选对象。')
+                return
         self.stopped = threading.Event()
         self.search_db = self.host.db_path
         self.message.setText('正在搜索当前学习库…')
         self.empty_hits.setText('搜索中…')
         self.stop_btn.show()
-        args = (self.run_id, phrase, self.forms.isEnabled() and self.forms.isChecked(), scope,
-                self.program.currentData(), tuple(self.host.terms.rows), self.search_db, self.stopped)
+        args = (self.run_id, phrase, forms, scope, self.program.currentData(), terms,
+                self.search_db, self.stopped, self.entity.currentData())
         try:
             threading.Thread(target=self.lookup, args=args, daemon=True).start()
         except RuntimeError:
             self.stopped_search()
             self.message.setText('搜索暂时无法启动，请稍后重试。')
 
-    def lookup(self, seq, phrase, forms, scope, program, terms, db, stop):
+    def lookup(self, seq, phrase, forms, scope, program, terms, db, stop, entity):
         chunk = []
         warnings = []
         total = 0
@@ -327,7 +377,7 @@ class ExampleRoom:
             if program:
                 groups = [e for e in groups if any(v['folder'].name == program for v in e.get('variants', [e]))]
             for match in search(groups, phrase, forms, stop, scope, terms, db,
-                                restricted=bool(program), index=self.search_index, warnings=warnings):
+                                restricted=bool(program), index=self.search_index, warnings=warnings, entity=entity):
                 if stop.is_set():
                     return
                 chunk.append(match)
@@ -370,7 +420,9 @@ class ExampleRoom:
         self.count_hits.setText(str(len(self.result_set)))
         if msg:
             self.stop_btn.hide()
-            self.empty_hits.setText(msg if '无法读取' in msg else '没有匹配的资料，试试更短的关键词或其他节目。')
+            empty = ('没有能区分的匹配，选「全部对象」可查看共用称呼。' if self.entity.currentData()
+                     else '没有匹配的资料，试试更短的关键词或其他节目。')
+            self.empty_hits.setText(msg if '无法读取' in msg else empty)
         if msg and self.result_set:
             types = Counter(hit.category for hit in self.result_set)
             msg += '  ·  ' + '  '.join(f'{name} {n}' for name, n in types.items())
@@ -403,6 +455,7 @@ class ExampleRoom:
                 '<p>用日语或中文联查台词、生词、语法和表达。也可以选择一期节目缩小范围。</p>'
                 '<h3>含变形与口语</h3><p>搜「食べる」找「食べた」，搜「てしまう」找「ちゃう」。取消勾选后再搜，可只看原文命中。</p>'
                 '<h3>～てみる</h3><p>选择「语法表达」，对照前后文。</p>'
+                '<h3>声优、角色与歌曲</h3><p>用昵称或歌名搜索。一个名称对应多个对象时，可在结果上方筛选。</p>'
                 '<h3>讲解与笔记</h3><p>选「单句讲解」「选段讲解」或「个人笔记」可留空浏览，双击回到原句或完整选段。</p>')
             return
         self.kind.setText(hit.category)
