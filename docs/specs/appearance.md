@@ -12,6 +12,18 @@
 
 开发前核对 [Gwenview 25.04.3 的缩放和方向](https://github.com/KDE/gwenview/blob/5c5fb0973378eeeb3a7bb075b69523e7d4504a8f/lib/document/loadingdocumentimpl.cpp#L295-L323) 与 [Plasma 6.5.5 的预览](https://github.com/KDE/plasma-workspace/blob/cd778dd9ea49c2c3076204201e87eb881d4a7abd/wallpapers/image/imagepackage/contents/ui/config.qml#L63-L94)（均为 GPL-2.0-or-later）、[PowerToys 的路径检查](https://github.com/microsoft/PowerToys/blob/b38c64175f0ecc5efeabb1cc4baf5c2c9e4d0980/src/modules/MouseWithoutBorders/App/Class/LocalPathLease.cs#L267-L326)（MIT）和 [KConfigWidgets 6.15.0 应用前的测试](https://github.com/KDE/kconfigwidgets/blob/a3502de493098d692a8c87e5d1ec896c9842334f/autotests/kconfigdialog_unittest.cpp#L355-L379)（LGPL-2.0-or-later）。借鉴交互与测试边界，复用已有 Qt 依赖。
 
+## 轮播方式
+
+4.5.1 的[轮播设置](../使用说明.md#451-轮播方式)随当前学习库保存。原来的单图设置默认顺序，启动与定时都关闭。
+
+- 顺序按文件名忽略大小写排列，同名再按原名排序。从当前位置往后找，到末尾回到开头。随机时打乱其他候选。两种方式均跳过损坏的文件，逐一尝试，最后才试当前图。没有可用图时暂用固定彩羽，停止计时，保留配置。
+- 启动换图只在加载已选目录时前进一次。定时间隔可选 1、5、10、15、30 或 60 分钟。由主窗口的单次 QTimer 发起后台读取，成功后重新计时。仅当选择改变才自动写回。启动换图保存失败时重新读取上次选图。定时保存失败时若原图仍可用则保持原图，下一次再试。
+- 点「外观」暂停倒计时并取消在途读取。预览、停止和选项都等点「应用」才生效。取消恢复剩余时间。切库和关窗丢弃旧任务。换图只重绘宽幅背景，音视频、字幕选择和未提交输入沿用原状态。
+
+[回归](../../tests/test_appearance451.py)覆盖顺序、随机、单图、失效项、暂停、停止和迟到任务。用合成节目缩短定时器，核对播放源、进度、编辑框文字和光标。完整分钟间隔按定时器设置核对。
+
+参考 [Plasma 6.5.5 的单次计时](https://github.com/KDE/plasma-workspace/blob/cd778dd9ea49c2c3076204201e87eb881d4a7abd/wallpapers/image/plugin/imagebackend.cpp#L38-L50)、[Gwenview 25.04.3 的播放顺序](https://github.com/KDE/gwenview/blob/5c5fb0973378eeeb3a7bb075b69523e7d4504a8f/lib/slideshow.cpp#L68-L130)、[Kodi 21.2 的坏图跳过](https://github.com/xbmc/xbmc/blob/d1a1d48c3cb3722d39264ffdd8132f755ffecd27/xbmc/pictures/GUIWindowSlideShow.cpp#L434-L487)（均为 GPL-2.0-or-later）和 [AndroidX Media 1.6.1 的随机边界测试](https://github.com/androidx/media/blob/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/ShuffleOrderTest.java#L32-L125)（Apache-2.0）。沿用 Qt 定时器与原有图片读取流程，未复制外部代码。
+
 ## 核对方法
 
 [背景回归](../../tests/test_appearance450.py)用临时目录与合成图检查未选择时不扫描、坏图、预览后替换、取消、重启、切库和迟到任务。目录选择使用模拟返回值。Windows 窗口另用两张渐变图核对五个横幅、节目库缩略图、失效提示和恢复。升级与发布分别见[迁移测试](../../tests/test_migrate_install.py)和[隐私检查](../../tests/test_release_check.py)。
