@@ -8,6 +8,7 @@ import wave
 
 from knowledge430 import CHANGED, Index, lines, norm, owner, source
 import knowledge431 as notes
+from knowledge432 import parse as parse_contraction
 from language import RULES, patterns
 import sentences
 
@@ -96,10 +97,21 @@ class Hit:
     rows: tuple[int, ...] = ()
     anchor: tuple[tuple[str, str], ...] = ()
     depth: str = ''
+    relation: str = ''
+    reason: str = ''
 
 
 def grammar_key(s):
     return norm(s).strip('〜~… ')
+
+
+def surface(raw, normalized, needle, query):
+    """Keep the original spelling for a normalized kana or width match."""
+    if query in raw:
+        return query
+    start = normalized.find(needle)
+    part = raw.strip()[start:start+len(needle)]
+    return part if norm(part) == needle else query
 
 
 class Matcher:
@@ -111,14 +123,19 @@ class Matcher:
         self.aliases = []
         self.grammar = set()
         self.analyzer = None
-        if scope in (0, 4) and len(self.needle) >= 2:
+        expanded = forms and scope not in (2, 3, 4, 7)
+        self.contraction = parse_contraction(query) if expanded else None
+        if self.contraction:
+            self.needle = self.contraction.needle
+            self.query = self.query.lstrip('～~〜').strip()
+        if (scope == 4 or scope == 0 and expanded) and len(self.needle) >= 2:
             for _, kind, name, roman, other in terms:
                 if kind not in ('角色', '声优', '用户'):
                     continue
                 names = (name, roman, *other.split('|'))
                 if any(self.needle == norm(x) for x in names):
                     self.aliases.extend((norm(x), name) for x in names if len(norm(x)) >= 2)
-        if scope in (0, 3, 7):
+        if scope in (3, 7) or scope == 0 and expanded and not self.contraction:
             key = grammar_key(query)
             for _, title, hint, _ in RULES:
                 if ((scope == 7 and not self.needle)
@@ -138,7 +155,7 @@ class Matcher:
             except (ImportError, OSError, RuntimeError, ValueError, SudachiError):
                 self.grammar.clear()
                 return
-            if forms:
+            if forms and not self.contraction:
                 parts = self._parts(self.query)
                 if parts and all(p.part_of_speech()[0] in ('助動詞', '助詞')
                                  or p.dictionary_form() in ('いる', 'ない', 'しまう') for p in parts[1:]):
@@ -151,9 +168,14 @@ class Matcher:
         if not self.needle:
             return None
         if self.scope != 2 and self.needle in text and not (self.scope == 3 and self.grammar):
-            return '日语', self.query, ''
+            return '日语', surface(jp, text, self.needle, self.query), ''
         if self.scope not in (1, 3) and self.needle in chinese:
-            return '中文', self.query, ''
+            return '中文', surface(zh, chinese, self.needle, self.query), ''
+        if self.contraction:
+            # Do not broaden a specific auxiliary query to every use of the verb.
+            if self.analyzer:
+                return self.contraction.match(jp, self._parts(jp))
+            return None
         for alias, name in self.aliases:
             if alias in text or alias in chinese:
                 return '人名', alias, name
@@ -162,10 +184,18 @@ class Matcher:
             if self.grammar and (rule := self.rule(tokens)):
                 return rule
             if self.bases:
-                for surface, normalized, base, _ in tokens:
-                    if norm(base) in self.bases or norm(normalized) in self.bases:
-                        return '词形', surface, '原形  '+base
+                for spelling, lemma, base, _ in tokens:
+                    if norm(base) in self.bases or norm(lemma) in self.bases:
+                        return '词形', spelling, '原形  '+base
         return None
+
+    def evidence(self, kind, term, extra=''):
+        if not self.needle:
+            return {}
+        label = {'词形': '词形关联', '口语': '口语关联', '语法': '语法关联', '人名': '别名关联'}.get(kind)
+        if not label or self.needle in norm(term):
+            return dict(relation='原文命中')
+        return dict(relation=label, reason=extra)
 
     def rule(self, tokens):
         for _, _, part, title, hint, _ in patterns(tokens):
@@ -219,7 +249,9 @@ def _transcripts(entries, track, matcher, stop):
         if not data:
             continue
         rows = data.rows
-        for i in data.candidates(matcher.needle if literal else ''):
+        candidates = (matcher.contraction.candidates(data) if matcher.contraction and matcher.analyzer
+                      else data.candidates(matcher.needle if literal else ''))
+        for i in candidates:
             if stop.is_set():
                 return
             a, b, jp, zh, note, key = rows[i]
@@ -243,7 +275,8 @@ def _transcripts(entries, track, matcher, stop):
                 seen.add(duplicate)
                 yield Hit(entry, i, a, b, jp, zh, kind, term,
                           rows[i-1][2] if i else '', rows[i+1][2] if i+1 < len(rows) else '',
-                          extra, note=note, category=category, key=key, identity=(data.stamp,))
+                          extra, note=note, category=category, key=key, identity=(data.stamp,),
+                          **matcher.evidence(kind, term, extra))
 
 
 def _explanations(category, entries, track, notebook, positions, matcher, stop):
@@ -261,12 +294,12 @@ def _explanations(category, entries, track, notebook, positions, matcher, stop):
                 i = rows[0] if rows else -1
                 jp = notes.original(item.anchor)
                 zh = data.rows[i][3] if rows and category == notes.SINGLE else item.translation
-                kind, term = '讲解', matcher.query
+                kind, term, reason = '讲解', matcher.query, ''
                 if matcher.needle and matcher.needle not in norm(item.note):
                     matched = matcher.match(jp, zh)
                     if not matched:
                         continue
-                    kind, term, _ = matched
+                    kind, term, reason = matched
                 a, b = (data.rows[i][0], data.rows[rows[-1]][1]) if rows else (0, 0)
                 version = ''
                 if category == notes.SINGLE:
@@ -274,7 +307,8 @@ def _explanations(category, entries, track, notebook, positions, matcher, stop):
                 extra = '  ·  '.join(filter(None, (version, item.depth, item.at)))
                 yield Hit(entry, i, a, b, jp, zh, kind, term, extra=extra, sound=bool(rows),
                           category=category, key=key, rows=rows, anchor=item.anchor,
-                          note=item.note, depth=item.depth, identity=(data.stamp, item))
+                          note=item.note, depth=item.depth, identity=(data.stamp, item),
+                          **matcher.evidence(kind, term, reason))
 
 
 def _saved(records, entries, track, matcher, stop, database, positions, memos=None):
@@ -290,8 +324,13 @@ def _saved(records, entries, track, matcher, stop, database, positions, memos=No
                 and isinstance(card['id'], int) and card['id'] > 0
                 and all(isinstance(x, str) for x in (jp, zh, *fields))):
             continue
-        if matcher.needle and not (any(matcher.needle in norm(x) for x in fields) or matcher.match(jp, zh)):
-            continue
+        kind, term, reason = '收藏', matcher.query, ''
+        if matcher.needle and not any(matcher.needle in norm(x) for x in fields):
+            matched = matcher.match(jp, zh)
+            if not matched:
+                continue
+            kind, term, reason = matched
+        evidence = matcher.evidence(kind, term, reason)
         entry = entries.get(lesson)
         data = track(lesson) if entry else None
         i = data.locations.get((a, b, jp), -1) if data else -1
@@ -304,16 +343,16 @@ def _saved(records, entries, track, matcher, stop, database, positions, memos=No
             i = rows[0] if rows else -1
             if rows:
                 a, b = data.rows[i][0], data.rows[rows[-1]][1]
-            yield Hit(entry, i, a, b, jp, zh, '笔记', matcher.query, card=card['id'],
+            yield Hit(entry, i, a, b, jp, zh, '笔记', term, card=card['id'],
                       sound=bool(card['size']), note=memo, category=notes.MEMO,
                       key=anchor[0][0] if anchor else '', rows=rows, anchor=anchor,
-                      identity=(data.stamp if rows else None, database, tuple(card), (raw, memo)))
+                      identity=(data.stamp if rows else None, database, tuple(card), (raw, memo)), **evidence)
             continue
-        yield Hit(entry, i, a, b, jp, zh, '收藏', matcher.query,
+        yield Hit(entry, i, a, b, jp, zh, '收藏', term,
                   extra='  ·  '.join(dict.fromkeys(x for x in fields[:4] if x)),
                   card=card['id'], sound=bool(card['size']), note=fields[-1],
                   category=_category(card), key=data.rows[i][5] if i >= 0 else '',
-                  identity=(data.stamp if i >= 0 else None, database, tuple(card)))
+                  identity=(data.stamp if i >= 0 else None, database, tuple(card)), **evidence)
 
 
 def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=300, restricted=False,

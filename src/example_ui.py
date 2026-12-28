@@ -86,6 +86,8 @@ def sentence_range(hit):
 
 def hit_title(hit):
     parts = [hit.category]
+    if hit.relation:
+        parts.append(hit.relation)
     if hit.category in ANNOTATIONS:
         parts.append(sentence_range(hit))
         if hit.depth:
@@ -169,9 +171,11 @@ class ExampleRoom:
         self.program.setMinimumContentsLength(8)
         self.program.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.program.setMaximumWidth(195)
-        self.forms = Check('含变形')
+        self.forms = Check('含变形与口语')
         self.forms.setChecked(True)
-        self.forms.setToolTip('例如搜索「食べた」，也能找到「食べる」「食べない」。')
+        self.forms.setToolTip('搜「食べる」也能找到「食べた」，「てしまう」和「ちゃう」可以互查。\n'
+                              '取消勾选后重新搜索，「全部内容」「日语台词」「台词」只查原文。\n'
+                              '「语法」保留语法规则和词形匹配，不展开口语。')
         self.scope.setAccessibleName('搜索范围')
         self.program.setAccessibleName('按节目筛选')
         self.text.setAccessibleName('搜索关键词')
@@ -397,7 +401,7 @@ class ExampleRoom:
             self.context_view.setHtml(
                 '<h2>在节目和收藏里找例句</h2>'
                 '<p>用日语或中文联查台词、生词、语法和表达。也可以选择一期节目缩小范围。</p>'
-                '<h3>食べる</h3><p>勾选「含变形」，查找不同活用。</p>'
+                '<h3>含变形与口语</h3><p>搜「食べる」找「食べた」，搜「てしまう」找「ちゃう」。取消勾选后再搜，可只看原文命中。</p>'
                 '<h3>～てみる</h3><p>选择「语法表达」，对照前后文。</p>'
                 '<h3>讲解与笔记</h3><p>选「单句讲解」「选段讲解」或「个人笔记」可留空浏览，双击回到原句或完整选段。</p>')
             return
@@ -405,13 +409,19 @@ class ExampleRoom:
         at = stamp(hit.start) if hit.end > hit.start else ''
         self.location.setText('   ·   '.join(filter(None, (at, sentence_range(hit)))))
         source = origin(hit)
+        tags = [hit.category]
+        if hit.relation and not hit.reason.startswith(hit.relation):
+            tags.append(hit.relation)
         if hit.category in ANNOTATIONS:
-            tags = [hit.category, hit.extra, source]
-        else:
-            tags = [hit.category, source] if hit.card else [hit.category, hit.kind, source]
+            tags.append(hit.extra)
+        elif not hit.card and not hit.relation.startswith(hit.kind):
+            tags.append(hit.kind)
+        tags.append(source)
         chunks = [f'<b style="color:#6455bf">{escape(hit.entry["display_title"])}</b>',
                   '<p style="color:#6055b2">' + escape('  ·  '.join(dict.fromkeys(filter(None, tags)))) + '</p>']
-        if hit.extra and hit.category not in ANNOTATIONS:
+        if hit.reason:
+            chunks.append('<p style="color:#6055b2;white-space:pre-wrap">'+marked(hit.reason, hit.match)+'</p>')
+        if hit.extra and hit.extra != hit.reason and hit.category not in ANNOTATIONS:
             chunks.append('<p style="color:#6055b2">'+marked(hit.extra, hit.match)+'</p>')
         if hit.before:
             chunks.append('<p style="color:#787e9d">前句　'+escape(hit.before)+'</p>')
