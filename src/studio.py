@@ -169,7 +169,7 @@ class Studio(Timing):
     def context(self,i):
         return {**self.reader.context(i),'中文字幕OCR':self.ocrline.text() if i==self.lines.currentRow() else (self.zh[i] if 0<=i<len(self.zh) else ''),'可能相关的词条':[r[:4] for r in self.matches(i)]}
     def dictionary(self):
-        d=QDialog(self);d.resize(850,560);d.setWindowTitle('LoveLive! 词库')
+        d=QDialog(self);d.resize(850,560);d.setWindowTitle('企划词库')
         layout=QVBoxLayout(d);q=QLineEdit();q.setPlaceholderText('输入中文译名、日文、罗马音、昵称、声优或歌名…')
         g=Choice();g.addItems([self.group.itemText(i) for i in range(self.group.count())]);g.setCurrentText(self.group.currentText())
         bar=QHBoxLayout();bar.addWidget(g);bar.addWidget(q,1);layout.addLayout(bar)

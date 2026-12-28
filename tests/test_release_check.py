@@ -35,6 +35,7 @@ class DistributionFiles(unittest.TestCase):
                             '--cpu', '--from-dir', str(source), '--out', str(out)], check=True)
             for name in licenses:
                 self.assertEqual((out / name).read_bytes(), (repo / name).read_bytes(), name)
+            self.assertEqual((out / 'assets/terms.json').read_bytes(), b'fixture')
             self.assertEqual(personal.read_bytes(), b'existing words')
 
 

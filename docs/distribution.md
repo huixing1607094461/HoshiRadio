@@ -1,6 +1,6 @@
 # 4.0.0 开源准备与第三方分发清单
 
-核查日期为 2026-12-28。初查基线为提交 `bde3b16` 与 3.6.5.2 Windows 测试构建，补录词条复核基线为 `183d1b6`。项目自有源码及 386 条基础释义采用 [MIT 许可](../LICENSE)，第三方代码、数据、模型和二进制各按相应条款处理。按[开发计划](roadmap.md)，**源码公开前须处理仓库中的待核实项，4.0.4 公开测试前还须按新包重新验收。**
+2026-12-28 以提交 `bde3b16` 与 3.6.5.2 Windows 测试构建初查，以 `183d1b6` 核对莲之空。2026-12-29 以 `42b4fdb` 核对虹咲并补入两组企划词条。项目自有源码及 386 条基础释义采用 [MIT 许可](../LICENSE)，第三方代码、数据、模型和二进制各按相应条款处理。按[开发计划](roadmap.md)，**源码公开前须处理仓库中的待核实项，4.0.4 公开测试前还须按新包重新验收。**
 
 | 范围 | 核查结果 |
 | --- | --- |
@@ -15,7 +15,7 @@
 | 对象与来源 | 现有许可和分发位置 | 公开前需补齐 |
 | --- | --- | --- |
 | [系统音频环回](../src/audio.py) | 早期版本记录指向 [RoseSI 的 app/audio.py](https://github.com/VeillessRose/Live-interpreter/blob/b50244d8ad75db176cd8ed67051b3c4819df788f/app/audio.py)。提取环回功能并精简配置和采集模式。现版源码与早期版本哈希一致。 | 仓库与测试包均有 [RoseSI 贡献者的 MIT 声明](../src/RoseSI-LICENSE.txt)，后续分发保留全文。 |
-| [专名词库](../assets/terms.json)、[LICENSE-DATA](../assets/LICENSE-DATA) | 仓库及包均有。音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。筛选、整合名称与读音并补充别名等，详见[数据与许可](使用说明.md#数据与许可)。 | 随包保留作者、来源、许可链接和改动说明。已核对[莲之空六条补录记录](#莲之空补录词条)，其余成员与别名的出处、各项公开使用范围仍需复核。 |
+| [专名词库](../assets/terms.json)、[LICENSE-DATA](../assets/LICENSE-DATA) | 原 3,808 条中的 LoveLive! 音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名与改动说明。另行整理的 [BanG Dream! 与偶像大师](#新增企划词条)沿用同一文件。 | 保留[随包说明](../notices/HoshiRadio.txt)。已核对[莲之空六条](#莲之空补录词条)和[虹咲角色与声优](#虹咲角色与声优)。继续复核其余来源及各项公开使用范围，新包另验。 |
 | `assets/ja-zh.sqlite3` | 仓库及包均有。来自 EDRDG 的 JMdict 及 Y1Z 的 [Tomoshi v2026-11-16](https://github.com/tomoshi-app/tomoshi-dict-data/releases/tag/v2026-11-16)。改编数据库使用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 | 保留[词典署名与改编说明](../notices/日汉词典-CC-BY-SA-4.0.txt)。更新数据时同步来源、版本、改动与相同方式共享声明。 |
 | `assets/日中词典.txt` | 仓库及包均有，[精读模块](../src/practice.py)使用的基础释义表，3.1 开发时从常见词形整理短释义，386 条与当时形成的文本逐行相符。作者于 2026-12-28 确认采用 MIT。 | 随附项目版权和许可声明。与后续引入的扩展词典分开，排除用户自定义词库。 |
 | `assets/rainbow-feather.png`、`assets/HoshiRadio.ico` | 仓库及包均有，ICO 也嵌入程序。原始彩羽图由项目作者原创，借助图像生成工具改编为 3.5.4.4 背景，3.5.5.3 再由背景改编图标。已与生成记录核对 PNG，ICO 的 17 个尺寸与制作输出一致。 | 作者于 2026-12-28 允许本项目公开分发两份改编素材。保留[素材说明](../notices/HoshiRadio.txt)，图片不在 MIT 授权内。见[品牌资源](构建与资源.md#windows-品牌资源)。 |
@@ -37,6 +37,49 @@
 早期制表脚本用 OpenCC 的 `t2s` 转换全名，保留与原名不同的结果。用 `opencc-python-reimplemented 0.1.7` 复核时，「沢」保持原样，第 176 条的「泽」来自手工补录。以上 13 个检索词用于[精听匹配](../src/study.py)和[搜台词](../src/examples352.py)。匹配后，[单句重识别](../src/Hasu.py)可用日文名作热词，[单句讲解与校对上下文](../src/studio.py)可包含前四列。
 
 [上游许可说明](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/README.md#license)明确将 CC BY 4.0 限于上游自有的数据选编等内容，未授予角色、名称等权利。官网用于核对姓名、读音与配音关系。公开分发前仍须复核名称使用范围。
+
+### 虹咲角色与声优
+
+第 180、181 条由早期制表脚本手工补入。[高咲侑](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/nijigasaki/yu-takasaki.yaml)和[矢野妃菜喜](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/hinaki-yano.yaml)在同版上游另有档案。[官网成员表](https://www.lovelive-anime.jp/nijigasaki/about_nijigasaki.php)确认「たかさき ゆう」与「やの ひなき」。这次仅给第 181 条原本空白的第四列补入「やのひなき」。
+
+- 「ゆうちゃん」「小侑」「ひなきちゃん」均为手填。[矢野妃菜喜访谈](https://febri.jp/topics/ll_nijigasaki2nd_7/)中的「侑ちゃん」与「ゆうちゃん」读音相符。[官方广播活动](https://www.lovelive-anime.jp/nijigasaki/live/live_detail.php?p=gasaraji_anigasaki)有「あぐぽん」「ひなきちゃん」的用例。早期脚本未注明取自哪个页面。「小侑」仅可确认是项目检索写法。
+- 其余 25 条姓名与罗马字对应[固定版成员表](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/members/Nijigaku.csv)的 12 行。第 160 条[優木せつ菜](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/nijigasaki/setsuna-yuki.yaml)保留楠木ともり（至 2023-03-31）和林鼓子（自 2023-04-01），便于查旧节目。
+- 下表覆盖 13 名角色和 14 名声优。括号外为脚本手填，括号内为全名转简体或按 CSV 空格取名所得，角色另取名字的简体。标 `*` 的词两种方式均得到。41 个手填词与 30 个自动生成词去重后共 66 个。「愛」「爱」「秀」只有一字，不触发别名扩展。
+
+| 序号、角色及检索词 | 序号、声优及检索词 |
+| --- | --- |
+| 180 高咲侑　ゆうちゃん、小侑 | 181 矢野妃菜喜　ひなきちゃん |
+| 145 上原歩夢　あゆむ、步梦（上原歩梦、歩夢、歩梦） | 146 大西亜玖璃　あぐぽん（亜玖璃） |
+| 148 中須かすみ　かすみ、霞霞、小霞（中须かすみ） | 149 相良茉優　[まゆち](https://www.animatetimes.com/news/details.php?id=1679307328)（相良茉优、茉優） |
+| 151 桜坂しずく　しずく、雫酱 | 152 前田佳織里　[かおりん](https://seigura.com/news/132763/)（前田佳织里、佳織里） |
+| 153 朝香果林　かりん、果林`*` | 154 久保田未夢　[みゆたん](https://iris.dive2ent.com/profile/detail.php?id=1000223)（久保田未梦、未夢） |
+| 156 宮下愛　あいさん（宫下爱、愛、爱） | 157 村上奈津実　[なっちゃん](https://www.animatetimes.com/news/details.php?id=1635314946)（奈津実） |
+| 158 近江彼方　かなた、彼方`*` | 159 鬼頭明里　[あかりん](https://seigura.com/news/166588/)（鬼头明里、明里） |
+| 160 優木せつ菜　せつ菜、せつな、雪菜（优木せつ菜） | 161 楠木ともり　[ともりる](https://seigura.com/senior/2975/) · 162 林鼓子　[ここちゃん](https://febri.jp/topics/nijigasaki_ova_3/)（鼓子） |
+| 163 エマ・ヴェルデ　エマ、艾玛 | 164 指出毬亜　[ちゅんるん](https://www.animatetimes.com/news/details.php?id=1582251614)（毬亜） |
+| 165 天王寺璃奈　りな、璃奈`*` | 166 田中ちえ美　[ちぇみー](https://seigura.com/magazine_books/159303/) |
+| 167 三船栞子　しおりこ、栞子`*` | 168 小泉萌香　[もえぴ](https://www.animatetimes.com/news/details.php?id=1614658431&p=2)（萌香） |
+| 170 ミア・テイラー　ミア、米娅 | 171 内田秀　[しゅうちゃん](https://www.animatetimes.com/news/details.php?id=1756363608&p=2)（秀） |
+| 172 鐘嵐珠　ランジュ、岚珠`*`（钟岚珠、嵐珠） | 173 法元明菜　[ほーみん](https://seigura.com/directory/80802/)（明菜） |
+
+声优栏的链接是称呼用例，包含原文用汉字、词库记读音的情况。中文检索写法与未标来源的昵称仍需另核，不能据此认定是官方译名。
+
+### 新增企划词条
+
+以下编号对应本轮 [terms.json](../assets/terms.json) 的位置。两组由项目另行选编，未采用 TakasakiInfo 数据。仅整理姓名、读音、团体、学校与检索变体，未收录人物简介、图像、音频或歌词。声优读音参考公开署名及事务所资料，部分为项目整理的检索读法。发布前仍须核对名称与数据的使用条件，不能套用自有代码的 MIT 或原词库的 CC BY 4.0。
+
+| 词条范围 | 本轮收录 | 核对依据 |
+| --- | --- | --- |
+| 3,809–3,825 BanG Dream! | 2 个企划条目、12 个团体或组合、3 所学校 | [企划官网](https://bang-dream.com/about/)、[艺人目录](https://bang-dream.com/artist/)、[角色资料](https://anime.bang-dream.com/avemujica/character/uika/) |
+| 3,826–3,915 | Poppin'Party、Afterglow、Pastel＊Palettes、Roselia、ハロー、ハッピーワールド！、Morfonica、RAISE A SUILEN、MyGO!!!!!、Ave Mujica 共 45 组角色与声优 | [演职员表](https://anime.bang-dream.com/bandorichan/staff-cast/)、[逐团角色读音](https://anime.bang-dream.com/bandorichan/character/poppinparty/)、[RAS 舞台名](https://anime.bang-dream.com/3rd/character/raise-a-suilen/)、[Ave Mujica 舞台名](https://bang-dream.com/artist/avemujica/) |
+| 3,916–3,920 | 夢限大みゅーたいぷ 5 名成员，按角色检索 | [成员](https://bang-dream.com/artist/yumemita/)、[读音](https://anime.bang-dream.com/bandorichan/character/yumemita/?member=yuno) |
+| 3,921–3,945 偶像大师 | 六个品牌相关的 11 个企划条目、13 个组合、1 所学校 | [品牌目录](https://idollist.idolmaster-official.jp/fortunetelling)、[组合与出演者](https://idolmaster-official.jp/live_event/idolworld2023/cast/)、[学园名簿](https://gakuen.idolmaster-official.jp/idol/) |
+| 3,946–3,970 | 765PRO ALLSTARS 13 人，双海亜美与双海真美共用一条下田麻美 | [官方名鉴](https://idollist.idolmaster-official.jp/search/detail/10001)编号 10001–10013 |
+| 3,971–4,006 | 灰姑娘女孩、百万现场、SideM 各选 6 人及其声优 | [灰姑娘女孩](https://a1p.jp/works/imas-cg/)、[百万现场](https://millionlive-anime.idolmaster-official.jp/character/)、[SideM](https://a1p.jp/works/imas-sidem/) |
+| 4,007–4,062 | 闪耀色彩 8 个组合的 28 人及其声优 | [组合与个人档案](https://shinycolors.idolmaster-official.jp/idol/)、[官方名鉴](https://idollist.idolmaster-official.jp/search/detail/50001) |
+| 4,063–4,094 | 学园偶像大师 14 名学生、2 名教职员及其声优 | [学生与出演者](https://idolmaster-official.jp/live_event/gkmas_3rdperiod/info/)、[十王邦夫](https://gakuen.idolmaster-official.jp/idol/kunio/)、[根緒亜紗里](https://gakuen.idolmaster-official.jp/idol/asari/) |
+
+人名去掉姓名间空格，读音统一为平假名。简称、简体写法和舞台名放在第五列，如「ポピパ」「高松灯」「ドロリス」「学マス」。声优可在多个企划中分别出现，同企划按姓名去重。各品牌收录范围不同，尚未覆盖全部成员、历任声优、别名和曲目。
 
 ## 构建与运行依赖
 

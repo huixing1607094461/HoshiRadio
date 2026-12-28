@@ -4,7 +4,7 @@
 
 ## 当前开发顺序
 
-2026-12-28 更新。当前基线为 3.6.5.2「手机号登录与账号安全」。4.0 先开源并邀请用户试用，4.1 和 4.2 再补做原 3.6.3、3.6.4 的学习功能。可查看[大版本范围](../AGENTS.md#开发计划)或直接查阅[37 个小版本的开发计划与验收示例](roadmap.md)。
+2026-12-29 更新。当前基线为 3.6.5.2「手机号登录与账号安全」。4.0 先开源并邀请用户试用，4.1 和 4.2 再补做原 3.6.3、3.6.4 的学习功能。可查看[大版本范围](../AGENTS.md#开发计划)或直接查阅[37 个小版本的开发计划与验收示例](roadmap.md)。
 
 | 版本或计划范围 | 功能 | 原计划与状态 |
 | --- | --- | --- |
@@ -26,6 +26,7 @@
 | 桌面升级、视频迁移与续学验收 | [启动与升级](使用说明.md#启动与升级) · [更新和回归](构建与资源.md#更新和回归) | [课程扫描](../src/courses.py) · [学习备份](../src/archive35.py) · [续学测试](../tests/test_library.py) |
 | 接手旧任务、判断能否发布 | [维护指令](../AGENTS.md) · [进度](progress.md) · [隐私检查](../AGENTS.md#隐私检查) | [变更记录](../CHANGELOG.md) · [构建与资源](构建与资源.md) |
 | 4.0.0 开源准备（尚未公开发布） | [自有源码与基础词表许可（MIT）](../LICENSE) · [第三方分发清单](distribution.md) | [发布检查工具](../scripts/check-release.py) · [隔离测试](../tests/test_release_check.py) |
+| 企划词库、读音和检索别名 | [使用说明](使用说明.md#企划词库) · [五列格式与验收](specs/terms.md) · [来源记录](distribution.md#虹咲角色与声优) | [内置数据](../assets/terms.json) · [读取与匹配](../src/study.py) · [回归测试](../tests/test_terms.py) |
 | 个人中心、账号隔离与手机绑定 | [账号规范](specs/account365.md) · [部署](构建与资源.md#365-账号部署) | [页面](../src/account_ui.py) · [切换](../src/account_flow365.py) · [本机库](../src/profiles365.py) · [认证](../src/auth365.py) · [账号测试](../tests/test_account365.py) · [切换测试](../tests/test_profiles365.py) |
 | 短信试用与限流 | [部署](构建与资源.md#3652-短信试用) · [接口](specs/auth3652.openapi.yaml) | [短信函数](../supabase/functions/hoshi-bind-sms/index.ts) · [限流](../supabase/migrations/202612280001_sms_budget.sql) · [账号测试](../tests/test_auth3652.py) · [界面测试](../tests/test_account_ui3652.py) |
 | 三栏精听室、全屏播放与分词 | [操作手册](使用说明.md#3621-三栏精听室) | [布局](../src/studio_layout.py) · [回归](../tests/test_studio_layout.py) |

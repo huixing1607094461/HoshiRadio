@@ -7,7 +7,7 @@ assets/rainbow-feather.png 与 assets/HoshiRadio.ico 由项目作者的原创彩
 作者已授权本项目公开分发这两份改编素材。上述 MIT 许可不涵盖图片。
 
 assets/ja-zh.sqlite3 为另行引入的扩展词典，来源与许可见 notices/日汉词典-CC-BY-SA-4.0.txt。
-assets/terms.json 的音乐及成员数据改编自 AuroraCaelum/TakasakiInfo，
+assets/terms.json 前 3,808 条中的 LoveLive! 音乐及成员数据改编自 AuroraCaelum/TakasakiInfo，
 在名称和读音筛选整合的基础上补充了别名及部分成员。
 上游版本见 https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c
 许可见 https://creativecommons.org/licenses/by/4.0/ 和 assets/LICENSE-DATA。
@@ -17,6 +17,20 @@ https://www.lovelive-anime.jp/hasunosora/member/12/
 https://www.lovelive-anime.jp/hasunosora/member/13/
 https://www.lovelive-anime.jp/hasunosora/member/14/
 简称和简体写法供检索使用。上游数据许可不包含对角色、名称或标志的授权。
+虹咲角色、声优及历任配音见 https://www.lovelive-anime.jp/nijigasaki/about_nijigasaki.php
+项目另行补入高咲侑、矢野妃菜喜及检索称呼，本次补全矢野妃菜喜的假名。
+
+以下两组专名由项目另行整理，姓名、读音、团体及配音关系参考各企划公开资料。
+BanG Dream!（第 3,809–3,920 条）
+https://bang-dream.com/artist/
+https://anime.bang-dream.com/bandorichan/staff-cast/
+https://anime.bang-dream.com/bandorichan/character/poppinparty/
+偶像大师 THE IDOLM@STER（第 3,921–4,094 条）
+https://idollist.idolmaster-official.jp/
+https://shinycolors.idolmaster-official.jp/idol/
+https://gakuen.idolmaster-official.jp/idol/
+项目整理了姓名空格、假名、简称和简体检索写法。部分称呼仅供查找，未经官方确认。
+上述两组未采用 TakasakiInfo 数据。相关名称与标志的权利归各权利人，项目与各企划无隶属关系。
 
 src/audio.py 的系统环回功能改编自 RoseSI 的 app/audio.py，精简了配置和其他采集模式。
 上游版本见 https://github.com/VeillessRose/Live-interpreter/tree/b50244d8ad75db176cd8ed67051b3c4819df788f
