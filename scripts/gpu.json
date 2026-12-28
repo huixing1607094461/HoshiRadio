@@ -1,0 +1,14 @@
+{
+  "gpu/cublas64_12.dll": "52ce5ba0ec5327d39be6021f0f9362d2ed4d64d7206f9b5afc06398d827b8e82",
+  "gpu/cublasLt64_12.dll": "71705a7cf0923f4ab034d0d2620bbfc989ff669ac3d79f868b7a7c597ca559c5",
+  "gpu/cudnn64_9.dll": "668200996003bba8806f55b02874f89950649b14e4a502a133831ce79c5c8214",
+  "gpu/cudnn_adv64_9.dll": "db7a08fa82c9b3aba9635b4b555d76a5424f5c6534596bca431ff7b39a330946",
+  "gpu/cudnn_cnn64_9.dll": "1b139b84a9bd2b350e6d3d60bd43b76240e93cbc3b652110f3a920861761442d",
+  "gpu/cudnn_engines_precompiled64_9.dll": "270cb1f0bb787bd7983589200576748d8996b18bb88c4b59a8dbb26d1c98b3c1",
+  "gpu/cudnn_engines_runtime_compiled64_9.dll": "81b59fa9703958363566af2dc285749479cc1eea297d85b6dbae2fe7855164a5",
+  "gpu/cudnn_engines_tensor_ir64_9.dll": "15b7100dd303a31d162c48b2a2f4b785044635853fc32f32f656e49338d93ebc",
+  "gpu/cudnn_ext64_9.dll": "ca3e124f685d7a75411122bd1d7b152a8503edc7fe8f3e35df805597904a0912",
+  "gpu/cudnn_graph64_9.dll": "45cce1360a8bb7d710fda82d535d63f5f8ee69e0e3a958f955a73dbae06e01f4",
+  "gpu/cudnn_heuristic64_9.dll": "332aaa33ed50034ed5f18d72aee4e035b26307910afa478eb0ec989207b6ee5d",
+  "gpu/cudnn_ops64_9.dll": "1c1911dd7c4489a288cfcc3ac3dbb36e86ac573e446008e65c3d692401ee1b3d"
+}

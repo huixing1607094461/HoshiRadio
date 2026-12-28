@@ -15,7 +15,7 @@
 | 对象与来源 | 现有许可和分发位置 | 公开前需补齐 |
 | --- | --- | --- |
 | [系统音频环回](../src/audio.py) | 早期版本记录指向 [RoseSI 的 app/audio.py](https://github.com/VeillessRose/Live-interpreter/blob/b50244d8ad75db176cd8ed67051b3c4819df788f/app/audio.py)。提取环回功能并精简配置和采集模式。现版源码与早期版本哈希一致。 | 仓库与测试包均有 [RoseSI 贡献者的 MIT 声明](../src/RoseSI-LICENSE.txt)，后续分发保留全文。 |
-| [专名词库](../assets/terms.json)、[LICENSE-DATA](../assets/LICENSE-DATA) | 原 3,808 条中的 LoveLive! 音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名与改动说明。另行整理的 [BanG Dream! 与偶像大师](#新增企划词条)沿用同一文件。 | 保留[随包说明](../notices/HoshiRadio.txt)。已核对[莲之空六条](#莲之空补录词条)和[虹咲角色与声优](#虹咲角色与声优)。继续复核其余来源及各项公开使用范围，新包另验。 |
+| [专名词库](../assets/terms.json)、[LICENSE-DATA](../assets/LICENSE-DATA) | 原 3,808 条中的 LoveLive! 音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名与改动说明。另行整理的 [BanG Dream! 与偶像大师](#新增企划词条)沿用同一文件。 | 保留[随包说明](../notices/HoshiRadio.txt)。已核对[莲之空六条](#莲之空补录词条)、[虹咲角色与声优](#虹咲角色与声优)和[三组补录角色与声优](#三组补录角色与声优)。继续复核其余来源及各项公开使用范围，新包另验。 |
 | `assets/ja-zh.sqlite3` | 仓库及包均有。来自 EDRDG 的 JMdict 及 Y1Z 的 [Tomoshi v2026-11-16](https://github.com/tomoshi-app/tomoshi-dict-data/releases/tag/v2026-11-16)。改编数据库使用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 | 保留[词典署名与改编说明](../notices/日汉词典-CC-BY-SA-4.0.txt)。更新数据时同步来源、版本、改动与相同方式共享声明。 |
 | `assets/日中词典.txt` | 仓库及包均有，[精读模块](../src/practice.py)使用的基础释义表，3.1 开发时从常见词形整理短释义，386 条与当时形成的文本逐行相符。作者于 2026-12-28 确认采用 MIT。 | 随附项目版权和许可声明。与后续引入的扩展词典分开，排除用户自定义词库。 |
 | `assets/rainbow-feather.png`、`assets/HoshiRadio.ico` | 仓库及包均有，ICO 也嵌入程序。原始彩羽图由项目作者原创，借助图像生成工具改编为 3.5.4.4 背景，3.5.5.3 再由背景改编图标。已与生成记录核对 PNG，ICO 的 17 个尺寸与制作输出一致。 | 作者于 2026-12-28 允许本项目公开分发两份改编素材。保留[素材说明](../notices/HoshiRadio.txt)，图片不在 MIT 授权内。见[品牌资源](构建与资源.md#windows-品牌资源)。 |
@@ -64,6 +64,25 @@
 
 声优栏的链接是称呼用例，包含原文用汉字、词库记读音的情况。中文检索写法与未标来源的昵称仍需另核，不能据此认定是官方译名。
 
+### 三组补录角色与声优
+
+2026-12-29 以 `c7136cf` 为基线核对第 182–195 条。早期制表所用的 [Aqours](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/members/Aqours.csv)、[Liella!](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/members/Liella.csv) 和 [μ’s](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/members/Muse.csv) 成员表与固定版一致，分别收录 9、11、9 组成员，不含下表七组。脚本读表后手工补入姓名，第四列留空。本次复用同版 TakasakiInfo 档案，去掉 `names.kana` 中的空格补齐读音。第五列保留早期脚本用 OpenCC `t2s` 转换全名后排除原名的结果，9 个简体写法仅供检索。
+
+- 第 182–185 条对照 [Saint Snow 名单](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/artists/saint-snow.yaml)与[官网出演表](https://www.lovelive-anime.jp/uranohoshi/sp_saintsnow1st.php)，第 186–189 条对照 [Sunny Passion 名单](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/artists/sunny-passion.yaml)与[官网出演表](https://www.lovelive-anime.jp/yuigaoka/live/sp_1stlive/)。两组角色的假名另见[动画角色与声优表](https://www.animatetimes.com/tag/details.php?id=14436)。
+- 第 190–195 条对照 [A-RISE 名单](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/artists/a-rise.yaml)与[发行方日英署名](https://catalog.bandainamcomusiclive.co.jp/release/62812/)，沿用原词库的「μ’s」筛选范围。第 191 条保留当年署名「桜川めぐ」，对应上游档案中的 `former` 写法，与 [现名「櫻川めぐ」](https://www.s-inc.jp/megu-sakuragawa)读音相同。
+
+| 序号及角色档案 | 读音 | 检索词 | 序号及声优档案 | 读音 | 检索词 |
+| --- | --- | --- | --- | --- | --- |
+| 182 [鹿角聖良](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/aqours/sarah-kazuno.yaml) | かづのせいら | 鹿角圣良 | 183 [田野アサミ](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/asami-tano.yaml) | たのあさみ | 空 |
+| 184 [鹿角理亞](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/aqours/leah-kazuno.yaml) | かづのりあ | 鹿角理亚 | 185 [佐藤日向](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/hinata-sato.yaml) | さとうひなた | 空 |
+| 186 [柊摩央](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/liella/mao-hiiragi.yaml) | ひいらぎまお | 空 | 187 [結木ゆな](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/yuna-yuuki.yaml) | ゆうきゆな | 结木ゆな |
+| 188 [聖澤悠奈](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/liella/yuna-hijirisawa.yaml) | ひじりさわゆうな | 圣泽悠奈 | 189 [吉武千颯](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/chihaya-yoshitake.yaml) | よしたけちはや | 吉武千飒 |
+| 190 [綺羅ツバサ](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/muse/tsubasa-kira.yaml) | きらつばさ | 绮罗ツバサ | 191 [桜川めぐ](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/megu-sakuragawa.yaml) | さくらがわめぐ | 空 |
+| 192 [統堂英玲奈](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/muse/erena-todo.yaml) | とうどうえれな | 统堂英玲奈 | 193 [松永真穂](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/maho-matsunaga.yaml) | まつながまほ | 空 |
+| 194 [優木あんじゅ](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/muse/anju-yuki.yaml) | ゆうきあんじゅ | 优木あんじゅ | 195 [大橋歩夕](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/ayuru-ohashi.yaml) | おおはしあゆる | 大桥歩夕 |
+
+上游将 14 个读音标为 `established`，按通行读法收录。另核对《声優グランプリ》的[田野アサミ](https://seigura.com/directory/831/)、[佐藤日向](https://seigura.com/directory/40132/)、[結木ゆな](https://seigura.com/directory/80972/)、[吉武千颯](https://seigura.com/directory/80856/)、[櫻川めぐ](https://seigura.com/directory/57842/)、[大橋歩夕](https://seigura.com/directory/320/)条目。上游数据选编沿用 [CC BY 4.0 的署名和适用范围](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/README.md#license)，名称使用范围仍待复核。
+
 ### 新增企划词条
 
 以下编号对应本轮 [terms.json](../assets/terms.json) 的位置。两组由项目另行选编，未采用 TakasakiInfo 数据。仅整理姓名、读音、团体、学校与检索变体，未收录人物简介、图像、音频或歌词。声优读音参考公开署名及事务所资料，部分为项目整理的检索读法。发布前仍须核对名称与数据的使用条件，不能套用自有代码的 MIT 或原词库的 CC BY 4.0。
@@ -95,7 +114,11 @@
 | Qt 模块分别核对 | pyside6-essentials、PySide6-Addons、shiboken6。检查所用版本的 LGPL、GPL 或商业条款，尤其是下述插件。 |
 | NVIDIA 专有条款 | nvidia-cublas-cu12、nvidia-cudnn-cu12。逐个核对实际复制的 DLL。 |
 
-测试包 EXE 内能看到 CTranslate2、tokenizers、tqdm 等模块。当前 `notices/` 缺少这三项的独立同名声明，应连同包内 `.dist-info` 核对是否已有完整版权、许可证、NOTICE 和源码获取说明，缺项补齐。测试包还包含 `playwright/driver/node.exe`，需保留 Node.js 和 Playwright 驱动自身的许可。
+2026-12-29 复核 Windows 测试包。采用 [pip-licenses 的许可文件核对思路](https://github.com/raimon49/pip-licenses#with-license-file)，直接核对锁定环境的包文件和发行目录。CTranslate2、tokenizers 的 wheel 中未找到许可文本，按对应标签补入 [CTranslate2 4.9.4](https://github.com/OpenNMT/CTranslate2/blob/v4.9.4/LICENSE) 的 [MIT 声明](../notices/ctranslate2-LICENSE)和 [tokenizers 0.23.3](https://github.com/huggingface/tokenizers/blob/v0.23.3/LICENSE) 的 [Apache-2.0 全文](../notices/tokenizers-LICENSE)。[tqdm 声明](../notices/tqdm-LICENCE)取自 4.70.2 的 wheel，含 MIT 及 MPL-2.0 告知，仍需核对[对应源码](https://pypi.org/project/tqdm/4.70.2/#files)的提供方式。
+
+Playwright 1.66.1 的 `driver/LICENSE`（含 Node.js）及 `driver/package/` 下的 LICENSE、NOTICE、ThirdPartyNotices.txt 与旧测试包逐件比对一致。新包还需复核驱动的嵌套声明和原生依赖。
+
+faster-whisper 1.2.1 的 `assets/silero_vad_v6.onnx` 也随包存在，独立于下面的模型清单。本地 wheel 的模型与[上游文件](https://github.com/SYSTRAN/faster-whisper/blob/65882eee9f5cdbeeb2d877f1131d48cf241b327d/faster_whisper/assets/silero_vad_v6.onnx)的 Git blob 均为 `9febab9bc0aa5ae2b27e69243d813427212bfb36`。[转换记录](https://github.com/SYSTRAN/faster-whisper/pull/1373)说明基于 Silero VAD 6.0 重建。保留 [Silero](../notices/silero-vad-LICENSE) 和 [faster-whisper](../notices/faster-whisper-LICENSE) 的 MIT 声明。
 
 ### Windows 包的重点检查项
 
@@ -112,7 +135,7 @@
 | 文件 | 证据与待办 |
 | --- | --- |
 | `model/` 下 5 个转写文件 | [faster-whisper-large-v3-turbo 模型卡](https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo)标 MIT，另有 [OpenAI Whisper 声明](../notices/Whisper.txt)。记录实际下载修订号，核对转换权重、分词器和配置文件各自的声明。 |
-| PP-OCRv4 检测与识别 ONNX | 来自 [rapidocr-onnxruntime 1.4.4](https://pypi.org/project/rapidocr-onnxruntime/1.4.4/) 的 wheel。软件包标 Apache-2.0，需继续追溯 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 原始权重和转换文件的发布条件。 |
+| PP-OCRv4 检测与识别 ONNX | 来自 [rapidocr-onnxruntime 1.4.4](https://pypi.org/project/rapidocr-onnxruntime/1.4.4/) 的 wheel。两个文件的 SHA-256 与 [RapidOCR 固定版清单](https://github.com/RapidAI/RapidOCR/blob/7273a2a8f96ec140036b21888f7256e4d035078f/python/rapidocr/default_models.yaml#L312-L330) 中的检测及识别模型相符。[上游声明](https://github.com/RapidAI/RapidOCR/blob/7273a2a8f96ec140036b21888f7256e4d035078f/python/MODEL_LICENSES.md#L143-L170)涵盖转换后的模型，适用 Apache-2.0。分发时保留[模型声明](../notices/RapidOCR-models-LICENSE.txt)、[许可全文](../notices/tokenizers-LICENSE)与[来源及转换说明](../notices/HoshiRadio.txt)。字典和字体单独核对。 |
 | `Kim_Vocal_2.onnx` | [下载镜像](https://huggingface.co/aaatmy/uvr-mdx-net-onnx)及[作者讨论](https://github.com/KimberleyJensen/kmdx-net_music-source-separation/issues/3)不足以确认该权重可随本项目再分发。取得明确依据前建议公开包排除此文件，保留按需导入或关闭分离功能的路径。 |
 
 ## 发布验收

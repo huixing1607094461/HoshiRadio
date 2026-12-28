@@ -24,7 +24,10 @@ class DistributionFiles(unittest.TestCase):
                 (source / name).parent.mkdir(exist_ok=True)
                 (source / name).write_bytes(b'fixture')
             licenses = ('LICENSE', 'notices/HoshiRadio.txt', 'src/RoseSI-LICENSE.txt',
-                        'assets/LICENSE-DATA', 'notices/日汉词典-CC-BY-SA-4.0.txt')
+                        'assets/LICENSE-DATA', 'notices/日汉词典-CC-BY-SA-4.0.txt',
+                        'notices/ctranslate2-LICENSE', 'notices/tokenizers-LICENSE',
+                        'notices/tqdm-LICENCE', 'notices/RapidOCR-models-LICENSE.txt',
+                        'notices/silero-vad-LICENSE', 'notices/faster-whisper-LICENSE')
             for name in licenses:
                 (source / name).parent.mkdir(exist_ok=True)
                 shutil.copyfile(repo / name, source / name)

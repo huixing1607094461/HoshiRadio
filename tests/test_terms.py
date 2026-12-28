@@ -57,9 +57,36 @@ class ProjectTerms(unittest.TestCase):
         self.assertFalse(self.terms.match('天海春香', '', 'BanG Dream!'))
         self.assertFalse(self.terms.match('千早愛音', '', '偶像大师'))
 
+    def test_rival_group_readings(self):
+        for group, name, reading in (
+            ('Saint Snow', '鹿角聖良', 'かづのせいら'),
+            ('Saint Snow', '田野アサミ', 'たのあさみ'),
+            ('Saint Snow', '鹿角理亞', 'かづのりあ'),
+            ('Saint Snow', '佐藤日向', 'さとうひなた'),
+            ('Sunny Passion', '柊摩央', 'ひいらぎまお'),
+            ('Sunny Passion', '結木ゆな', 'ゆうきゆな'),
+            ('Sunny Passion', '聖澤悠奈', 'ひじりさわゆうな'),
+            ('Sunny Passion', '吉武千颯', 'よしたけちはや'),
+            ('μ’s', '綺羅ツバサ', 'きらつばさ'),
+            ('μ’s', '桜川めぐ', 'さくらがわめぐ'),
+            ('μ’s', '統堂英玲奈', 'とうどうえれな'),
+            ('μ’s', '松永真穂', 'まつながまほ'),
+            ('μ’s', '優木あんじゅ', 'ゆうきあんじゅ'),
+            ('μ’s', '大橋歩夕', 'おおはしあゆる'),
+        ):
+            with self.subTest(group=group, name=name):
+                matches = self.terms.match(reading, '', group)
+                self.assertIn((name, reading), [(r[2], r[3]) for r in matches])
+                for query, target in ((reading, name), (name, reading)):
+                    hit = Matcher(query, False, 4, self.terms.rows).match(target, '')
+                    self.assertIsNotNone(hit)
+                    self.assertEqual(hit[0], '人名')
+
     def test_person_aliases_in_both_directions(self):
         for query, canonical in (
             ('ゆうちゃん', '高咲侑'), ('ひなきちゃん', '矢野妃菜喜'),
+            ('鹿角圣良', '鹿角聖良'), ('鹿角理亚', '鹿角理亞'),
+            ('圣泽悠奈', '聖澤悠奈'), ('绮罗ツバサ', '綺羅ツバサ'),
             ('高松灯', '高松燈'), ('オブリビオニス', '豊川祥子'),
             ('あまみはるか', '天海春香'), ('岛村卯月', '島村卯月'),
             ('もがみしずか', '最上静香'), ('天道辉', '天道輝'),

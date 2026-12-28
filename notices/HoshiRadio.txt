@@ -18,7 +18,12 @@ https://www.lovelive-anime.jp/hasunosora/member/13/
 https://www.lovelive-anime.jp/hasunosora/member/14/
 简称和简体写法供检索使用。上游数据许可不包含对角色、名称或标志的授权。
 虹咲角色、声优及历任配音见 https://www.lovelive-anime.jp/nijigasaki/about_nijigasaki.php
-项目另行补入高咲侑、矢野妃菜喜及检索称呼，本次补全矢野妃菜喜的假名。
+项目另行补入高咲侑、矢野妃菜喜及检索称呼，补全矢野妃菜喜的假名。
+第 182–195 条 Saint Snow、Sunny Passion 和 A-RISE 的读音对照上述 TakasakiInfo 档案补录。
+姓名和配音关系另见以下出演与发行资料。
+https://www.lovelive-anime.jp/uranohoshi/sp_saintsnow1st.php
+https://www.lovelive-anime.jp/yuigaoka/live/sp_1stlive/
+https://catalog.bandainamcomusiclive.co.jp/release/62812/
 
 以下两组专名由项目另行整理，姓名、读音、团体及配音关系参考各企划公开资料。
 BanG Dream!（第 3,809–3,920 条）
@@ -35,3 +40,14 @@ https://gakuen.idolmaster-official.jp/idol/
 src/audio.py 的系统环回功能改编自 RoseSI 的 app/audio.py，精简了配置和其他采集模式。
 上游版本见 https://github.com/VeillessRose/Live-interpreter/tree/b50244d8ad75db176cd8ed67051b3c4819df788f
 RoseSI 版权和许可见 src/RoseSI-LICENSE.txt。其他依赖和数据保留各自许可。
+
+如随附 ch_PP-OCRv4_det_infer.onnx 与 ch_PP-OCRv4_rec_infer.onnx，两份模型均源自
+PaddleOCR，由 RapidOCR 转换为 ONNX 格式。本项目沿用转换后的文件，未修改权重。
+原模型版权归百度及相应的 PaddleOCR 权利人所有。模型适用 Apache License 2.0。
+模型声明见 notices/RapidOCR-models-LICENSE.txt，Apache 2.0 全文见 notices/tokenizers-LICENSE。
+https://github.com/RapidAI/RapidOCR/blob/7273a2a8f96ec140036b21888f7256e4d035078f/python/rapidocr/default_models.yaml
+本说明只涉及上述两份模型，不涵盖识别字典和字体。
+
+faster-whisper 1.2.1 的 silero_vad_v6.onnx 由上游以 Silero VAD 6.0 为基础重新导出。
+https://github.com/SYSTRAN/faster-whisper/pull/1373
+请同时保留 notices/faster-whisper-LICENSE 和 notices/silero-vad-LICENSE。
