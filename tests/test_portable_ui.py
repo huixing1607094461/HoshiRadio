@@ -1,0 +1,131 @@
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'scripts')]
+
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtCore import Qt
+import portable_ui as ui
+
+
+class FirstRun(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = self.tmp / 'new'
+        self.old = self.tmp / 'old'
+        for folder in (self.root, self.old):
+            folder.mkdir()
+            (folder / 'HoshiRadio.exe').write_bytes(b'fixture')
+        (self.old / 'lessons').mkdir()
+
+    def test_startup_only_when_empty_and_writable(self):
+        with patch.object(ui.Welcome, 'exec', return_value=0) as prompt:
+            self.assertFalse(ui.first_run(self.root, '4.0.2'))
+            self.assertTrue(ui.fresh_install(self.root))
+            for key in ('lessons', 'profiles365', '自定义词库.tsv', '收藏.sqlite3'):
+                (self.root / key).touch()
+                self.assertTrue(ui.first_run(self.root, '4.0.2'))
+                (self.root / key).unlink()
+            prompt.assert_called_once()
+        with patch.object(ui.tempfile, 'TemporaryFile', side_effect=PermissionError), \
+                patch.object(QMessageBox, 'warning') as warning:
+            self.assertFalse(ui.first_run(self.root, '4.0.2'))
+            warning.assert_called_once()
+
+    def test_guest_reopens_without_welcome_even_before_importing_anything(self):
+        with patch.object(ui.Welcome, 'exec', side_effect=[0, 1]) as prompt:
+            self.assertFalse(ui.first_run(self.root, '4.0.2'))
+            self.assertFalse((self.root / ui.WELCOME_DONE).exists())
+            self.assertTrue(ui.first_run(self.root, '4.0.2'))
+            self.assertTrue((self.root / ui.WELCOME_DONE).is_file())
+            self.assertTrue(ui.first_run(self.root, '4.0.2'))
+            self.assertEqual(prompt.call_count, 2)
+        self.assertTrue(ui.fresh_install(self.root))
+
+    def test_migration_must_finish_before_continue(self):
+        d = ui.Welcome(self.root, '4.0.2')
+        d.setAttribute(Qt.WA_DontShowOnScreen)
+        d.show()
+        self.addCleanup(d.close)
+        locations = [str(self.old), str(self.tmp)]
+        with patch.object(ui.QFileDialog, 'getExistingDirectory', side_effect=locations * 2), \
+                patch.object(QMessageBox, 'exec', side_effect=[QMessageBox.Cancel, QMessageBox.Ok]), \
+                patch.object(ui, 'transfer') as work:
+            d.upgrade.click()
+            work.assert_not_called()
+            d.upgrade.click()
+            self.assertTrue(d.busy)
+            d.reject()
+            d.accept()
+            self.assertTrue(d.isVisible())
+            d.results.put('资料未完成校验')
+            d.poll()
+            self.assertIn('旧库保留', d.message.text())
+            self.assertFalse(d.next.isEnabled())
+            self.assertTrue(d.upgrade.isEnabled())
+            d.results.put(None)
+            d.poll()
+            d.next.click()
+            self.assertEqual(d.result(), QDialog.Accepted)
+
+    def test_account_warning_requires_same_service_and_detects_partial_transfer(self):
+        from types import SimpleNamespace
+        self.assertFalse(ui.account_warning(self.old, self.root))
+        (self.old / 'profiles365' / ('b' * 32)).mkdir(parents=True)
+        self.assertIn('离线副本', ui.account_warning(self.old, self.root))
+        host = SimpleNamespace(host='fixture.invalid')
+        other = SimpleNamespace(host='other.invalid')
+        with patch.object(ui.AuthService, 'load', side_effect=[host, host, host, other]):
+            self.assertFalse(ui.account_warning(self.old, self.root))
+            self.assertIn('不一致', ui.account_warning(self.old, self.root))
+        (self.root / ui.migration.MIGRATING).touch()
+        with patch.object(QMessageBox, 'warning') as warning:
+            self.assertFalse(ui.first_run(self.root, '4.0.2'))
+            warning.assert_called_once()
+
+    def test_failure_after_snapshot_says_where_the_backup_was_kept(self):
+        result = ui.queue.SimpleQueue()
+        snapshot = self.tmp / 'saved'
+        with patch.object(ui.migration, 'create_backup'), \
+                patch.object(ui.migration, 'migrate', side_effect=ui.migration.Unsafe('缺少原片')):
+            ui.transfer(self.old, snapshot, self.root, result)
+        self.assertIn(str(snapshot), result.get_nowait())
+
+    def test_transfer_creates_distinct_copy_before_creating_library(self):
+        d = ui.Welcome(self.root, '4.0.2')
+        self.addCleanup(d.close)
+        with patch.object(ui.QFileDialog, 'getExistingDirectory',
+                          side_effect=[str(self.old), str(self.tmp)]), \
+                patch.object(QMessageBox, 'exec', return_value=QMessageBox.Ok), \
+                patch.object(ui.migration, 'create_backup', create=True) as backup, \
+                patch.object(ui.migration, 'migrate') as migrate:
+            d.upgrade.click()
+            deadline = time.monotonic() + 5
+            while d.busy and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(.01)
+            self.assertFalse(d.busy)
+            source, snapshot, target = backup.call_args.args
+            self.assertEqual((source, target, snapshot.parent), (self.old, self.root, self.tmp))
+            migrate.assert_called_once_with(snapshot, source, target, apply=True)
+            self.assertTrue(d.next.isEnabled())
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows shell links')
+    def test_shortcut_uses_versioned_name_and_never_replaces_another_target(self):
+        desktop = self.tmp / 'desk'
+        desktop.mkdir()
+        self.assertTrue(ui.shortcut(self.root, desktop, '4.0.2'))
+        path, = list(desktop.iterdir())
+        before = path.read_bytes()
+        self.assertTrue(ui.shortcut(self.root, desktop, '4.0.2'))
+        self.assertFalse(ui.shortcut(self.old, desktop, '4.0.2'))
+        self.assertEqual(path.read_bytes(), before)

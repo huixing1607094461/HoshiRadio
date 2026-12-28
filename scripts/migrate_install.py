@@ -1,0 +1,442 @@
+"""Copy an offline study snapshot into an unused install. Never open the old library for writing."""
+import argparse
+from collections import Counter
+from contextlib import closing, ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import stat
+import subprocess
+import tempfile
+import zipfile
+
+
+CARDS = '收藏.sqlite3'
+DATABASES = {CARDS, 'today360.sqlite3', 'ai_usage362.sqlite3'}
+FILES = DATABASES | {'自定义词库.tsv', 'preferences353.json', 'avatar365.png'}
+TREES = {'lessons', '下载视频', '学习备份'}
+PROFILES = 'profiles365'
+MIGRATING = '.hoshi-migrating'
+LEARNING_NAMES = {name.casefold(): name for name in TREES | FILES | {PROFILES}}
+EXCLUDE = {'account365.dpapi', 'login-method365.txt', 'account-service.json', 'teaching.dpapi',
+           'Browser', 'Edge', 'BiliSession', 'HoshiRadio.exe', 'assets', 'gpu', 'model', 'notices'}
+LESSON = re.compile(r'(?:audio\.wav|new\.wav|stream\.m4s|offset32\.txt|'
+                    r'(?:course35|turbo10|timeline351|edits|notebook35|questions362|context35|'
+                    r'asr353|ocr353|lines|ocr-(?:precise-)?[0-9.]+)\.json)')
+MEDIA = {'.mp4', '.mkv', '.mov', '.webm', '.avi', '.mp3', '.wav', '.m4a', '.ogg', '.aac', '.flac'}
+PARTS = {'video.m4s', 'audio.m4s', 'video.resume', 'audio.resume', 'ready.mp4', 'ready.resume'}
+
+
+class Unsafe(ValueError):
+    """Messages never contain a personal filename or database value."""
+
+
+def check(ok, message):
+    if not ok:
+        raise Unsafe(message)
+
+
+def ordinary(path):
+    info = path.lstat()
+    check(not getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+          and (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
+          '发现链接或特殊文件')
+    return stat.S_ISDIR(info.st_mode)
+
+
+def backup_zip(path):
+    with zipfile.ZipFile(path) as archive:
+        check('HoshiRadio.txt' in archive.namelist()
+              and archive.getinfo('HoshiRadio.txt').file_size < 64
+              and archive.read('HoshiRadio.txt') == b'HoshiRadio-learning-3.5', '无法识别学习备份')
+        for name in archive.namelist():
+            if name in DATABASES | {'自定义词库.tsv', 'HoshiRadio.txt'}:
+                continue
+            match = re.fullmatch(r'lessons/[a-f0-9]{20}/([^/]+)', name)
+            check(match and LESSON.fullmatch(match[1]), '学习备份包含范围外的资料')
+        check(archive.testzip() is None, '学习备份校验失败')
+
+
+def inventory(home, *, guest, installed=False):
+    """Never recurse through an install, a browser profile or the login vault."""
+    dirs, files = set(), set()
+
+    def visit(relative):
+        for child in (home / relative).iterdir():
+            name = child.name
+            if not relative.parts:
+                check(LEARNING_NAMES.get(name.casefold(), name) == name,
+                      '学习文件或目录的大小写与旧版约定不符，请核对后重试')
+            if not relative.parts and (name in EXCLUDE or name == PROFILES and guest):
+                continue
+            if installed and guest and not relative.parts and name not in FILES | TREES:
+                # Only inspect learning data. Never follow unrelated program or browser directories.
+                check(not name.lower().endswith(('.sqlite3', '-wal', '-shm', '-journal')),
+                      '有未知或未正常关闭的学习数据库，请先核对旧版')
+                if child.suffix.lower() != '.zip' or name == 'base_library.zip':
+                    continue
+            path = relative / name
+            folder = ordinary(child)
+            if not relative.parts:
+                allowed = name in TREES if folder else name in FILES or child.suffix.lower() == '.zip'
+            elif relative.parts[0] == 'lessons':
+                allowed = (len(relative.parts) == 1 and re.fullmatch('[a-f0-9]{20}', name)
+                           if folder else len(relative.parts) == 2 and LESSON.fullmatch(name))
+            elif relative.parts[0] == '学习备份':
+                allowed = not folder and child.suffix.lower() == '.zip'
+            elif re.fullmatch(r'\.hoshi-part-[a-f0-9]{24}', relative.name):
+                allowed = not folder and name in PARTS
+            else:
+                allowed = (name not in EXCLUDE | {PROFILES} if folder else
+                           child.suffix.lower() in MEDIA | {'.srt', '.ass', '.vtt'})
+            check(allowed, '含未知学习文件、未关闭的数据库或非预期目录，请先核对备份范围')
+            if folder:
+                dirs.add(path)
+                visit(path)
+            else:
+                if child.suffix.lower() == '.zip':
+                    backup_zip(child)
+                files.add(path)
+
+    visit(Path())
+    return dirs, files
+
+
+def libraries(backup):
+    yield Path()
+    profiles = backup / PROFILES
+    if not os.path.lexists(profiles):
+        return
+    check(ordinary(profiles), '账号目录异常')
+    for item in profiles.iterdir():
+        if item.name in {'account365.dpapi', 'login-method365.txt'}:
+            continue
+        check(re.fullmatch('[a-f0-9]{32}', item.name) and ordinary(item), '存在未知账号目录')
+        yield item.relative_to(backup)
+
+
+def database(path, *, write=False):
+    uri = path.as_uri() + ('?mode=rw' if write else '?mode=ro&immutable=1')
+    db = sqlite3.connect(uri, uri=True)
+    db.execute('PRAGMA trusted_schema=OFF')
+    return db
+
+
+def schema(db):
+    check(db.execute('PRAGMA integrity_check').fetchall() == [('ok',)], '数据库完整性检查失败')
+    entries = db.execute('SELECT type,name,sql FROM sqlite_schema ORDER BY type,name').fetchall()
+    check(all(kind in ('table', 'index') and not (sql or '').upper().startswith('CREATE VIRTUAL')
+              for kind, _, sql in entries), '非预期数据库对象')
+    return entries
+
+
+def compare_rows(source, dest, entries, updates):
+    check(schema(dest) == entries, '数据库结构不同')
+    for kind, name, _ in entries:
+        if kind != 'table':
+            continue
+        check(re.fullmatch('[a-zA-Z0-9_]+', name), '未知数据表名')
+        query = f'SELECT rowid,* FROM "{name}" ORDER BY rowid'
+        old = source.execute(query)
+        new = dest.execute(query)
+        column = [field[0] for field in old.description].index('source') if name == 'cards' else None
+        for row in old:
+            expected = list(row)
+            if column is not None:
+                expected[column] = updates.get(row[column], row[column])
+            check(tuple(expected) == new.fetchone(), '学习记录比对失败')
+        check(new.fetchone() is None, '学习记录数量不同')
+
+
+def copy_checked(source, destination):
+    digest = hashlib.sha256()
+    with source.open('rb') as src, destination.open('xb') as dst:
+        while chunk := src.read(1024 * 1024):
+            digest.update(chunk)
+            dst.write(chunk)
+    with destination.open('rb') as dst:
+        check(hashlib.file_digest(dst, 'sha256').digest() == digest.digest(), '文件副本校验失败')
+
+
+def library(backup, original, target, stage, key, counts):
+    home = backup / key
+    dirs, files = inventory(home, guest=not key.parts)
+    old, new = original / key, target / key
+    output = stage / key if stage else None
+    counts['libraries'] += 1
+    counts['files'] += len(files)
+    counts['bytes'] += sum((home / p).stat().st_size for p in files)
+
+    def relocate(value, directory=False):
+        if not value:
+            return value
+        check(isinstance(value, str) and not value.startswith(('\\', '//')), '拒绝网络媒体路径')
+        path = Path(value)
+        check(path.is_absolute() and '..' not in path.parts, '无效的媒体路径')
+        if not path.is_relative_to(original):
+            # tasks353 falls back to the default when a preferred external folder vanishes.
+            check(directory or path.is_file(), '外部原片缺失')
+            return value
+        check(path.is_relative_to(old) and not path.is_relative_to(old / PROFILES), '媒体指向其他账号')
+        relative = path.relative_to(old)
+        if directory and relative not in dirs:
+            return str(new / '下载视频')
+        check(relative in (dirs if directory else files)
+              and (directory or relative.suffix.lower() in MEDIA), '库内媒体或下载目录不在本库备份中')
+        return str(new / relative)
+
+    # courses.previous_sources historically derived a key from path, timestamp and size.
+    legacy = {}
+    for path in files:
+        if path.parent == Path('下载视频') and path.suffix.lower() == '.mp4':
+            info = (home / path).stat()
+            prefix = f'{old / path}{info.st_mtime_ns}{info.st_size}0'
+            for mode in ('v2', 'v3voc'):
+                digest = hashlib.sha256((prefix + mode).encode()).hexdigest()[:20]
+                legacy[digest] = (str(new / path), mode == 'v3voc')
+
+    changed = {}
+    for folder in dirs:
+        if folder.parent != Path('lessons'):
+            continue
+        path = folder / 'course35.json'
+        data = json.loads((home / path).read_text('utf-8-sig')) if path in files else {}
+        check(isinstance(data, dict), '课程信息格式异常')
+        current = data.get('source')
+        if current:
+            data['source'] = relocate(current)
+        elif not data.get('audio') and folder.name in legacy and folder / 'turbo10.json' in files:
+            data['source'], data['clean'] = legacy[folder.name]
+        if data.get('source') != current:
+            changed[path] = data
+    prefs = Path('preferences353.json')
+    if prefs in files:
+        data = json.loads((home / prefs).read_text('utf-8-sig'))
+        check(isinstance(data, dict) and data.keys() <= {'directory', 'quality'}, '下载设置格式异常')
+        directory = relocate(data.get('directory'), True)
+        if directory != data.get('directory'):
+            changed[prefs] = dict(data, directory=directory)
+    counts['relocated_json'] += len(changed)
+
+    if output:
+        output.mkdir(parents=True, exist_ok=True)
+        for path in sorted(dirs):
+            (output / path).mkdir()
+        for path in files - changed.keys():
+            copy_checked(home / path, output / path)
+        for path, data in changed.items():
+            with (output / path).open('x', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, allow_nan=False)
+            check(json.loads((output / path).read_text('utf-8')) == data, '迁移后路径核验失败')
+
+    for path in files:
+        if path.name not in DATABASES:
+            continue
+        with closing(database(home / path)) as source:
+            entries = schema(source)
+            updates = {}
+            if path.name == CARDS:
+                for value, in source.execute('SELECT DISTINCT source FROM cards'):
+                    moved = relocate(value)
+                    if moved != value:
+                        updates[value] = moved
+            if output:
+                if updates:
+                    with closing(database(output / path, write=True)) as db, db:
+                        db.executemany('UPDATE cards SET source=? WHERE source=?',
+                                       [(after, before) for before, after in updates.items()])
+                with closing(database(output / path)) as dest:
+                    compare_rows(source, dest, entries, updates)
+            counts['databases'] += 1
+            counts['relocated_card_paths'] += len(updates)
+    if output:
+        for path in files:
+            shutil.copystat(home / path, output / path)
+        for path in sorted(dirs, reverse=True):
+            shutil.copystat(home / path, output / path)
+
+
+def empty_target(target):
+    check(not ordinary(target / 'HoshiRadio.exe'), '缺少新版程序')
+    for p in target.iterdir():
+        check(p.name.casefold() not in LEARNING_NAMES
+              and (p.suffix.lower() != '.zip' or p.name == 'base_library.zip')
+              and not p.name.lower().endswith(('.sqlite3', '-wal', '-shm', '-journal')), '目标已有学习资料，拒绝覆盖')
+
+
+def validate_roots(backup, original, target, *, creating=False):
+    roots = (backup, original, target)
+    check(len(set(roots)) == 3, '目录重叠')
+    for root in roots:
+        check(root.is_absolute() and not str(root).startswith(('\\', '//')) and '..' not in root.parts
+              and root.parent != root and all(':' not in p and not p.endswith((' ', '.')) for p in root.parts[1:]),
+              '请选择独立的本机绝对路径')
+        if os.name == 'nt':
+            import ctypes
+            check(ctypes.windll.kernel32.GetDriveTypeW(root.anchor) in (2, 3), '请使用本机磁盘')
+        folder = root.parent if creating and root == backup else root
+        for parent in [*reversed(folder.parents), folder]:
+            check(ordinary(parent), '目录异常')
+        check(folder.resolve(strict=True) == folder, '目录别名无效')
+        check(all(not root.is_relative_to(other) for other in roots if other != root), '目录重叠')
+    if creating:
+        check(not os.path.lexists(backup), '备份目录已存在，拒绝覆盖')
+    check(not any(os.path.lexists(p / MIGRATING) for p in (original, target)), '正在迁移，请稍后重试')
+    empty_target(target)
+
+
+def check_processes():
+    check(os.name == 'nt', '创建安装备份需要 Windows 进程检查')
+    command = Path(os.environ['SystemRoot']) / 'System32/tasklist.exe'
+    try:
+        output = subprocess.check_output([str(command), '/FO', 'CSV', '/NH'], timeout=15,
+                                         stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        raise Unsafe('无法确认旧版已经退出') from None
+    check_listing(output)
+
+
+def check_listing(output):
+    # Only the image name and PID matter. The rest of tasklist is localized.
+    rows = output.splitlines()
+    check(rows, '无法确认旧版已经退出')
+    for row in rows:
+        match = re.match(rb'^"([^"]+)","([0-9]+)",', row)
+        check(match, '无法确认旧版已经退出')
+        check(match[1].lower() != b'hoshiradio.exe' or int(match[2]) == os.getpid(),
+              '请先退出其他 HoshiRadio 程序')
+
+
+def installed_files(original):
+    dirs, files = set(), {}
+    count = 0
+    # Check the guest root, including the spelling of profiles365, before opening any profile.
+    for key in libraries(original):
+        count += 1
+        if key.parts:
+            dirs.update((key.parent, key))
+        folders, items = inventory(original / key, guest=not key.parts, installed=True)
+        dirs.update(key / p for p in folders)
+        for item in items:
+            path = key / item
+            info = (original / path).lstat()
+            files[path] = (info.st_size, info.st_mtime_ns, info.st_ino)
+    check(files, '旧版目录没有可迁移的学习资料')
+    return dirs, files, count
+
+
+def create_backup(original, backup, target):
+    """Write a new, unmodified study tree. Leave the target and original untouched."""
+    validate_roots(backup, original, target, creating=True)
+    program = original / 'HoshiRadio.exe'
+    check(os.path.lexists(program) and not ordinary(program), '请选择包含 HoshiRadio.exe 的旧版目录')
+    check_processes()
+    with ExitStack() as stack:
+        if os.name == 'nt':
+            import _winapi
+            try:
+                handle = _winapi.CreateFile(str(program), _winapi.GENERIC_READ, 0, 0,
+                                            _winapi.OPEN_EXISTING, 0x00200000, 0)
+            except OSError:
+                raise Unsafe('请确认旧版已退出且程序文件可读') from None
+            stack.callback(_winapi.CloseHandle, handle)
+        dirs, files, count = installed_files(original)
+        total = sum(info[0] for info in files.values())
+        # Reserve space for both copies, directory entries and a SQLite rollback journal.
+        needed = total + 4096 * (len(dirs) + len(files) + 1)
+        journal = max((info[0] for p, info in files.items() if p.name == CARDS), default=0)
+        shared = backup.parent.stat().st_dev == target.stat().st_dev
+        check(shutil.disk_usage(backup.parent).free >= needed, '备份磁盘空间不足')
+        check(shutil.disk_usage(target).free >= needed * (2 if shared else 1) + journal,
+              '独立备份和新版学习库所需空间不足')
+        stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=backup.parent))) / 'study'
+        stage.mkdir()
+        for folder in sorted(dirs):
+            (stage / folder).mkdir()
+        for path in files:
+            src, dest = original / path, stage / path
+            check(not ordinary(src), '旧库文件发生变化')
+            copy_checked(src, dest)
+            if path.name in DATABASES:
+                with closing(database(dest)) as db:
+                    schema(db)
+            shutil.copystat(src, dest)
+        for folder in sorted(dirs, reverse=True):
+            shutil.copystat(original / folder, stage / folder)
+        check(installed_files(original) == (dirs, files, count), '备份期间旧库发生变化，请退出旧版后重试')
+        check_processes()
+        validate_roots(backup, original, target, creating=True)
+        stage.rename(backup)
+    return dict(libraries=count, files=len(files), bytes=total)
+
+
+def hold_target(stack, target):
+    marker = target / MIGRATING
+    # A crash during publication must not make a partially installed library look complete.
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    try:
+        fd = os.open(marker, flags, 0o600)
+    except OSError:
+        raise Unsafe('目标正在迁移或无法创建迁移标记') from None
+    def release(identity):
+        if os.path.samestat(identity, marker.lstat()):
+            marker.unlink()
+    stack.callback(release, os.fstat(fd))
+    stack.callback(os.close, fd)
+
+
+def migrate(backup, original, target, *, apply=False):
+    validate_roots(backup, original, target)
+    counts = Counter()
+    with ExitStack() as stack:
+        stage = None
+        if apply:
+            if os.name == 'nt':
+                check_processes()
+            hold_target(stack, target)
+            stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=target)))
+        for key in libraries(backup):
+            library(backup, original, target, stage, key, counts)
+        if stage:
+            if os.name == 'nt':
+                check_processes()
+            empty_target(target)
+            with ExitStack() as undo:
+                for item in list(stage.iterdir()):
+                    dest = target / item.name
+                    check(not dest.exists() and not dest.is_symlink(), '目标文件已存在')
+                    item.rename(dest)
+                    undo.callback(dest.rename, item)
+                undo.pop_all()
+    return dict(counts)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='从已确认的离线学习副本迁移到新安装，默认仅预检。', allow_abbrev=False)
+    parser.add_argument('--backup', type=Path, required=True, help='独立备份中的学习树根目录')
+    parser.add_argument('--original', type=Path, required=True, help='原程序根目录，用于解释旧绝对路径')
+    parser.add_argument('--target', type=Path, required=True, help='尚未创建学习库的新程序根目录')
+    parser.add_argument('--apply', action='store_true', help='确认已退出程序并核对备份后写入新副本')
+    parser.add_argument('--create-backup', action='store_true', help='先从已退出的旧版创建独立备份，须同时指定 --apply')
+    args = parser.parse_args(argv)
+    if args.create_backup and not args.apply:
+        parser.error('--create-backup 需要 --apply')
+    try:
+        if args.create_backup:
+            print('独立备份已完成', create_backup(args.original, args.backup, args.target))
+        print('迁移完成' if args.apply else '仅预检', migrate(args.backup, args.original, args.target, apply=args.apply))
+    except Unsafe as exc:
+        print('已停止。', exc)
+        return 2
+    except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile, RuntimeError):
+        print('已停止，请核对文件、数据库、备份与空闲空间。未切换入口。')
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

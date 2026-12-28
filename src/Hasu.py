@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.0.1'
+APP_VERSION = '4.0.2'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -482,6 +482,10 @@ if __name__=='__main__':
     app.setWindowIcon(station_icon())
     startup = not any(arg.startswith('--test') for arg in sys.argv[1:])
     if startup:
+        if getattr(sys, 'frozen', False):
+            from portable_ui import first_run
+            if not first_run(HOME, APP_VERSION):
+                sys.exit(0)
         from resource_setup import present
         if not present(HOME):
             from resource_ui import ResourceDialog

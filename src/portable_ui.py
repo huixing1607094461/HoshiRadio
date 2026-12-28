@@ -1,0 +1,190 @@
+"""First-run choices before opening any guest or account database."""
+from datetime import datetime
+import os
+from pathlib import Path
+import queue
+import tempfile
+import threading
+
+from PySide6.QtCore import QFile, QFileInfo, QStandardPaths, QTimer
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QVBoxLayout
+
+from design import STYLE, Check, button, label, panel, row
+import migrate_install as migration
+from auth365 import AuthService, AccountError
+
+WELCOME_DONE = '.hoshi-welcome'
+
+
+def fresh_install(root):
+    # Even a partial library must never be merged with a different installation.
+    known = migration.TREES | migration.FILES | {migration.PROFILES}
+    return not any(os.path.lexists(root / name) for name in known)
+
+
+def shortcut(root, desktop, version):
+    exe = root / 'HoshiRadio.exe'
+    path = desktop / f'絵星☆放送部 {version}.lnk'
+    if not exe.is_file() or not desktop.is_dir():
+        return False
+    if not os.path.lexists(path) and not QFile.link(str(exe), str(path)):
+        return False
+    target = QFileInfo(str(path)).symLinkTarget()
+    return bool(target) and Path(target) == exe
+
+
+def account_warning(source, target):
+    try:
+        if not any(key.parts for key in migration.libraries(source)):
+            return ''
+        old = AuthService.load(source)
+        new = AuthService.load(target)
+        if old and new and old.host == new.host:
+            return ''
+    except (AccountError, OSError, migration.Unsafe):
+        pass
+    return ('账号服务缺失或不一致。账号库会保留离线副本，暂时只能使用访客库。'
+            '请向发布者取得与旧版相同的账号服务配置，重启后登录原账号。')
+
+
+def transfer(source, backup, target, result):
+    saved = False
+    try:
+        migration.create_backup(source, backup, target)
+        saved = True
+        migration.migrate(backup, source, target, apply=True)
+    except migration.Unsafe as exc:
+        error = str(exc)
+    except Exception:
+        error = '无法完成复制或校验。请检查可用空间、目录权限和旧版资料是否完整。'
+    else:
+        result.put(None)
+        return
+    result.put(error + (f' 已保留完整备份于 {backup}，请先排查原因，以免重复占用空间。' if saved else ''))
+
+
+class Welcome(QDialog):
+    def __init__(self, root, version):
+        super().__init__()
+        self.root = root
+        self.version = version
+        self.setWindowTitle('开始使用 · 絵星☆放送部')
+        self.setStyleSheet(STYLE)
+        self.resize(540, 360)
+        self.results = queue.SimpleQueue()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.busy = False
+        self.account_note = ''
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(14)
+        layout.addWidget(label('欢迎来到絵星☆放送部', 'title'))
+        location = label('学习资料会保存在本机程序目录。请把整个文件夹放在可长期保留的位置。\n'
+                         + str(root), 'muted')
+        location.setWordWrap(True)
+        layout.addWidget(location)
+        box, body = panel()
+        layout.addWidget(box)
+        body.addWidget(label('已经用过旧版？', 'head'))
+        tips = label('请先退出旧版。可在打开新学习库之前，独立备份并分别复制访客和账号资料。'
+                     '不会迁移登录凭据。外部原片保留原路径。', 'muted')
+        tips.setWordWrap(True)
+        body.addWidget(tips)
+        self.upgrade = button('选择旧版程序目录…', self.choose)
+        body.addWidget(self.upgrade)
+        self.link = Check('在桌面创建本版本的快捷方式')
+        layout.addWidget(self.link)
+        self.message = label('首次使用可直接开始，无需注册。', 'muted')
+        self.message.setWordWrap(True)
+        layout.addWidget(self.message)
+        self.next = button('全新开始', self.accept, 'go')
+        self.quit = button('退出', self.reject, 'ghost')
+        row(layout, self.quit, None, self.next)
+        self.next.setDefault(True)
+
+    def choose(self):
+        chosen = QFileDialog.getExistingDirectory(self, '选择包含旧版 HoshiRadio.exe 的目录',
+                                                  str(self.root.parent))
+        if not chosen:
+            return
+        source = Path(chosen)
+        if source == self.root or not (source / 'HoshiRadio.exe').is_file() or fresh_install(source):
+            self.message.setText('请选择另一个包含程序和学习资料的旧版文件夹。')
+            return
+        location = QFileDialog.getExistingDirectory(self, '选择独立备份的存放位置', str(self.root.parent))
+        if not location:
+            return
+        backup = Path(location) / datetime.now().strftime('放送部-学习资料备份-%Y%m%d-%H%M%S')
+        self.account_note = account_warning(source, self.root)
+        question = QMessageBox(self)
+        question.setWindowTitle('确认迁移')
+        question.setTextFormat(self.message.textFormat())
+        question.setText(f'从 {source} 复制到 {self.root}\n\n先保存独立备份到 {backup}\n\n'
+                         '备份包含未加密的个人资料，请勿放在共享位置。原目录会保留。'
+                         + (self.account_note or '使用账号库需要同一账号服务和重新登录。'))
+        question.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+        question.setDefaultButton(QMessageBox.Cancel)
+        if question.exec() != QMessageBox.Ok:
+            return
+        self.busy = True
+        for control in (self.next, self.quit, self.link, self.upgrade):
+            control.setEnabled(False)
+        self.message.setText('正在备份、复制并核对资料。完成前请勿打开旧版。')
+        self.timer.start(150)
+        threading.Thread(target=transfer, args=(source, backup, self.root, self.results)).start()
+
+    def poll(self):
+        if self.results.empty():
+            return
+        self.timer.stop()
+        self.busy = False
+        error = self.results.get()
+        self.quit.setEnabled(True)
+        self.link.setEnabled(True)
+        if error:
+            self.message.setText('迁移已停止，旧库保留。' + error)
+            self.upgrade.setEnabled(fresh_install(self.root))
+            return
+        self.message.setText('学习资料已核对。下一步可从同一旧版目录导入识别资源。' + self.account_note)
+        self.next.setText('继续')
+        self.next.setEnabled(True)
+
+    def accept(self):
+        if not self.busy and self.next.isEnabled():
+            super().accept()
+
+    def reject(self):
+        if not self.busy:
+            super().reject()
+
+
+def first_run(root, version):
+    if os.path.lexists(root / migration.MIGRATING):
+        QMessageBox.warning(None, '学习库迁移中', '请等其他窗口完成迁移。若上次迁移意外中断，请保留此目录，'
+                            '从旧版继续学习，并在新的空目录重试。')
+        return False
+    try:
+        with tempfile.TemporaryFile(dir=root):
+            pass
+    except OSError:
+        QMessageBox.warning(None, '程序目录不可写', '请完整解压到自己有写入权限的文件夹后重新打开。')
+        return False
+    if not fresh_install(root) or os.path.lexists(root / WELCOME_DONE):
+        return True
+    welcome = Welcome(root, version)
+    if not welcome.exec():
+        return False
+    # A new guest may exit before a single database has been created.
+    if fresh_install(root):
+        try:
+            (root / WELCOME_DONE).touch(exist_ok=False)
+        except FileExistsError:
+            pass
+        except OSError:
+            QMessageBox.information(None, '无法记录首次选择', '下次启动可能再次显示欢迎页。')
+    if welcome.link.isChecked():
+        desktop = QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)
+        if not desktop or not shortcut(root, Path(desktop), version):
+            QMessageBox.information(None, '未创建快捷方式', '请直接打开本目录中的 HoshiRadio.exe。已有入口不会被覆盖。')
+    return True

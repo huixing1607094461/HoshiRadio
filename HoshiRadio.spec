@@ -14,7 +14,7 @@ binaries += collect_dynamic_libs('ctranslate2')
 
 a = Analysis(
     ['src/Hasu.py'],
-    pathex=[],
+    pathex=['scripts'],
     binaries=binaries,
     datas=datas,
     hiddenimports=['sudachidict_core'],
