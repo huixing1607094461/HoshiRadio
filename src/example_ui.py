@@ -1,10 +1,11 @@
 """Local concordance and an independent player for short listening comparisons."""
+from collections import Counter
 from html import escape
 import sqlite3
 import threading
 import wave
 
-from PySide6.QtCore import Qt, QBuffer, QIODevice, QSize, QUrl
+from PySide6.QtCore import Qt, QBuffer, QIODevice, QSignalBlocker, QSize, QUrl
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QListWidget,
@@ -13,7 +14,8 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QLi
 
 from courses import scan, programs
 from design import button, label, panel, row, Choice, Check
-from examples352 import SCOPES, search, clip, lines, norm
+from examples352 import SCOPES, search, clip, norm, validate
+from knowledge430 import Index
 from twilight import icon, IRIS
 
 
@@ -25,11 +27,44 @@ def stamp(seconds):
 def marked(text, term):
     key = norm(term)
     start = norm(text).find(key)
-    if not key or start < 0:
-        return escape(text)
     stop = start+len(key)
+    # Kana normalization and whitespace trimming can change character offsets.
+    if not key or start < 0 or norm(text[start:stop]) != key:
+        return escape(text)
     return (escape(text[:start])+'<span style="background:#ffedaf;color:#503314">'
             +escape(text[start:stop])+'</span>'+escape(text[stop:]))
+
+
+def named_programs(entries):
+    groups = programs(entries)
+    counts = Counter(group['title'] for group in groups)
+    # Assign labels before filtering and keep the actual lesson keys for navigation.
+    labeled = {}
+    seen = Counter()
+    for group in sorted(groups, key=lambda e: e['folder'].name):
+        title = group['title']
+        if counts[title] > 1:
+            seen[title] += 1
+            # Never pass a disambiguation prefix to the studio as a saved title.
+            labeled[group['folder']] = dict(group, title=f'{seen[title]} · {title}',
+                                             variants=group.get('variants') or [group])
+    return [labeled.get(g['folder'], g) for g in groups]
+
+
+def origin(hit):
+    if hit.card:
+        return '收藏存档' if hit.sound else '收藏 · 无关联音频'
+    return '分离人声' if hit.entry.get('clean') else '本地音轨'
+
+
+def hit_title(hit):
+    parts = [hit.category]
+    if hit.card and hit.category != '收藏句子':
+        parts.append('收藏')
+    if hit.end > hit.start:
+        parts.append(stamp(hit.start))
+    parts.append(hit.entry['display_title'])
+    return '  ·  '.join(parts)
 
 
 class ExampleDelegate(QStyledItemDelegate):
@@ -56,33 +91,36 @@ class ExampleDelegate(QStyledItemDelegate):
             font.setBold(bold)
             painter.setFont(font)
             painter.setPen(QColor(color))
-            value = painter.fontMetrics().elidedText(text, Qt.ElideRight, max(10, rect.width()-34))
+            value = painter.fontMetrics().elidedText(' '.join(text.split()), Qt.ElideRight, max(10, rect.width()-34))
             painter.drawText(rect.left()+16, rect.top()+y, value)
 
-        line(f"{stamp(hit.start)}   ·   {hit.kind}    {hit.entry['display_title']}", 21, 12, '#635bb1', True)
+        line(hit_title(hit), 21, 12, '#635bb1', True)
         line(hit.text, 49, 16, '#252945', True)
-        line(hit.zh or hit.extra or '暂无中文', 73, 13, '#747994')
+        detail = hit.extra if hit.card or hit.category != '台词' else hit.zh
+        line(detail or hit.zh or hit.extra or '暂无中文', 73, 13, '#747994')
         painter.restore()
 
 
 class ExampleRoom:
     def build_search(self):
+        self.search_index = Index(self.home)
+        self.search_db = None
         self.search_page = QWidget()
         page = QVBoxLayout(self.search_page)
         page.setContentsMargins(12, 8, 12, 4)
         page.setSpacing(13)
         header, box = panel(18, 12)
         page.addWidget(header)
-        self.message = label('输入关键词，或切到「我的收藏」浏览全部收藏。', 'muted')
+        self.message = label('联查台词、生词、语法和表达，按回车搜索。', 'muted')
         self.message.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.stop_btn = button('停止搜索', self.stopped_search, 'ghost')
+        self.stop_btn = button('停止搜索', lambda: self.stopped_search(keep=True), 'ghost')
         self.stop_btn.hide()
-        row(box, label('真实例句库', 'title'), label('本地搜索', 'tag'),
+        row(box, label('搜台词', 'title'), label('本地搜索', 'tag'),
             self.message, self.stop_btn).setStretch(2, 1)
         self.text = QLineEdit()
         self.text.setClearButtonEnabled(True)
         self.text.addAction(icon('search', IRIS), QLineEdit.LeadingPosition)
-        self.text.setPlaceholderText('搜索日语、中文、语法或人名')
+        self.text.setPlaceholderText('搜索日语、中文、生词、语法或人名')
         self.text.returnPressed.connect(self.search)
         self.scope, self.program = Choice(), Choice()
         self.scope.addItems(SCOPES)
@@ -93,16 +131,22 @@ class ExampleRoom:
         self.forms = Check('含变形')
         self.forms.setChecked(True)
         self.forms.setToolTip('例如搜索「食べた」，也能找到「食べる」「食べない」。')
+        self.scope.setAccessibleName('搜索范围')
+        self.program.setAccessibleName('按节目筛选')
+        self.text.setAccessibleName('搜索关键词')
         row(box, self.text, self.scope, self.program, self.forms,
-            button('搜索例句', self.search, 'go')).setStretch(0, 1)
+            button('搜索', self.search, 'go')).setStretch(0, 1)
         self.scope.currentIndexChanged.connect(self.scope_changed)
+        self.text.textChanged.connect(self.query_changed)
+        self.program.currentIndexChanged.connect(self.query_changed)
+        self.forms.toggled.connect(self.query_changed)
         body = QHBoxLayout()
         body.setSpacing(14)
         page.addLayout(body, 1)
         left, column = panel(14, 8)
         body.addWidget(left, 11)
         self.count_hits = label('0', 'tag')
-        row(column, label('匹配台词', 'head'), self.count_hits, None, label('双击进入精听室', 'hint'))
+        row(column, label('搜索结果', 'head'), self.count_hits, None, label('双击定位原句或试听存档', 'hint'))
         self.hits = QListWidget()
         self.hits.setItemDelegate(ExampleDelegate(self.hits))
         self.hits.setUniformItemSizes(True)
@@ -139,28 +183,40 @@ class ExampleRoom:
         self.sample.setAudioOutput(self.speaker)
         self.buffer = QBuffer(self)
         self.sample.playbackStateChanged.connect(self.sample_state)
-        self.sample.errorOccurred.connect(lambda *_: self.preview_status.setText('试听失败，请检查本地音频'))
+        self.sample.errorOccurred.connect(self.preview_error)
         self.detail(-1)
 
     def sample_state(self, *_):
         self.listen.setText('停止' if self.sample.isPlaying() else '听原声')
 
     def scope_changed(self, scope):
-        self.forms.setEnabled(scope in (0, 1, 5))
-        self.text.setPlaceholderText(('搜索日语、中文、语法或人名', '例如 食べた、楽しい',
-                                      '输入中文字幕中的词语', '例如 ～てみる、～てしまう',
-                                      '输入姓名、译名或昵称', '可留空，浏览已收藏的词与句')[scope])
+        self.forms.setEnabled(scope not in (2, 3, 4))
+        hints = ('搜索日语、中文、生词、语法或人名', '例如 食べた、楽しい',
+                 '输入中文字幕中的词语', '例如 ～てみる、～てしまう', '输入姓名、译名或昵称')
+        self.text.setPlaceholderText(hints[scope] if scope < 5 else f'可留空，浏览「{SCOPES[scope]}」')
+        self.query_changed()
+
+    def query_changed(self, *_):
+        if self.result_set or not self.stop_btn.isHidden():
+            self.stopped_search()
+        self.empty_hits.setText('按回车开始搜索')
+        self.message.setText('按回车或点击「搜索」查看当前条件的结果。')
 
     def search_choices(self):
         previous = self.program.currentData()
-        self.program.clear()
-        self.program.addItem('全部节目', '')
-        for entry in programs(scan(self.home)[0]):
-            self.program.addItem(entry['title'], entry['folder'].name)
-        self.program.setCurrentIndex(max(0, self.program.findData(previous)))
+        with QSignalBlocker(self.program):
+            self.program.clear()
+            self.program.addItem('全部节目', '')
+            for entry in named_programs(scan(self.home)[0]):
+                self.program.addItem(entry['title'], entry['folder'].name)
+            self.program.setCurrentIndex(max(0, self.program.findData(previous)))
+        if previous != self.program.currentData():
+            self.query_changed()
 
     def find_examples(self, phrase):
         self.host.switch('search')
+        if self.host.current_page() != 'search':
+            return
         self.scope.setCurrentIndex(0)
         self.program.setCurrentIndex(0)
         self.forms.setChecked(True)
@@ -173,51 +229,77 @@ class ExampleRoom:
         self.buffer.close()
         self.buffer.setData(b'')
 
-    def stopped_search(self):
+    def stopped_search(self, *, keep=False):
+        # Queued result batches may already be on the GUI thread's event queue.
+        running = not self.stop_btn.isHidden()
+        self.run_id += 1
         self.stopped.set()
         self.stop_preview()
+        self.stop_btn.hide()
+        if not keep:
+            self.result_set = []
+            self.hits.clear()
+            self.count_hits.setText('0')
+            self.detail(-1)
+            self.empty_hits.setText('还没有搜索结果')
+            self.message.setText('按回车或点击「搜索」查看当前条件的结果。')
+        elif running:
+            self.message.setText(f'已停止搜索，保留 {len(self.result_set)} 条结果。')
+            self.empty_hits.setText('已停止搜索')
 
     def search(self):
+        if self.host.retired or self.host.archiving or self.host.current_page() != 'search':
+            return
         phrase = self.text.text().strip()
         scope = self.scope.currentIndex()
         self.stopped_search()
-        self.run_id += 1
-        self.result_set = []
-        self.hits.clear()
-        self.count_hits.setText('0')
-        self.detail(-1)
-        if not phrase and scope != 5:
-            self.stop_btn.hide()
-            self.message.setText('输入关键词，或切到「我的收藏」浏览全部收藏。')
+        if not phrase and scope < 5:
+            self.message.setText('请输入关键词，或选择「我的收藏」「生词」「语法」「表达」「台词」浏览。')
             self.text.setFocus()
             return
         self.stopped = threading.Event()
-        self.message.setText('正在搜索本机节目…')
+        self.search_db = self.host.db_path
+        self.message.setText('正在搜索当前学习库…')
         self.empty_hits.setText('搜索中…')
         self.stop_btn.show()
-        args = (self.run_id, phrase, self.forms.isChecked(), scope, self.program.currentData(),
-                self.host.terms.rows, self.host.db_path, self.stopped)
-        threading.Thread(target=self.lookup, args=args, daemon=True).start()
+        args = (self.run_id, phrase, self.forms.isEnabled() and self.forms.isChecked(), scope,
+                self.program.currentData(), tuple(self.host.terms.rows), self.search_db, self.stopped)
+        try:
+            threading.Thread(target=self.lookup, args=args, daemon=True).start()
+        except RuntimeError:
+            self.stopped_search()
+            self.message.setText('搜索暂时无法启动，请稍后重试。')
 
     def lookup(self, seq, phrase, forms, scope, program, terms, db, stop):
         chunk = []
+        warnings = []
         total = 0
         try:
             entries, skipped = scan(self.home)
-            groups = programs(entries)
+            if stop.is_set():
+                return
+            groups = named_programs(entries)
             if program:
                 groups = [e for e in groups if any(v['folder'].name == program for v in e.get('variants', [e]))]
-            for match in search(groups, phrase, forms, stop, scope, terms, db, restricted=bool(program)):
+            for match in search(groups, phrase, forms, stop, scope, terms, db,
+                                restricted=bool(program), index=self.search_index, warnings=warnings):
+                if stop.is_set():
+                    return
                 chunk.append(match)
                 total += 1
                 if total == 1 or len(chunk) == 16:
                     self.results.emit(seq, chunk, '')
                     chunk = []
-            msg = '已停止' if stop.is_set() else '显示前 300 条，请缩小范围' if total == 300 else '搜索完成'
+            if warnings:
+                msg = '收藏暂时无法读取，仍显示可查的台词。可稍后重试。' if total else '收藏暂时无法读取，请稍后重试。'
+            else:
+                msg = '显示前 300 条，请缩小范围' if total == 300 else '搜索完成'
             if skipped:
                 msg += f'  ·  跳过 {skipped} 份异常缓存'
         except Exception:
             msg = '部分内容未能搜索，请检查学习缓存或关闭变形匹配'
+        if stop.is_set():
+            return
         try:
             self.results.emit(seq, chunk, msg)
         except RuntimeError:
@@ -225,12 +307,15 @@ class ExampleRoom:
                 raise
 
     def show_results(self, seq, chunk, msg):
-        if seq != self.run_id:
+        if (seq != self.run_id or self.stopped.is_set() or self.host.retired
+                or self.host.current_page() != 'search' or self.host.db_path != self.search_db):
             return
         self.result_set.extend(chunk)
         for hit in chunk:
             item = QListWidgetItem(hit.text)
             item.setData(Qt.UserRole, hit)
+            item.setData(Qt.AccessibleTextRole, hit_title(hit) + '  ' + hit.text)
+            item.setToolTip('<p>' + escape(hit_title(hit)) + '<br>' + escape(hit.text) + '</p>')
             self.hits.addItem(item)
         if self.hits.currentRow() < 0 and self.result_set:
             self.hits.setCurrentRow(0)
@@ -238,16 +323,19 @@ class ExampleRoom:
         self.count_hits.setText(str(len(self.result_set)))
         if msg:
             self.stop_btn.hide()
-            self.empty_hits.setText('未找到例句，试试更短的关键词或其他节目。')
+            self.empty_hits.setText(msg if '无法读取' in msg else '没有匹配的资料，试试更短的关键词或其他节目。')
         if msg and self.result_set:
+            types = Counter(hit.category for hit in self.result_set)
+            msg += '  ·  ' + '  '.join(f'{name} {n}' for name, n in types.items())
             count = len({hit.entry.get('program_id') for hit in self.result_set if hit.entry.get('program_id')})
             if count:
                 msg += f'  ·  来自 {count} 期节目'
-        self.message.setText(msg or '正在搜索本机节目…')
+        self.message.setText(msg or '正在搜索当前学习库…')
 
     def selected_hit(self):
         i = self.hits.currentRow()
-        return self.result_set[i] if 0 <= i < len(self.result_set) else None
+        if (0 <= i < len(self.result_set) and not self.host.retired and self.host.db_path == self.search_db):
+            return self.result_set[i]
 
     def detail(self, i):
         self.stop_preview()
@@ -262,31 +350,34 @@ class ExampleRoom:
         self.location.setText('')
         self.preview_status.clear()
         if not hit:
-            self.kind.setText('听力练习')
+            self.kind.setText('本地资料')
             self.context_view.setHtml(
-                '<h2>听同一个词，在不同节目里怎么说</h2>'
-                '<p>从单词卡、讲解划词或生词库进入，也可以在上方直接搜索。</p>'
+                '<h2>在节目和收藏里找例句</h2>'
+                '<p>用日语或中文联查台词、生词、语法和表达。也可以选择一期节目缩小范围。</p>'
                 '<h3>食べる</h3><p>勾选「含变形」，查找不同活用。</p>'
                 '<h3>～てみる</h3><p>选择「语法表达」，对照前后文。</p>'
-                '<h3>我的收藏</h3><p>不输入关键词直接搜索，回听已存的片段。</p>')
+                '<h3>我的收藏</h3><p>不输入关键词直接搜索，浏览收藏和已保存的原声。</p>')
             return
-        self.kind.setText(hit.kind)
-        self.location.setText(stamp(hit.start)+(f'   ·   第 {hit.index+1} 句' if hit.index >= 0 else ''))
-        chunks = [f'<b style="color:#6455bf">{escape(hit.entry["display_title"])}</b>']
+        self.kind.setText(hit.category)
+        at = stamp(hit.start) if hit.end > hit.start else ''
+        self.location.setText(at+(f'   ·   第 {hit.index+1} 句' if hit.index >= 0 else ''))
+        source = origin(hit)
+        tags = [hit.category, source] if hit.card else list(dict.fromkeys([hit.category, hit.kind, source]))
+        chunks = [f'<b style="color:#6455bf">{escape(hit.entry["display_title"])}</b>',
+                  '<p style="color:#6055b2">' + escape('  ·  '.join(tags)) + '</p>']
+        if hit.extra:
+            chunks.append('<p style="color:#6055b2">'+marked(hit.extra, hit.match)+'</p>')
         if hit.before:
             chunks.append('<p style="color:#787e9d">前句　'+escape(hit.before)+'</p>')
         chunks.append('<p style="font-size:20px;color:#242442;font-weight:600">'+marked(hit.text, hit.match)+'</p>')
         if hit.zh:
             chunks.append('<p style="font-size:16px;color:#555d7d">'+marked(hit.zh, hit.match)+'</p>')
-        if hit.extra:
-            chunks.append('<p style="color:#6055b2">'+escape(hit.extra)+'</p>')
         if hit.after:
             chunks.append('<p style="color:#787e9d">后句　'+escape(hit.after)+'</p>')
         if hit.note:
             chunks.append('<p><b>已保存的讲解</b></p>'+escape(hit.note).replace('\n', '<br>'))
         self.context_view.setHtml(''.join(chunks))
-        self.preview_status.setText('收藏存档' if hit.card and hit.sound else '这条收藏没有关联音频'
-                                    if hit.card else '分离人声' if hit.entry.get('clean') else '本地音轨')
+        self.preview_status.setText(source + ('  ·  暂无可定位的原句' if hit.index < 0 else ''))
 
     def collect_example(self):
         hit = self.selected_hit()
@@ -298,7 +389,7 @@ class ExampleRoom:
                                         clip(hit, self.host.db_path, preview=False))
             self.preview_status.setText('已加入「收藏与复习」' if saved else '已收藏，保留原有复习进度')
         except (OSError, EOFError, wave.Error, sqlite3.Error, ValueError):
-            self.preview_status.setText('未能收藏，请检查本地音频和收藏库')
+            self.preview_status.setText('未能收藏，请检查节目音频和收藏库后重新搜索。')
 
     def move_hit(self, step):
         i = self.hits.currentRow()+step
@@ -316,13 +407,20 @@ class ExampleRoom:
         self.stop_preview()
         try:
             self.buffer.setData(clip(hit, self.host.db_path))
-            self.buffer.open(QIODevice.ReadOnly)
+            if not self.buffer.open(QIODevice.ReadOnly):
+                raise ValueError()
             self.speaker.setVolume(self.host.vol.value()/100)
             self.speaker.setMuted(self.host.audio.isMuted())
             self.sample.setSourceDevice(self.buffer, QUrl('sample.wav'))
             self.sample.play()
-        except (OSError, EOFError, wave.Error, sqlite3.Error, ValueError) as exc:
-            self.preview_status.setText('无法试听，'+str(exc)[:60])
+        except (OSError, EOFError, wave.Error, sqlite3.Error, ValueError):
+            self.stop_preview()
+            self.preview_status.setText('无法试听，资料或音频可能已变化，请重新搜索。')
+
+    def preview_error(self, *_):
+        if not self.sample.source().isEmpty() and self.sample.error() != QMediaPlayer.NoError:
+            self.stop_preview()
+            self.preview_status.setText('试听失败，请检查本地音频。')
 
     def play_match(self):
         hit = self.selected_hit()
@@ -333,11 +431,8 @@ class ExampleRoom:
             return
         self.stop_preview()
         try:
-            current = lines(hit.entry)
-            if (hit.index >= len(current) or current[hit.index][2] != hit.text
-                    or abs(current[hit.index][0]-hit.start) > .15):
-                raise ValueError()
-        except (OSError, ValueError, TypeError, AttributeError):
+            validate(hit, self.host.db_path, location=True)
+        except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
             self.preview_status.setText('本期台词已变化，请重新搜索。')
             return
         self.host.open_entry(hit.entry, hit.index)

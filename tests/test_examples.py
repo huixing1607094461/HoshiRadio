@@ -103,6 +103,39 @@ class ExamplesInterface(library.Fixtures):
         self.assertEqual(w.lines.currentRow(), 1)
         self.assertFalse(s.sample.isPlaying())
 
+    def test_first_search_fits_before_opening_the_collection(self):
+        w = self.launch()
+        w.switch('search')
+        w.resize(1120,670)
+        self.app.processEvents()
+        self.assertEqual(w.width(),1120)
+        self.assertTrue(w.shelf.text.isVisible())
+        w.switch('review')
+        self.assertTrue(w.collection.study_box.isVisible())
+        w.collection.choose_mode(0)
+        self.assertTrue(w.collection.catalog.isVisible())
+
+    def test_locked_collection_does_not_hide_transcript_hits(self):
+        from contextlib import closing
+        w = self.launch()
+        w.save_card(self.folder.name, '', 4, 8, 'ご飯を食べた。', '', '', b'',
+                    ('ご飯', 'ごはん', 'ご飯', '名词', '米饭'))
+        w.switch('search')
+        s = w.shelf
+        s.forms.setChecked(False)
+        s.text.setText('飯')
+        with closing(w.connect_cards()) as db:
+            db.execute('BEGIN EXCLUSIVE')
+            s.search()
+            self.wait_for(lambda: not s.stop_btn.isVisible())
+            self.assertEqual([hit.category for hit in s.result_set], ['台词'])
+            self.assertIn('收藏', s.message.text())
+            self.assertNotIn(str(self.home), s.message.text())
+            db.rollback()
+        s.search()
+        self.wait_for(lambda: not s.stop_btn.isVisible())
+        self.assertCountEqual([hit.category for hit in s.result_set], ['台词', '生词'])
+
     def test_highlights_and_review(self):
         w = self.launch()
         w.shelf.continue_top()

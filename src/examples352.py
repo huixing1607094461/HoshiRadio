@@ -1,29 +1,25 @@
 """Local example search. Never persist search terms, tokenized transcripts or audio clips."""
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 import io
 import sqlite3
-import unicodedata
 import wave
 
-from courses import content, read
+from knowledge430 import CHANGED, Index, lines, norm, owner, source
 from language import RULES, patterns
-from lexicon import hira
 
-SCOPES = ('全部内容', '日语台词', '中文字幕', '语法表达', '声优与角色', '我的收藏')
+SCOPES = ('全部内容', '日语台词', '中文字幕', '语法表达', '声优与角色', '我的收藏',
+          '生词', '语法', '表达', '台词')
 STATES = {
     '已收藏': '#ffedaf', '学习中': '#d8eaff', '待加强': '#ffdbde', '已掌握': '#cdf2de'
 }
 
 
-def norm(text):
-    return hira(unicodedata.normalize('NFKC', text or '').casefold()).strip()
-
-
 def read_db(path):
     db = sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=1)
     db.row_factory = sqlite3.Row
+    db.execute('PRAGMA trusted_schema=OFF')
     return closing(db)
 
 
@@ -92,28 +88,9 @@ class Hit:
     card: int = 0
     sound: bool = True
     note: str = ''
-
-
-def lines(entry):
-    folder = entry['folder']
-    rows = content(entry, with_keys=True)
-    edits = read(folder/'edits.json', {})
-    notes = read(folder/'notebook35.json', {})
-    try:
-        shift = float((folder/'offset32.txt').read_text('ascii'))
-        if not -60 <= shift <= 60:
-            shift = 0
-    except (OSError, ValueError):
-        shift = 0
-    result = []
-    for a, b, raw, _, hint, key in rows:
-        jp = edits.get(key, raw)
-        record = notes.get(key, {})
-        zh = record.get('zh', hint)
-        note = record.get('notes', {}).get(jp, '')
-        start = max(0, a+shift)
-        result.append((start, max(start+.1, b+shift), jp, zh, note))
-    return result
+    category: str = '台词'
+    key: str = ''
+    identity: tuple = field(default=(), repr=False)
 
 
 def grammar_key(s):
@@ -136,141 +113,248 @@ class Matcher:
                 names = (name, roman, *other.split('|'))
                 if any(self.needle == norm(x) for x in names):
                     self.aliases.extend((norm(x), name) for x in names if len(norm(x)) >= 2)
-        if scope in (0, 3):
+        if scope in (0, 3, 7):
             key = grammar_key(query)
             for _, title, hint, _ in RULES:
-                if key and (key in [grammar_key(t) for t in title.split('／')]
-                            or (scope == 3 and (key in norm(hint) or key in norm(title)))):
+                if ((scope == 7 and not self.needle)
+                        or key and (key in [grammar_key(t) for t in title.split('／')]
+                                    or scope in (3, 7) and (key in norm(hint) or key in norm(title)))):
                     self.grammar.add(title)
-        if self.grammar or (forms and scope in (0, 1, 5) and self.needle):
-            import sudachipy
-            self.analyzer = sudachipy.Dictionary().tokenizer()
-            if forms and scope in (0, 1, 5):
-                parts = list(self.analyzer.tokenize(self.query))
+        forms = forms and scope in (0, 1, 5, 6, 7, 8, 9) and self.needle
+        if self.grammar or forms:
+            try:
+                from sudachipy import Dictionary
+                from sudachipy.errors import SudachiError
+            except ImportError:
+                self.grammar.clear()
+                return
+            try:
+                self.analyzer = Dictionary().tokenizer()
+            except (ImportError, OSError, RuntimeError, ValueError, SudachiError):
+                self.grammar.clear()
+                return
+            if forms:
+                parts = self._parts(self.query)
                 if parts and all(p.part_of_speech()[0] in ('助動詞', '助詞')
                                  or p.dictionary_form() in ('いる', 'ない', 'しまう') for p in parts[1:]):
                     first = parts[0]
                     if first.part_of_speech()[0] in ('動詞', '形容詞', '形状詞', '名詞'):
                         self.bases = {norm(first.dictionary_form()), norm(first.normalized_form())} - {'', '*'}
 
-    def match(self, jp, zh):
-        text, chinese = norm(jp), norm(zh)
+    def match(self, jp, zh, normalized=None):
+        text, chinese = normalized or (norm(jp), norm(zh))
         if not self.needle:
             return None
         if self.scope != 2 and self.needle in text and not (self.scope == 3 and self.grammar):
             return '日语', self.query, ''
-        if self.scope in (0, 2, 4, 5) and self.needle in chinese:
+        if self.scope in (0, 2, 4, 5, 6, 7, 8, 9) and self.needle in chinese:
             return '中文', self.query, ''
         for alias, name in self.aliases:
             if alias in text or alias in chinese:
                 return '人名', alias, name
         if self.grammar or self.bases:
             tokens = self.tokens(jp)
-            if self.grammar:
-                for _, _, part, title, hint, _ in patterns(tokens):
-                    if title in self.grammar:
-                        return '语法', part, title+'  ·  '+hint
+            if self.grammar and (rule := self.rule(tokens)):
+                return rule
             if self.bases:
                 for surface, normalized, base, _ in tokens:
                     if norm(base) in self.bases or norm(normalized) in self.bases:
                         return '词形', surface, '原形  '+base
         return None
 
+    def rule(self, tokens):
+        for _, _, part, title, hint, _ in patterns(tokens):
+            if title in self.grammar:
+                return '语法', part, title+'  ·  '+hint
+
+    def _parts(self, text):
+        from sudachipy.errors import SudachiError
+        try:
+            return list(self.analyzer.tokenize(text))
+        except (ValueError, SudachiError):
+            return []  # Oversized inputs can still match as literal text.
+
     def tokens(self, jp):
         cats = {'動詞':'动词', '形容詞':'形容词', '助動詞':'助动词', '形状詞':'形容动词'}
         return [(w.surface(), w.normalized_form(), w.dictionary_form(),
-                 cats.get(w.part_of_speech()[0], '')) for w in self.analyzer.tokenize(jp) if w.surface().strip()]
+                 cats.get(w.part_of_speech()[0], '')) for w in self._parts(jp) if w.surface().strip()]
+
+
+_FIELDS = 'id,lesson,a,b,line,zh,word,kana,base,pos,meaning,note,length(sound) AS size,source'
 
 
 def cards(path):
     if path and path.is_file():
         with read_db(path) as db:
-            return db.execute('SELECT id,lesson,a,b,line,zh,word,kana,base,meaning,note,length(sound) AS size '
-                              'FROM cards ORDER BY id DESC').fetchall()
+            return db.execute(f'SELECT {_FIELDS} FROM cards ORDER BY id DESC').fetchall()
     return []
 
 
-def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=300, restricted=False):
-    """Prefer a program's primary track, keeping unique sentences from its other versions."""
-    matcher = Matcher(query, forms, scope, terms)
-    if not matcher.needle and scope != 5:
-        return
+def _category(card):
+    if not card['word']:
+        return '收藏句子'
+    if card['pos'] == '语法':
+        return '语法'
+    return '表达' if card['pos'] in ('表达', '语块') else '生词'
+
+
+def _transcripts(entries, track, matcher, stop):
     seen = set()
-    count = 0
-    by_lesson = {}
-    for g, group in enumerate(groups):
-        for entry in group.get('variants', [group]):
-            by_lesson[entry['folder'].name] = (g, entry, group['title'])
-
-    @lru_cache(maxsize=3)
-    def track(lesson):
-        return lines(by_lesson[lesson][1])
-
-    if scope != 5:
-        for lesson, (g, entry, title) in by_lesson.items():
+    scope = matcher.scope
+    if scope == 7 and not matcher.grammar:
+        return
+    literal = not (matcher.bases or matcher.aliases or matcher.grammar)
+    for lesson, entry in entries.items():
+        if stop.is_set():
+            return
+        data = track(lesson)
+        if not data:
+            continue
+        rows = data.rows
+        for i in data.candidates(matcher.needle if literal else ''):
             if stop.is_set():
                 return
-            try:
-                rows = track(lesson)
-            except (OSError, ValueError, TypeError, AttributeError):
+            a, b, jp, zh, note, key = rows[i]
+            if scope == 7:
+                match = matcher.rule(matcher.tokens(jp))
+            elif not matcher.needle:
+                match = ('日语', '', '')
+            else:
+                match = matcher.match(jp, zh, data.normalized[i])
+            if not match:
                 continue
-            for i, (a, b, jp, zh, note) in enumerate(rows):
-                if stop.is_set():
-                    return
-                key = (g, round(a, 1), norm(jp))
-                if key in seen:
+            matches = [match]
+            if scope == 0 and matcher.grammar and match[0] != '语法':
+                if rule := matcher.rule(matcher.tokens(jp)):
+                    matches.append(rule)
+            for kind, term, extra in matches:
+                category = '语法' if kind == '语法' else '台词'
+                duplicate = entry['program_id'], round(a, 1), data.normalized[i][0], category
+                if duplicate in seen:
                     continue
-                match = matcher.match(jp, zh)
-                if not match:
-                    continue
-                kind, term, extra = match
-                seen.add(key)
-                yield Hit(dict(entry, display_title=title, program_id=g+1), i, a, b, jp, zh, kind, term,
+                seen.add(duplicate)
+                yield Hit(entry, i, a, b, jp, zh, kind, term,
                           rows[i-1][2] if i else '', rows[i+1][2] if i+1 < len(rows) else '',
-                          extra, note=note)
-                count += 1
-                if count >= limit:
-                    return
+                          extra, note=note, category=category, key=key, identity=(data.stamp,))
 
-    if scope not in (0, 5) or stop.is_set():
-        return
-    for card in cards(db_path):
+
+def _saved(records, entries, track, matcher, stop, database):
+    for card in records:
         if stop.is_set():
             return
         lesson = card['lesson']
-        if restricted and lesson not in by_lesson:
-            continue
-        jp, zh = card['line'], card['zh'] or ''
+        a, b, jp, zh = card['a'], card['b'], card['line'], card['zh'] or ''
         fields = [card[k] or '' for k in ('word', 'kana', 'base', 'meaning', 'note')]
+        if not (isinstance(a, (int, float)) and isinstance(b, (int, float)) and 0 <= a <= b < 1e9
+                and isinstance(card['id'], int) and card['id'] > 0
+                and all(isinstance(x, str) for x in (jp, zh, *fields))):
+            continue
         if matcher.needle and not (any(matcher.needle in norm(x) for x in fields) or matcher.match(jp, zh)):
             continue
-        g, entry, title = by_lesson.get(lesson, (lesson, {}, '手动讲解' if lesson=='manual' else '收藏存档'))
-        a, b = card['a'], card['b']
-        if scope == 0 and (g, round(a, 1), norm(jp)) in seen:
-            continue
-        i = -1
-        if entry:
-            try:
-                i = next((n for n, row in enumerate(track(lesson))
-                          if row[2] == jp and abs(row[0]-a) < .15), -1)
-            except (OSError, ValueError, TypeError, AttributeError):
-                pass
-        yield Hit(dict(entry, display_title=title, program_id=g+1 if entry else 0), i, a, b, jp, zh, '收藏', query,
+        entry = entries.get(lesson)
+        data = track(lesson) if entry else None
+        i = data.locations.get((a, b, jp), -1) if data else -1
+        if not entry:
+            entry = dict(display_title='手动讲解' if lesson == 'manual' else '收藏存档', program_id=0)
+        yield Hit(entry, i, a, b, jp, zh, '收藏', matcher.query,
                   extra='  ·  '.join(dict.fromkeys(x for x in fields[:4] if x)),
-                  card=card['id'], sound=bool(card['size']), note=fields[-1])
-        count += 1
-        if count >= limit:
+                  card=card['id'], sound=bool(card['size']), note=fields[-1],
+                  category=_category(card), key=data.rows[i][5] if i >= 0 else '',
+                  identity=(data.stamp if i >= 0 else None, database, tuple(card)))
+
+
+def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=300, restricted=False,
+           *, index=None, warnings=None):
+    """Apply the program filter to every source, then interleave distinct kinds of results."""
+    if stop.is_set() or limit <= 0 or not norm(query) and scope < 5:
+        return
+    if db_path:
+        index = index or Index(db_path.parent)
+        if db_path.parent != index.home:
             return
+    entries = {}
+    for g, group in enumerate(groups, 1):
+        for entry in group.get('variants') or [group]:
+            folder = entry['folder']
+            index = index or Index(folder.parent.parent)
+            if folder.parent == index.home / 'lessons':
+                entries[folder.name] = dict(entry, display_title=group['title'], program_id=g)
+
+    @lru_cache(maxsize=None)
+    def track(lesson):
+        return index.track(entries[lesson], stop)
+
+    matcher = Matcher(query, forms, scope, terms)
+    streams = []
+    if scope in (0, 1, 2, 3, 4, 7, 9):
+        streams.append(_transcripts(entries, track, matcher, stop))
+    if scope in (0, 5, 6, 7, 8) and db_path:
+        try:
+            database = owner(db_path) if db_path.is_file() else None
+            records = cards(db_path) if database else []
+            if database and database != owner(db_path):
+                raise ValueError(CHANGED)
+        except (sqlite3.Error, OSError, ValueError):
+            if warnings is not None:
+                warnings.append('收藏暂时无法读取')
+            records = []
+        buckets = {}
+        for card in records:
+            if stop.is_set():
+                return
+            if restricted and card['lesson'] not in entries:
+                continue
+            category = _category(card)
+            if scope >= 6 and category != SCOPES[scope]:
+                continue
+            buckets.setdefault(category if scope == 0 else '', []).append(card)
+        for records in buckets.values():
+            streams.append(_saved(records, entries, track, matcher, stop, database))
+
+    while streams and not stop.is_set():
+        for stream in streams.copy():
+            hit = next(stream, None)
+            if hit is None:
+                streams.remove(stream)
+                continue
+            if stop.is_set():
+                return
+            yield hit
+            limit -= 1
+            if not limit:
+                return
+
+
+def validate(hit, path, *, location=False, sound=False):
+    """A moved or edited lesson can still have an independent, playable saved copy."""
+    if hit.card:
+        if owner(path) != hit.identity[1]:
+            raise ValueError(CHANGED)
+        columns = _FIELDS + (',sound' if sound else '')
+        with read_db(path) as db:
+            row = db.execute(f'SELECT {columns} FROM cards WHERE id=?', (hit.card,)).fetchone()
+        if not row or (row[:-1] if sound else tuple(row)) != hit.identity[2] or owner(path) != hit.identity[1]:
+            raise ValueError(CHANGED)
+        if not location:
+            return row['sound'] if sound else None
+    if (hit.index < 0 or path and path.parent != hit.entry['folder'].parent.parent
+            or source(hit.entry) != hit.identity[0]):
+        raise ValueError(CHANGED)
+    rows = lines(hit.entry, with_keys=True)
+    if hit.index >= len(rows):
+        raise ValueError(CHANGED)
+    a, b, jp, _, _, key = rows[hit.index]
+    if (a, b, jp, key) != (hit.start, hit.end, hit.text, hit.key):
+        raise ValueError(CHANGED)
 
 
 def clip(hit, path, preview=True):
+    sound = validate(hit, path, sound=True)
     if hit.card:
-        with read_db(path) as db:
-            row = db.execute('SELECT sound FROM cards WHERE id=? AND line=? AND a=?',
-                             (hit.card, hit.text, hit.start)).fetchone()
-        if not row or not row[0]:
+        from review354 import has_audio
+        if not has_audio({'sound': sound}):
             raise ValueError('这份收藏没有可用的音频')
-        return row[0]
+        return sound
     with wave.open(str(hit.entry['folder']/'audio.wav'), 'rb') as src:
         rate = src.getframerate()
         start = int(max(0, hit.start-.18)*rate)

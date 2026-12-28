@@ -183,7 +183,6 @@ class ReviewPage(QWidget):
         self.clear_undo()
         row(v,self.original,self.audio,self.toggle,self.stop_button,self.undo_button)
         self.study_box, study = panel(14,6)
-        self.study_box.hide()
         middle.addWidget(self.study_box, 4)
         self.question_type = Choice()
         self.question_type.addItems(review.QUESTION_TYPES)
@@ -212,6 +211,9 @@ class ReviewPage(QWidget):
         self.study_hint.setWordWrap(True)
         study.addWidget(self.study_hint)
         self.catalog, v = panel(14,8)
+        # Start in study mode. The unfiltered catalog would otherwise reserve
+        # space for mutually exclusive controls on every page at startup.
+        self.catalog.hide()
         middle.addWidget(self.catalog, 4)
         self.heading = label('','head')
         self.search = QLineEdit()

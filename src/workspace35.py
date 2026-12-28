@@ -295,7 +295,11 @@ class Workspace(StudioLayout):
             if self.playback_full:self.toggle_fullscreen()
             self.checkpoint()
             self.silence()
-        if page!='search':self.shelf.stop_preview()
+        if page!='search':
+            if self.current_page()=='search':
+                self.shelf.stopped_search(keep=True)
+            else:
+                self.shelf.stop_preview()
         if page!=self.current_page():
             self.today.activity.tick(leave=True)
             if self.playlist_dialog is not None and self.playlist_dialog.background:
@@ -426,7 +430,7 @@ class Workspace(StudioLayout):
             return
         self.checkpoint()
         if getattr(self,'book_dirty',False):return
-        self.shelf.stopped_search()
+        self.shelf.stopped_search(keep=True)
         if restoring:
             path=QFileDialog.getOpenFileName(self,'恢复本机学习备份','','学习备份 (*.zip)')[0]
             if not path or QMessageBox.question(self,'确认恢复','仅打开自己创建的可信备份。将先备份当前数据，再覆盖同名文件（包括收藏库和词库）。其余课程保留。完成后请重新启动。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
@@ -443,7 +447,8 @@ class Workspace(StudioLayout):
             self.today.activity.tick(leave=True)
             self.release_media()
             self.collection.leave()
-            self.shelf.stop_preview()
+            self.shelf.search_index.clear()
+            self.shelf.stopped_search()
         self.archiving=True
         self.progress=QProgressDialog('正在校验并恢复…' if restoring else '正在备份学习数据…','',0,0,self)
         self.progress.setWindowTitle('本地学习数据')
