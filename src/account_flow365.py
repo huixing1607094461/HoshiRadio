@@ -27,12 +27,13 @@ def run_request(parent, task, done, *, timeout=20):
     deadline = time.monotonic() + timeout if timeout else None
 
     def poll():
-        try:
-            result = channel.get_nowait()
-        except Empty:
-            if deadline is None or time.monotonic() < deadline:
-                return
+        if deadline is not None and time.monotonic() >= deadline:
             result = AccountError('请求超时，请稍后再试。')
+        else:
+            try:
+                result = channel.get_nowait()
+            except Empty:
+                return
         timer.stop()
         timer.deleteLater()
         done(result)
@@ -125,7 +126,12 @@ class AccountFlow:
 
     def phone_session_closed(self, current, result):
         if not self.closed and self.session is current and result:
-            self.host.status.setText('手机号已绑定。未能确认服务端已结束绑定前的登录。')
+            self.host.status.setText('未能确认服务端已结束验证前的登录。')
+
+    def record_method(self, session, method):
+        if (method and self.session is session and not self.closed and not self.expiring
+                and not self.store.save_method(method)):
+            self.host.status.setText(self.host.status.text() + ' 未能保存登录方式。')
 
     def expire(self):
         if self.closed or self.host.archiving:
@@ -229,7 +235,7 @@ class AccountFlow:
         box.exec()
         return True if box.clickedButton() == copy else False if box.clickedButton() == empty else None
 
-    def open_library(self, session, remember, *, restored=False):
+    def open_library(self, session, remember, *, restored=False, method=None):
         if self.closed:
             return
         if session.expires <= time.time():
@@ -241,6 +247,7 @@ class AccountFlow:
             target = library(self.home, self.service.host, session.uid)
             if self.session and session.uid == self.session.uid:
                 self.persist(session, remember, '已重新验证当前账号。')
+                self.record_method(session, method)
                 return
             if not target.exists() and not restored and has_guest_data(self.home):
                 choice = self.choose_import(session)
@@ -250,16 +257,16 @@ class AccountFlow:
                     self.host.archiving = True
                     self.freeze(True, '正在备份并复制访客学习资料和下载视频，请稍候…')
                     run_request(self, partial(import_guest, self.home, self.service.host, session.uid),
-                                partial(self.imported, session, remember), timeout=None)
+                                partial(self.imported, session, remember, method=method), timeout=None)
                     return
             target.mkdir(parents=True, exist_ok=True)
         except (OSError, ValueError, AccountError):
             self.failed_switch('无法打开此账号的学习库，原有资料未改动。请检查目录权限。')
             return
         message = '已恢复登录' if restored else '已登录，此账号使用独立的本机学习库'
-        self.rebuild(session, remember, message, restored=restored)
+        self.rebuild(session, remember, message, restored=restored, method=method)
 
-    def imported(self, session, remember, result):
+    def imported(self, session, remember, result, *, method=None):
         self.host.archiving = False
         if isinstance(result, AccountError):
             self.failed_switch('导入失败，仍使用原学习库。')
@@ -268,7 +275,8 @@ class AccountFlow:
             QMessageBox.warning(self, '未能导入访客资料',
                                 str(result) + '\n原库保留。请核对学习资料及磁盘空间后重试。')
             return
-        self.rebuild(session, remember, '已导入访客资料，原库和「学习备份」中的访客快照已保留。')
+        self.rebuild(session, remember, '已导入访客资料，原库和「学习备份」中的访客快照已保留。',
+                     method=method)
 
     def failed_switch(self, message):
         if self.session and self.session.expires <= time.time():
@@ -279,7 +287,7 @@ class AccountFlow:
             self.resume_bili = False
             self.host.restore_account()
 
-    def rebuild(self, session, remember, message, *, restored=False):
+    def rebuild(self, session, remember, message, *, restored=False, method=None):
         """A window owns its queues, database paths, players and completion callbacks."""
         old = self.host
         previous = self.session
@@ -329,6 +337,8 @@ class AccountFlow:
         fresh.show()
         old.close()
         old.deleteLater()
+        if session and not restored:
+            page.record_method(session, method)
         if self.resume_bili:
             fresh.restore_account()
         if previous and (not session or (previous.uid != session.uid and session.token != previous.token)):

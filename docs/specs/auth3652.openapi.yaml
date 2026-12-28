@@ -1,0 +1,424 @@
+openapi: 3.0.3
+info:
+  title: 絵星☆放送部账号接口
+  version: 3.6.5.2
+  description: |
+    Windows、Android、iOS 共用同一托管项目。仅用服务端确认的项目域名和用户 UID 区分本机学习库。
+    账号接口不传输学习数据。发布包只使用项目公开密钥，禁止携带管理密钥或短信服务商凭据。
+    手机登录、首次绑定和换绑分别受 phone_login_enabled、phone_binding_enabled、phone_rebind_enabled 控制，默认关闭。
+    用户主动确认后才发码。同一渠道重发间隔至少 60 秒，切换渠道、目的号码或关闭窗口时废弃旧验证码和迟到结果。
+    仅成功登录后记录方式枚举 email 或 phone，不保存账号、号码、验证码或换绑授权。
+    自选记住登录时，使用系统安全存储保存项目、UID 和刷新凭据，访问令牌只在内存使用。
+    退出或失效后清除凭据。不得记录请求体、授权头或原始错误响应，不跟随重定向。
+externalDocs:
+  description: Supabase Auth 官方接口
+  url: https://github.com/supabase/auth/blob/master/openapi.yaml
+servers:
+  - url: https://{projectRef}.supabase.co
+    variables:
+      projectRef:
+        default: replace-with-project
+        description: 使用发布方配置的 20 位小写字母和数字项目标识
+security:
+  - projectKey: []
+paths:
+  /functions/v1/hoshi-bind-sms/capabilities:
+    get:
+      operationId: getSmsCapabilities
+      summary: 在请求登录短信或换绑邮件前查询项目是否支持该功能
+      description: |
+        不携带用户令牌或联系方式。对应能力须为布尔值 true。未部署、缺字段或类型错误时停止发码，保留邮箱登录。
+        首次绑定不依赖本接口。
+      responses:
+        '200':
+          description: 当前项目已启用的短信能力
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  phone_login:
+                    type: boolean
+                  phone_rebind:
+                    type: boolean
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UpgradeNeeded'
+  /functions/v1/hoshi-bind-sms/rebind-email:
+    post:
+      operationId: verifyOriginalEmailForRebind
+      summary: 验证原账号邮箱，授权本次换绑到指定号码
+      description: |
+        仅限已登录且有已验证手机号的账号。先查询 phone_rebind，再按原邮箱请求验证码，禁止自动注册。
+        项目函数核对原会话、原邮箱和验证码，为同一 UID 与目标号码授权 5 分钟。
+        客户端必须核对新的同 UID 会话和原绑定状态，再用新令牌访问用户接口。
+        超时、更换号码、刷新或切换会话后重新验证。函数未部署时不得改走普通验证码校验。
+      security:
+        - projectKey: []
+          bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, phone]
+              properties:
+                code:
+                  $ref: '#/components/schemas/Code'
+                phone:
+                  $ref: '#/components/schemas/Phone'
+      responses:
+        '200':
+          $ref: '#/components/responses/Authenticated'
+        '400':
+          description: 原邮箱验证码不正确、过期或目标号码不合法
+        '401':
+          $ref: '#/components/responses/Expired'
+        '404':
+          $ref: '#/components/responses/UpgradeNeeded'
+        '405':
+          $ref: '#/components/responses/UpgradeNeeded'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Failed'
+  /auth/v1/settings:
+    get:
+      operationId: getAuthSettings
+      summary: 核对手机服务与自动确认设置
+      description: 手机发码前须确认 external.phone 为 true 且 phone_autoconfirm 为 false。缺失或值不符时停止。
+      responses:
+        '200':
+          description: 账号服务公开配置
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [external, phone_autoconfirm]
+                properties:
+                  external:
+                    type: object
+                    required: [phone]
+                    properties:
+                      phone:
+                        type: boolean
+                  phone_autoconfirm:
+                    type: boolean
+        default:
+          $ref: '#/components/responses/Failed'
+  /auth/v1/otp:
+    post:
+      operationId: sendLoginCode
+      summary: 请求邮箱注册、邮箱登录、换绑前原邮箱验证或手机登录验证码
+      description: |
+        手机登录先检查 phone_login 和手机服务设置，始终传 create_user=false 和 channel=sms。
+        邮箱仅在明确选择注册时传 true。手机号不存在、未绑定等账号相关拒绝与发送成功均显示中性提示。
+        发送后禁止依据响应切换身份，只有成功验证并核对身份后才打开账号学习库。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [email, create_user]
+                  additionalProperties: false
+                  properties:
+                    email:
+                      type: string
+                      format: email
+                    create_user:
+                      type: boolean
+                      default: false
+                - type: object
+                  required: [phone, channel, create_user]
+                  additionalProperties: false
+                  properties:
+                    phone:
+                      $ref: '#/components/schemas/Phone'
+                    channel:
+                      type: string
+                      enum: [sms]
+                    create_user:
+                      type: boolean
+                      enum: [false]
+      responses:
+        '200':
+          description: 已处理请求，不承诺已投递
+        '422':
+          description: 不向用户披露号码是否已注册或是否绑定
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Failed'
+  /auth/v1/verify:
+    post:
+      operationId: verifyCode
+      summary: 校验邮箱登录、手机登录、首次绑定或换绑验证码
+      description: |
+        只验证发码时的相同邮箱或标准号码。邮箱注册和登录使用 email，已绑定号码登录使用 sms。
+        首次绑定和换绑使用 phone_change，必须匹配原 UID、邮箱和目标号码，并检查 phone_confirmed_at。
+        手机登录和换绑还要用新访问令牌 GET /auth/v1/user 核对同一身份、已确认邮箱与当前已验证手机号。
+        任何不一致均不得替换当前身份。换绑前验证原邮箱只能使用项目函数。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [email, type, token]
+                  additionalProperties: false
+                  properties:
+                    email:
+                      type: string
+                      format: email
+                    type:
+                      type: string
+                      enum: [email]
+                    token:
+                      $ref: '#/components/schemas/Code'
+                - type: object
+                  required: [phone, type, token]
+                  additionalProperties: false
+                  properties:
+                    phone:
+                      $ref: '#/components/schemas/Phone'
+                    type:
+                      type: string
+                      enum: [sms, phone_change]
+                    token:
+                      $ref: '#/components/schemas/Code'
+      responses:
+        '200':
+          $ref: '#/components/responses/Authenticated'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Failed'
+  /auth/v1/user:
+    get:
+      operationId: getCurrentUser
+      summary: 用访问令牌核对服务端当前用户、手机号和待验证号码
+      security:
+        - projectKey: []
+          bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/UserProfile'
+        '401':
+          $ref: '#/components/responses/Expired'
+        default:
+          $ref: '#/components/responses/Failed'
+    put:
+      operationId: updateCurrentUser
+      summary: 更新昵称、提交人工注销申请或请求验证新手机号
+      description: |
+        每次只执行一项变更。首次绑定前确认当前账号没有号码。换绑使用原邮箱验证后获得的令牌。
+        发码时核对返回的 new_phone，旧号码须保持不变。换绑时短信服务端独立检查授权资格和目标号码。
+        换绑验证前再次核对当前用户、旧号码及 new_phone。操作成功后只显示已验证号码的尾号。
+        注销申请仅在用户可修改的元数据中记录申请时间，仍需运营方人工核实。
+      security:
+        - projectKey: []
+          bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [phone, channel]
+                  properties:
+                    phone:
+                      $ref: '#/components/schemas/Phone'
+                    channel:
+                      type: string
+                      enum: [sms]
+                - type: object
+                  additionalProperties: false
+                  required: [data]
+                  properties:
+                    data:
+                      type: object
+                      minProperties: 1
+                      maxProperties: 1
+                      additionalProperties: false
+                      properties:
+                        display_name:
+                          type: string
+                          minLength: 1
+                          maxLength: 20
+                        hoshi_deletion_requested_at:
+                          type: string
+                          format: date-time
+      responses:
+        '200':
+          $ref: '#/components/responses/UserProfile'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Failed'
+  /auth/v1/token:
+    post:
+      operationId: refreshSession
+      summary: 刷新会话并轮换凭据
+      description: 只提交刷新凭据。校验原 UID 后替换会话，不继承换绑授权。
+      parameters:
+        - in: query
+          name: grant_type
+          required: true
+          schema:
+            type: string
+            enum: [refresh_token]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+                  writeOnly: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Authenticated'
+        '400':
+          $ref: '#/components/responses/Expired'
+        '401':
+          $ref: '#/components/responses/Expired'
+        default:
+          $ref: '#/components/responses/Failed'
+  /auth/v1/logout:
+    post:
+      operationId: endLocalSession
+      summary: 仅结束指定的本次登录
+      security:
+        - projectKey: []
+          bearerAuth: []
+      parameters:
+        - in: query
+          name: scope
+          required: true
+          schema:
+            type: string
+            enum: [local]
+      responses:
+        '204':
+          description: 已结束本次会话
+        default:
+          description: 未能确认服务端退出，本机仍须清除凭据
+components:
+  securitySchemes:
+    projectKey:
+      type: apiKey
+      in: header
+      name: apikey
+      description: 当前项目的公开密钥
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Phone:
+      type: string
+      pattern: '^\+[1-9][0-9]{7,14}$'
+      description: 3.6.5.2 短信试用仅允许中国大陆号码，客户端将 11 位号码补齐 +86。旧版独立绑定服务可接受带国家或地区码的国际号码。提交前去除数字间空格及短横线。
+    Code:
+      type: string
+      pattern: '^[0-9]{6,10}$'
+      writeOnly: true
+      description: 保留前导零，禁止转成数值
+    User:
+      type: object
+      required: [id, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 由服务端确认的原账号唯一标识，不使用 user_metadata 代替
+        email:
+          type: string
+          format: email
+        email_confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+          description: 服务端可省略开头的加号。仅在已验证时展示尾号。
+        new_phone:
+          type: string
+          nullable: true
+        phone_confirmed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        is_anonymous:
+          type: boolean
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+        user_metadata:
+          type: object
+          properties:
+            display_name:
+              type: string
+            hoshi_deletion_requested_at:
+              type: string
+              format: date-time
+    Session:
+      type: object
+      required: [access_token, refresh_token, expires_in, user]
+      properties:
+        access_token:
+          type: string
+          minLength: 1
+        refresh_token:
+          type: string
+          minLength: 1
+        expires_in:
+          type: integer
+          minimum: 1
+          maximum: 604800
+        expires_at:
+          type: integer
+          format: int64
+          description: 到期 Unix 时间戳，单位为秒
+        user:
+          $ref: '#/components/schemas/User'
+  responses:
+    Authenticated:
+      description: 新会话，完成当前流程的身份核对后方可使用
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Session'
+    UserProfile:
+      description: 当前会话的服务端用户状态
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/User'
+    UpgradeNeeded:
+      description: 服务尚未部署或升级，停用对应流程，保留邮箱登录
+    Expired:
+      description: 当前会话无效，请重新登录
+    RateLimited:
+      description: 请求过于频繁，请稍后再试，禁止自动重发
+    Failed:
+      description: 未能完成请求，使用本地固定消息，不回显服务端响应或账号存在性

@@ -4,12 +4,13 @@
 
 ## 当前开发顺序
 
-2026-12-28 更新。当前基线为 3.6.5.1「个人中心与账号管理」。4.0 先开源并邀请用户试用，4.1 和 4.2 再补做原 3.6.3、3.6.4 的学习功能。各版完整范围与验收见[开发计划](../AGENTS.md#开发计划)。
+2026-12-28 更新。当前基线为 3.6.5.2「手机号登录与账号安全」。4.0 先开源并邀请用户试用，4.1 和 4.2 再补做原 3.6.3、3.6.4 的学习功能。各版完整范围与验收见[开发计划](../AGENTS.md#开发计划)。
 
 | 顺序 | 功能 | 原计划与状态 |
 | --- | --- | --- |
 | 3.6.5 | 我的与邮箱账号 | 已交付测试版，个人环境已登录，待验证外部邮箱 |
 | 3.6.5.1 | [个人中心与账号管理](specs/account365.md#个人中心与账号管理) | 记住登录、本机学习库隔离、访客导入和可选手机绑定 |
+| 3.6.5.2 | [手机号登录与账号安全](specs/account365.md#手机号登录与换绑) | 已绑定账号登录、原邮箱与新手机双重验证、[移动端接口](specs/auth3652.openapi.yaml) |
 | 4.0 | 开源与 GitHub 下载后安装即用 | 原 4.7 提前，计划公开源码并提供 Windows 测试包 |
 | 4.1 | 生词多场景与混合复习 | 原 3.6.3，待补做 |
 | 4.2 | 盲听、听写与原声播放列表 | 原 3.6.4，待补做 |
@@ -25,6 +26,7 @@
 | 桌面升级、视频迁移与续学验收 | [启动与升级](使用说明.md#启动与升级) · [更新和回归](构建与资源.md#更新和回归) | [课程扫描](../src/courses.py) · [学习备份](../src/archive35.py) · [续学测试](../tests/test_library.py) |
 | 接手旧任务、判断能否发布 | [维护指令](../AGENTS.md) · [进度](progress.md) · [开发约束](rules.md) | [变更记录](../CHANGELOG.md) · [构建与资源](构建与资源.md) |
 | 个人中心、账号隔离与手机绑定 | [账号规范](specs/account365.md) · [部署](构建与资源.md#365-账号部署) | [页面](../src/account_ui.py) · [切换](../src/account_flow365.py) · [本机库](../src/profiles365.py) · [认证](../src/auth365.py) · [账号测试](../tests/test_account365.py) · [切换测试](../tests/test_profiles365.py) |
+| 短信试用与限流 | [部署](构建与资源.md#3652-短信试用) · [接口](specs/auth3652.openapi.yaml) | [短信函数](../supabase/functions/hoshi-bind-sms/index.ts) · [限流](../supabase/migrations/202612280001_sms_budget.sql) · [账号测试](../tests/test_auth3652.py) · [界面测试](../tests/test_account_ui3652.py) |
 | 三栏精听室、全屏播放与分词 | [操作手册](使用说明.md#3621-三栏精听室) | [布局](../src/studio_layout.py) · [回归](../tests/test_studio_layout.py) |
 | 整句定位、手动标难和巩固 | [智能整句与难句本](specs/sentences.md) | [整句数据](../src/sentences.py) · [精听室工具](../src/sentence_ui.py) · [测试](../tests/test_sentences.py) |
 | 上下文追问、AI 用量与预算 | [3.6.2 规范](specs/context362.md) · [操作手册](使用说明.md#362-上下文追问与-ai-用量) | [追问](../src/context362.py) · [用量账本](../src/ai_usage362.py) · [专项测试](../tests/test_ai_usage362.py) |

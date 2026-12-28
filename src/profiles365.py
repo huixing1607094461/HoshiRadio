@@ -40,6 +40,38 @@ class LoginStore:
     def __init__(self, home):
         self.home = home
         self.path = home / PROFILES / 'account365.dpapi'
+        self.method_path = home / PROFILES / 'login-method365.txt'
+
+    def _write(self, path, data):
+        _contained(self.home, path)
+        path.parent.mkdir(exist_ok=True)
+        stream = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+        tmp = Path(stream.name)
+        try:
+            with stream:
+                stream.write(data)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def last_method(self):
+        """This preference contains only an enum, independent of saved credentials."""
+        try:
+            with _contained(self.home, self.method_path).open('rb') as stream:
+                if stream.read(6) == b'phone':
+                    return 'phone'
+        except (OSError, ValueError):
+            pass
+        return 'email'
+
+    def save_method(self, method):
+        if method not in ('email', 'phone'):
+            return False
+        try:
+            self._write(self.method_path, method.encode('ascii'))
+            return True
+        except (OSError, ValueError):
+            return False
 
     def load(self, host):
         try:
@@ -62,18 +94,9 @@ class LoginStore:
         if not valid_uid(session.uid) or not valid_token(session.refresh_token):
             raise AccountError('本次会话无法记住，请下次重新登录。')
         try:
-            _contained(self.home, self.path)
             data = dict(host=host, uid=session.uid, refresh=session.refresh_token)
             encrypted = protect(json.dumps(data).encode())
-            self.path.parent.mkdir(exist_ok=True)
-            stream = tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False)
-            tmp = Path(stream.name)
-            try:
-                with stream:
-                    stream.write(encrypted)
-                tmp.replace(self.path)
-            finally:
-                tmp.unlink(missing_ok=True)
+            self._write(self.path, encrypted)
         except (OSError, AttributeError, ValueError):
             raise AccountError('无法加密保存登录，本次关闭后需重新验证。') from None
 
