@@ -15,6 +15,7 @@
 | [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习、我的。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
 | [AccountPage](../src/account_ui.py) 与 [AccountFlow](../src/account_flow365.py) | [AuthService](../src/auth365.py) 在后台处理验证码、续期和账号资料。界面接收有效回调，切换前保存进度并重建窗口 | [凭据与本机库](../src/profiles365.py) 按项目与服务端 UID 选择目录。[头像](../src/avatar365.py) 仅保存裁剪副本。B 站和讲解设置独立，详见[账号规范](specs/account365.md) |
 | [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
+| [专名和别名](specs/knowledge.md#专名和别名) | [Catalog](../src/knowledge433.py) 根据本窗内置与个人词条建立候选，[搜台词](../src/example_ui.py) 按对象重查 | 企划、类别和正名共同标识对象。共用别名保留歧义，先按对象和节目过滤再取前 300 条 |
 | [词形与口语关联](specs/knowledge.md#词形与口语关联) | [knowledge432](../src/knowledge432.py) 用 [verb](../src/word_forms.py) 核对动词及接续，[Matcher](../src/examples352.py) 区分字面、词形和口语 | 规范化文本只用于检索，详情展示原词面。无可靠分词不做口语推断，保留字面搜索 |
 | [讲解与笔记](specs/knowledge.md#讲解与笔记) | [knowledge431](../src/knowledge431.py) 读取旧讲解和整句笔记，[Workspace](../src/workspace35.py) 还原选区 | 保留台词键与日文，联查时逐句核对。切入精听室和延迟回放时复查整段，失配只保留历史和可用存档 |
 | [统一检索](specs/knowledge.md) | [Index](../src/knowledge430.py) 维护单库内存索引，[search](../src/examples352.py) 合并资料，[ExampleRoom](../src/example_ui.py) 负责筛选与展示 | 台词按课程逐步建索引，收藏本身是只读来源。旧请求不能更新新页面，回听和定位前复核来源 |

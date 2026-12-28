@@ -26,6 +26,13 @@
 
 开发前核对 [Yomitan 26.12.17.0 的动词变形](https://github.com/yomidevs/yomitan/blob/93f66dd291bf3ed82a8841ed3cc8bc12c7141f0b/ext/js/language/ja/japanese-transforms.js#L329-L357)和 [10ten 1.29.0 的清浊分支](https://github.com/birchill/10ten-ja-reader/blob/89b2f2420033f35cdd5063f646c91a8322851c34/src/background/deinflect.ts#L221-L234)（均为 GPL-3.0-or-later），另参考 [PDF.js 5.4.296 的查找开关](https://github.com/mozilla/pdf.js/blob/f56dc86014bb00c5a239680df53d2010e9aad0f8/web/pdf_find_bar.js#L49-L108)和 [Lucene 10.3.2 的双向映射测试](https://github.com/apache/lucene/blob/dadfd90b4401947f4d0387669dc94999fbb2c830/lucene/analysis/common/src/test/org/apache/lucene/analysis/synonym/TestSolrSynonymParser.java#L214-L246)（均为 Apache-2.0）。仅借鉴行为和测试思路，不引入上游代码或规则表。
 
+## 专名和别名
+
+- [专名搜索](../使用说明.md#433-专名和别名)从当前窗口的五列词库快照建立反查表。完整的规范化名称、读音或别名可触发扩展。人名和自定义词条至少两字，歌曲至少三字。查询候选直接来自词库，不依赖本次结果数量。
+- 以企划、类别和正名区分对象。共享写法不沿别名链继续扩展。在同一处优先核对较长写法，避免「鈴原希実」中包含的「希実」被当作「楡井希実」的依据。纯共享写法在全部对象下显示，按单一对象查找则要求能区分的依据。没有额外证据的同名歌曲不推定版本。
+- 先按节目和对象过滤再取前 300 条。切换对象重新查询。输入词语、范围或扩展开关变化时重置对象。词库重载后若原对象消失，先要求重新选择。普通联查仍可按原形检索，关闭扩展后可查原文。检索不改写字幕或个人词库。
+- [测试](../../tests/test_knowledge433.py)涵盖候选去重、两人共名、多语言写法、对象与节目交集、失效选项、改稿跳转和第 300 条以后的匹配。开发前核对 [Wikibase REL1_45 对象与命中写法](https://github.com/wikimedia/mediawiki-extensions-Wikibase/blob/66cc5760a791f5d2b26ad0c49cfae3e80787ebe7/repo/includes/Api/SearchEntities.php#L240-L278)及 [MusicBrainz 的别名提示](https://github.com/metabrainz/musicbrainz-server/blob/4ce1fbd44e5c35a605a66fb9063833d5cff817b7/root/static/scripts/common/components/EntityLink.js#L240-L260)（均为 GPL-2.0-or-later）、[spaCy 3.8.7 的多候选测试](https://github.com/explosion/spaCy/blob/4b65aa79eeee18003be04d59ed7004ac5770f02d/spacy/tests/pipeline/test_entity_linker.py#L436-L465)（MIT）。仅参考候选与展示方法，离线实现，不引入上游词库或代码。
+
 ## 核对方法
 
 [检索回归](../../tests/test_knowledge430.py)以两期同名节目、同一句的多类卡片和两个库的同号卡为例，覆盖文字与语法、节目范围、改稿、去重、坏存档、旧回调和 300 条上限。[例句回归](../../tests/test_examples.py)验证首次打开窄窗口、独占锁期间保留台词以及解除后重试。

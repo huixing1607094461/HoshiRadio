@@ -40,6 +40,8 @@
 
 ### 虹咲角色与声优
 
+4.3.3 在第 146、148、180、1502 条的第五列各追加一个检索词。下表及早期脚本的数量记录仍以补录前为准。补充依据为[大西亜玖璃的姓名读法](https://febri.jp/topics/nijigasaki_ova_1/)「おおにしあぐり」、[官网中須かすみ介绍](https://www.lovelive-anime.jp/nijigasaki/detail.php?p=01_6201)中的「かすみん」、[矢野妃菜喜访谈](https://febri.jp/topics/ll_nijigasaki2nd_7/)里的「侑ちゃん」和[演出报道](https://www.edgeline-tokyo.com/entertainment/130035)中 TOKIMEKI Runners 的简称「トキラン」。仅记录称呼、读音与对应关系，不含歌词、曲谱或音频。已在[随包说明](../notices/HoshiRadio.txt)列出来源，公开分发仍待确认。
+
 第 180、181 条由早期制表脚本手工补入。[高咲侑](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/characters/nijigasaki/yu-takasaki.yaml)和[矢野妃菜喜](https://github.com/AuroraCaelum/TakasakiInfo/blob/5db8ce032980e56ab9c477df1922b79decca8c2c/data/persons/hinaki-yano.yaml)在同版上游另有档案。[官网成员表](https://www.lovelive-anime.jp/nijigasaki/about_nijigasaki.php)确认「たかさき ゆう」与「やの ひなき」。这次仅给第 181 条原本空白的第四列补入「やのひなき」。
 
 - 「ゆうちゃん」「小侑」「ひなきちゃん」均为手填。[矢野妃菜喜访谈](https://febri.jp/topics/ll_nijigasaki2nd_7/)中的「侑ちゃん」与「ゆうちゃん」读音相符。[官方广播活动](https://www.lovelive-anime.jp/nijigasaki/live/live_detail.php?p=gasaraji_anigasaki)有「あぐぽん」「ひなきちゃん」的用例。早期脚本未注明取自哪个页面。「小侑」仅可确认是项目检索写法。
