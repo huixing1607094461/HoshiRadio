@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.6.5.2'
+APP_VERSION = '4.0.1'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -175,17 +175,18 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         device='cuda' if self.device.currentIndex()==0 else 'cpu'
         a,b=self.bounds(i)
         self.start.setEnabled(False)
+        self.stop=threading.Event()
         self.status.setText('正在单独重听这一段，候选结果需要手动确认…')
         original=self.edit.text()
         ticket=self.issue(i,'candidate')
         hints='、'.join(r[2] for r in self.matches(i))
         def task():
             try:
-                from recording import WhisperModel,np
+                from recording import load_whisper,np
                 with wave.open(str(self.wav),'rb') as w:
                     w.setpos(max(0,int((a-.3)*16000)))
                     data=np.frombuffer(w.readframes(int((b-a+.6)*16000)),dtype='<i2').astype('float32')/32768
-                m=WhisperModel(str(HOME/'model'),device=device,compute_type='float16' if device=='cuda' else 'int8',cpu_threads=8)
+                m=load_whisper(device, self.stop)
                 parts,_=m.transcribe(data,language='ja',hotwords=hints or None,beam_size=5,temperature=0,no_repeat_ngram_size=6,condition_on_previous_text=False)
                 self.emit('candidate',(i,ticket,original,''.join(s.text for s in parts).strip()))
             except Exception as e:self.emit('status','重识别失败 '+str(e)[:100])
@@ -479,7 +480,17 @@ if __name__=='__main__':
     app.setApplicationDisplayName(WINDOW_TITLE)  # Qt appends the display name when it differs from the native title.
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(station_icon())
-    win=Window(startup=not any(arg.startswith('--test') for arg in sys.argv[1:]))
+    startup = not any(arg.startswith('--test') for arg in sys.argv[1:])
+    if startup:
+        from resource_setup import present
+        if not present(HOME):
+            from resource_ui import ResourceDialog
+            from design import STYLE
+            setup_dialog = ResourceDialog(HOME)
+            setup_dialog.setStyleSheet(STYLE)
+            setup_dialog.exec()
+            setup_dialog.deleteLater()
+    win=Window(startup=startup)
     if '--test-remember' in sys.argv:
         from bili_session import SavedProfile,edge,verify_session
         try:

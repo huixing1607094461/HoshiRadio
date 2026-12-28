@@ -110,7 +110,7 @@ class Workers(library.Fixtures):
             yield segment(0,2,'一')
             stop.set()
             yield segment(3,4,'二')
-        with patch('recording.WhisperModel') as model:
+        with patch('recording.load_whisper') as model:
             transcribe = model.return_value.transcribe
             transcribe.return_value = (parts(),None)
             recording.run(src,stop,events.__setitem__,'cpu',False)
@@ -180,7 +180,7 @@ class Desktop(library.Fixtures):
             yield segment(0,2,'日本語')
             gate.wait(10)
             yield segment(3,5,'勉強')
-        with patch('recording.WhisperModel') as model:
+        with patch('recording.load_whisper') as model:
             model.return_value.transcribe.return_value = (parts(),None)
             w.launch_analysis(str(self.folder/'audio.wav'),AUDIO,('cpu',False,False,None))
             try:

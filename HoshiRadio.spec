@@ -2,7 +2,9 @@
 from PyInstaller.utils.hooks import collect_data_files
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
-datas = [('assets/HoshiRadio.ico','assets'), ('assets/rainbow-feather.png','assets'), ('assets/terms.json','assets'), ('assets/ja-zh.sqlite3','assets'), ('assets/日中词典.txt','assets'), ('assets/LICENSE-DATA','assets'), ('assets/Kim_Vocal_2.onnx','assets'), ('assets/ch_PP-OCRv4_det_infer.onnx','assets'), ('assets/ch_PP-OCRv4_rec_infer.onnx','assets')] + collect_data_files('sudachipy') + collect_data_files('sudachidict_core')
+datas = [('assets/HoshiRadio.ico','assets'), ('assets/rainbow-feather.png','assets'), ('assets/terms.json','assets'), ('assets/ja-zh.sqlite3','assets'), ('assets/日中词典.txt','assets'), ('assets/LICENSE-DATA','assets'), ('assets/ch_PP-OCRv4_det_infer.onnx','assets'), ('assets/ch_PP-OCRv4_rec_infer.onnx','assets')] + collect_data_files('sudachipy') + collect_data_files('sudachidict_core')
+datas += [('scripts/models.json','scripts'), ('scripts/gpu.json','scripts'),
+          ('notices','notices'), ('LICENSE','.'), ('src/RoseSI-LICENSE.txt','src')]
 binaries = []
 datas += collect_data_files('faster_whisper')
 datas += collect_data_files('playwright')

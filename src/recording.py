@@ -3,6 +3,7 @@ from pathlib import Path
 import os,re,time,base64,urllib.parse,threading,sys,json,hashlib
 from playwright.sync_api import sync_playwright
 from faster_whisper import WhisperModel
+from resource_setup import verify_asr
 from media_title import local_title, online_audio_title, reference, platform_title
 import numpy as np
 import av,wave
@@ -88,6 +89,12 @@ def decode(path,out,stop,limit=0,emit=None):
             if limit and w.tell()>=limit*16000:return
         for a in res.resample(None):w.writeframesraw(a.to_ndarray().tobytes())
         if w.tell()<1600:raise ValueError('音频过短')
+def load_whisper(device, stop=None):
+    # faster-whisper can otherwise fetch its own tokenizer on a missing local file.
+    verify_asr(HOME, stop=stop)
+    return WhisperModel(str(HOME/'model'), device=device, local_files_only=True,
+                        compute_type='float16' if device=='cuda' else 'int8', cpu_threads=8)
+
 def analyze(wav,stop,emit,device,job):
     with wave.open(str(wav),'rb') as source:
         total=source.getnframes()
@@ -99,7 +106,7 @@ def analyze(wav,stop,emit,device,job):
     check(stop)
     emit('analysis_progress',('加载日语识别模型',0,0,len(job.rows)))
     emit('status','加载 Large-v3-Turbo  ·  '+device.upper())
-    model=WhisperModel(str(HOME/'model'),device=device,compute_type='float16' if device=='cuda' else 'int8',cpu_threads=8)
+    model=load_whisper(device, stop)
     result=job.rows
     with wave.open(str(wav),'rb') as w:
         w.setpos(job.frame)

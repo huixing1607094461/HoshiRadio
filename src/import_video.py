@@ -199,8 +199,9 @@ class VideoImport(TaskCenter,BiliAccount):
     def busy(self,on):
         if on:self.stop=Control()
         for control in (self.lines,self.start,self.source,self.save_video,self.local_btn,
-                        self.example_btn,self.login_btn,self.device,self.force,self.audio_only,self.vocal):
+                        self.example_btn,self.login_btn,self.device,self.force,self.audio_only):
             control.setEnabled(not on)
+        self.vocal.setEnabled(not on and self.vocal_available)
         self.account_controls()
         self.pending.setVisible(not on)
         self.redo.setEnabled(not on and self.force.isChecked())
@@ -226,7 +227,7 @@ class VideoImport(TaskCenter,BiliAccount):
         self.launch_analysis(str(value),self.download_mode,self.options)
     def analysis_options(self):
         return (['cuda','cpu'][self.device.currentIndex()],self.force.isChecked(),
-                self.vocal.isChecked(),[.70,.50,0,None][self.ocr.currentIndex()])
+                self.vocal_available and self.vocal.isChecked(),[.70,.50,0,None][self.ocr.currentIndex()])
     def begin(self):
         s=self.source.text().strip().strip('"')
         if not self.available():return

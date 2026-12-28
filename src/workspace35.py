@@ -20,6 +20,7 @@ from archive35 import backup, restore
 from teaching_settings import TeachingSettings
 from notes355 import DEPTHS, valid_record, remember
 from recording import HOME
+from resource_setup import present
 from passage import Passage, TranscriptList
 from studio_layout import StudioLayout
 from usage_ui362 import UsageDialog
@@ -72,7 +73,7 @@ class Workspace(StudioLayout):
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('3.6.5.2','tag')
+        version=label('4.0.1','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
@@ -162,6 +163,8 @@ class Workspace(StudioLayout):
         v.setSpacing(12)
         self.device=Choice()
         self.device.addItems(['GPU · Turbo','CPU · Turbo'])
+        if not present(HOME, 'gpu'):
+            self.device.setCurrentIndex(1)
         self.force=Check('重新分析')
         self.redo=Choice()
         self.redo.addItems(['全部步骤','仅日语转写','仅中文 OCR'])
@@ -170,13 +173,18 @@ class Workspace(StudioLayout):
         self.vocal=Check('分离人声（较慢）')
         self.ocr=Choice()
         self.ocr.addItems(['中文字幕 OCR · 下方 30%','字幕在下方 50%','字幕在全画面','关闭字幕 OCR'])
+        if not present(HOME, 'ocr'):
+            self.ocr.setCurrentIndex(3)
+        self.vocal_available = present(HOME, 'vocal')
+        self.vocal.setEnabled(self.vocal_available)
+        self.vocal.setToolTip('可从「识别资源」导入旧版人声分离模型')
         self.precise=Check('三帧 OCR')
         self.precise.setToolTip('在每句前、中、后各采样一次，优先采用重复出现的中文。识别耗时较长。')
         self.last_precision=False
         self.group=Choice()
         self.audio_only=Check('仅分析音频')
         self.audio_only.toggled.connect(self.ocr.setDisabled)
-        v.addWidget(label('导入与识别','title'))
+        row(v,label('导入与识别','title'),None,button('识别资源', self.recognition_resources))
         row(v,self.device,self.ocr,self.audio_only)
         row(v,self.vocal,self.force,self.redo,self.precise,None)
         row(v,label('词库范围'),self.group,None,label('重做单项时请沿用原人声设置','hint'))
@@ -206,6 +214,24 @@ class Workspace(StudioLayout):
         self.settings_msg=label('','muted')
         self.settings_msg.setWordWrap(True)
         row(v,self.settings_msg,None,button('完成',d.accept,'go'))
+
+    def recognition_resources(self):
+        if not self.start.isEnabled():
+            self.settings_msg.setText('请等当前任务完成后再调整识别资源。')
+            return
+        from resource_ui import ResourceDialog
+        dialog = ResourceDialog(HOME, self.settings)
+        dialog.exec()
+        if dialog.report is not None:
+            if not dialog.report.gpu_ready:
+                self.device.setCurrentIndex(1)
+            if not dialog.report.ocr_ready:
+                self.ocr.setCurrentIndex(3)
+            if not dialog.report.vocal_ready:
+                self.vocal.setChecked(False)
+            self.vocal_available = dialog.report.vocal_ready
+            self.vocal.setEnabled(self.vocal_available)
+        dialog.deleteLater()
 
     def options_dialog(self):
         self.settings_msg.setText('原设置无法读取。填写后点保存可替换旧文件。' if self.teaching.failed_read else '')
@@ -436,7 +462,7 @@ class Workspace(StudioLayout):
             if opening:
                 info.update({k:v for k,v in opening.items() if k in ('title','clean','source','audio')})
                 self.audio_only.setChecked(info.get('audio',False))
-                self.vocal.setChecked(clean)
+                self.vocal.setChecked(clean and self.vocal_available)
             else:
                 source=origin or active
                 if source and not str(source).startswith(('http:','https:')):
