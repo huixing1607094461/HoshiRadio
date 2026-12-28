@@ -1,7 +1,10 @@
 """Per-example scheduling and local review history for existing collection databases."""
 from random import shuffle
+import io
 import re
 import sentences
+import struct
+import wave
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 from functools import lru_cache
@@ -12,7 +15,8 @@ GRADES = ('忘记了', '有点难', '记住了', '很简单')
 FILTERS = ('全部收藏', '生词本', '收藏句子', '今日复习', '待加强', '已掌握', '学习', '难句本')
 STUDY = FILTERS.index('学习')
 HARD = FILTERS.index('难句本')
-QUESTION_TYPES = ('默认练习', '日译中', '中译日', '读音')
+QUESTION_TYPES = ('默认练习', '日译中', '中译日', '读音', '听音辨义', '挖空', '混合练习')
+LISTENING, CLOZE, MIXED = 4, 5, 6
 _HAN = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff]')
 _KANA = re.compile(r'[\u3041-\u30ff\u31f0-\u31ff]')
 
@@ -43,12 +47,62 @@ def _letters(text):
     return ''.join(c for c in norm(text) if c.isalnum())
 
 
-def question(card, kind=0) -> Question:
+def has_audio(card):
+    """Check only the current card's in-memory PCM archive, never a source path."""
+    try:
+        blob = card['sound']
+    except (KeyError, IndexError, TypeError):
+        return False
+    if (not isinstance(blob, (bytes, bytearray)) or len(blob) < 44
+            or int.from_bytes(blob[4:8], 'little') + 8 != len(blob)):
+        return False
+    try:
+        with io.BytesIO(blob) as stream, wave.open(stream, 'rb') as clip:
+            count = clip.getnframes()
+            width = clip.getsampwidth() * clip.getnchannels()
+            if (not count or not 0 < clip.getframerate() <= 384000
+                    or count * width > len(blob) - stream.tell()):
+                return False
+            clip.setpos(count - 1)
+            return len(clip.readframes(1)) == width
+    except (EOFError, OSError, RuntimeError, ValueError, struct.error, wave.Error):
+        return False
+
+
+def listening_answer(card):
+    # Archived sound is a sentence clip, even when the bookmark targets just one word.
+    word, line = _field(card, 'word'), _field(card, 'line')
+    fields = ('zh', 'meaning') if word and line.rstrip('。！？!?').strip() == word else ('zh',)
+    for field in fields:
+        text = _field(card, field)
+        key = _letters(text)
+        if (_HAN.search(key) and not _KANA.search(key) and key != _letters(line)
+                and key not in ('待核对', '未翻译', '暂无中文释义', '暂无中文字幕', '等待讲解')):
+            return text
+    return ''
+
+
+def question(card, kind=0, tokenizer=None) -> Question:
     """Use only the saved pair of fields. Never substitute a sentence for a missing word gloss."""
     if type(kind) is not int or kind not in range(len(QUESTION_TYPES)):
         return Question(0, '', '未知题型')
     if not kind:
         return Question(0, '', '')
+    if kind == MIXED:
+        # The UI selects and holds a kind for each card. Keep direct calls deterministic.
+        kinds = available_kinds(card, tokenizer)
+        return question(card, kinds[0], tokenizer) if kinds else Question(0, '', '本卡暂无适用题型')
+    if kind == LISTENING:
+        if not has_audio(card):
+            return Question(0, '', '缺少可播放的收藏录音')
+        if not listening_answer(card):
+            return Question(0, '', '缺少整句中文意思')
+        return Question(LISTENING, '听一句原声', '按空格播放或暂停，回想整句意思')
+    if kind == CLOZE:
+        prompt = _cloze(card, tokenizer)
+        if not prompt:
+            return Question(0, '', '无法在原句中可靠挖空')
+        return Question(CLOZE, prompt, '回想空白处的词形')
     word = _field(card, 'word')
     if kind == 3:
         kana = norm(_field(card, 'kana'))
@@ -76,10 +130,16 @@ def question(card, kind=0) -> Question:
     return Question(2, chinese, '回想收藏时的词形' if word else '回想日语原句')
 
 
-def available(card, kind):
+def available(card, kind, tokenizer=None):
     if type(kind) is int and kind == 0:
         return bool(_field(card, 'word') or _field(card, 'line'))
-    return type(kind) is int and question(card, kind).kind == kind
+    if type(kind) is int and kind == MIXED:
+        return bool(available_kinds(card, tokenizer))
+    return type(kind) is int and question(card, kind, tokenizer).kind == kind
+
+
+def available_kinds(card, tokenizer=None):
+    return tuple(k for k in range(1, MIXED) if available(card, k, tokenizer))
 
 
 def study_order(rows, now, previous):
@@ -224,45 +284,97 @@ def _predicate_end(parts, index):
     return end
 
 
-def collocation(card, tokenizer=None) -> str:
-    """Return one short, verbatim phrase anchored to the saved surface, or nothing."""
+def _selection(card, tokenizer):
+    """Locate one exact saved surface with known token boundaries and matching metadata."""
     try:
         word, line = card['word'], card['line']
     except (KeyError, IndexError, TypeError):
-        return ''
+        return None
     if not isinstance(word, str) or not isinstance(line, str) or not 0 < len(word) < 18 or len(line) > 256:
-        return ''
+        return None
     start = line.find(word)
     if start < 0 or line.find(word, start + 1) >= 0:
-        return ''
+        return None
     try:
         from sudachipy.errors import SudachiError
     except ImportError:
-        return ''
+        return None
     try:
         if tokenizer is None:
             tokenizer = _dictionary().tokenizer()
         parts = list(tokenizer.tokenize(line))
     except (ImportError, OSError, RuntimeError, ValueError, SudachiError):
-        return ''
+        return None
     selected = [i for i, p in enumerate(parts) if p.begin() < start + len(word) and p.end() > start]
     if not selected:
-        return ''
+        return None
     first, last = selected[0], selected[-1]
     head = parts[first]
     if head.begin() != start or parts[last].end() != start + len(word):
-        return ''
+        return None
     base = card['base'] if 'base' in card.keys() else ''
     kana = card['kana'] if 'kana' in card.keys() else ''
     label = card['pos'] if 'pos' in card.keys() else ''
     expected = {'名词': '名詞', '代词': '代名詞', '动词': '動詞', '形容词': '形容詞',
                 '形容动词词干': '形状詞', '连体词': '連体詞', '副词': '副詞'}
     if label and (not isinstance(label, str) or expected.get(label.split(' · ')[0]) != head.part_of_speech()[0]):
-        return ''
+        return None
     if base and base not in (word, head.dictionary_form(), head.normalized_form()):
-        return ''
+        return None
     if kana and (not isinstance(kana, str) or norm(kana) != norm(''.join(parts[k].reading_form() for k in selected))):
+        return None
+    return parts, first, last
+
+
+_CONTENT = ('名詞', '代名詞', '動詞', '形容詞', '形状詞', '副詞', '連体詞')
+
+
+def _context(parts):
+    for part in parts:
+        kind = part.part_of_speech()[0]
+        if kind in ('補助記号', '記号') or '\n' in part.surface() or '\r' in part.surface():
+            break
+        if kind in _CONTENT and not part.is_oov():
+            return True
+    return False
+
+
+def _cloze(card, tokenizer):
+    selected = _selection(card, tokenizer)
+    if not selected:
         return ''
+    parts, first, last = selected
+    head, line, word = parts[first], card['line'], card['word']
+    chosen = parts[first:last + 1]
+    end = _predicate_end(parts, first)
+    if (head.part_of_speech()[0] not in _CONTENT or last >= end or any(p.is_oov() for p in chosen)
+            or not (_context(reversed(parts[:first])) or _context(parts[end:]))
+            or not (_HAN.search(word) or _KANA.search(word)) or '＿＿＿' in line):
+        return ''
+    left, right = line[:head.begin()], line[parts[last].end():]
+    if left + word + right != line or ''.join(p.surface() for p in chosen) != word:
+        return ''
+
+    # Fold spellings only to reject clues. Always mask the original, unnormalized span.
+    def spellings(part):
+        return {_letters(t) for t in (part.surface(), part.dictionary_form(),
+                                      part.normalized_form(), part.reading_form())} - {''}
+
+    forms = spellings(head) | {_letters(word), _letters(''.join(p.reading_form() for p in chosen))}
+    if any(form in side for side in (_letters(left), _letters(right)) for form in forms if form):
+        return ''
+    if any(forms & spellings(p) for p in parts[:first] + parts[last + 1:]):
+        return ''
+    return left + '＿＿＿' + right
+
+
+def collocation(card, tokenizer=None) -> str:
+    """Return one short, verbatim phrase anchored to the saved surface, or nothing."""
+    selected = _selection(card, tokenizer)
+    if not selected:
+        return ''
+    parts, first, last = selected
+    line = card['line']
 
     # Require two lexical heads, joined directly or by a single case/topic particle.
     pos = [p.part_of_speech() for p in parts]

@@ -74,6 +74,7 @@ class ReviewPage(QWidget):
         self.rows = self.ids = []
         self.mode = review.STUDY
         self.question = None
+        self.mixed_choice = None
         self.completed = 0
         self.setFocusPolicy(Qt.StrongFocus)
         self.due_count = 0
@@ -100,9 +101,9 @@ class ReviewPage(QWidget):
         self.player.setVideoOutput(self.video)
         self.player.positionChanged.connect(self.check_end)
         self.player.mediaStatusChanged.connect(self.ready)
-        self.player.hasVideoChanged.connect(lambda video:self.stage.setCurrentIndex(int(video)))
+        self.player.hasVideoChanged.connect(self.video_changed)
         self.player.playbackStateChanged.connect(self.play_state)
-        self.player.errorOccurred.connect(lambda *_:self.host.status.setText('播放失败，可试试「听存档」'))
+        self.player.errorOccurred.connect(self.clip_error)
 
     def sidebar(self, layout):
         box, v = panel(14,6)
@@ -366,10 +367,11 @@ class ReviewPage(QWidget):
                     or self.player.playbackState()==QMediaPlayer.PausedState and not self.finished_clip):
                 return
             try:
-                current = self.selected_id
+                current,question = self.selected_id,self.question
                 revealed = self.answer.isVisible()
                 self.refresh(current)
-                if revealed and current is not None and self.selected_id==current and self.reveal.isVisible():
+                if (revealed and current is not None and self.selected_id==current
+                        and self.question==question and self.reveal.isVisible()):
                     self.show_answer()
             except sqlite3.Error:
                 self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
@@ -403,6 +405,8 @@ class ReviewPage(QWidget):
             self.host.status.setText('双击回听  ·  空格播放或暂停  ·  1–4 评分')
 
     def study_shortcuts(self):
+        if self.question and self.question.kind==review.LISTENING:
+            return '空格播放或暂停存档  ·  回车揭晓  ·  1–4 评分'
         if self.question_type.currentIndex():
             return '回车揭晓  ·  揭晓后可按 1–4 评分，有原声时按空格回听'
         return '回车揭晓  ·  1–4 评分  ·  空格播放或暂停'
@@ -424,8 +428,27 @@ class ReviewPage(QWidget):
         if self.ids:
             self.load_card(self.ids[0])
         else:
+            self.mixed_choice = None
             self.selected_id = self.card = None
             self.display()
+
+    def study_question(self, r):
+        selected = self.question_type.currentIndex()
+        tokenizer = self.tokenizer or self.host.tokenizer
+        if selected!=review.MIXED:
+            return review.question(r,selected,tokenizer)
+        # A due-time refresh can redraw even a revealed question. Keep its direction
+        # while the same card and fields are still available, without retaining audio.
+        if self.mixed_choice and self.mixed_choice[0]==r['id']:
+            previous = review.question(r,self.mixed_choice[1],tokenizer)
+            if previous.kind:
+                return previous
+        candidates = review.available_kinds(r,tokenizer)
+        if not candidates:
+            self.mixed_choice = None
+            return review.Question(0,'','没有适用的专项题型')
+        self.mixed_choice = (r['id'],choice(candidates))
+        return review.question(r,self.mixed_choice[1],tokenizer)
 
     def study_prompt(self, r):
         if not r:
@@ -434,7 +457,7 @@ class ReviewPage(QWidget):
             hint = '下次复习  '+review.when(self.future,time.time()) if self.future else '在精听室收藏单词或句子后，就可以开始学习'
         else:
             kind = ('单词' if r['word'] else '句子') + ('  ·  复习' if r['days'] or r['due'] else '  ·  新学')
-            self.question = review.question(r,self.question_type.currentIndex())
+            self.question = self.study_question(r)
             if self.question.kind:
                 title,hint = self.question.prompt,self.question.hint
             elif self.question_type.currentIndex():
@@ -443,7 +466,7 @@ class ReviewPage(QWidget):
                 hint = self.question.hint+'  ·  本卡用默认练习'
             elif r['word']:
                 title,hint = r['word'],'先回想这个词的读音和意思'
-            elif r['sound']:
+            elif self.has_audio:
                 title,hint = '听一句原声','按空格听存档，试着回忆原句和意思'
             else:
                 title,hint = r['line'],'试着回忆这句话的意思'
@@ -549,7 +572,7 @@ class ReviewPage(QWidget):
     def program(self, r):
         if r['lesson']=='manual':
             return '手动讲解'
-        return self.titles.get(r['lesson']) or Path(r['source']).stem or '音频课程 '+r['lesson'][:8]
+        return self.titles.get(r['lesson']) or Path(r['source'] or '').stem or '音频课程 '+r['lesson'][:8]
 
     def select(self, index):
         if index<0 or self.db is None:
@@ -590,6 +613,7 @@ class ReviewPage(QWidget):
 
     def display(self):
         r = self.card
+        self.has_audio = bool(r and review.has_audio(r))
         studying = self.mode==review.STUDY
         self.details_box.setVisible(not studying or bool(r))
         self.question = None
@@ -634,7 +658,7 @@ class ReviewPage(QWidget):
         if blind:
             target = '意思' if r['word'] else '原句和意思'
             if self.question and self.question.kind:
-                target = ('','中文意思','日语答案','读音')[self.question.kind]
+                target = ('','中文意思','日语答案','读音','整句中文','所填词形')[self.question.kind]
             elif studying and self.question_type.currentIndex():
                 target = '参考答案'
             self.reveal_title.setText(f'点击空白处查看{target}')
@@ -648,8 +672,11 @@ class ReviewPage(QWidget):
         self.source.setToolTip('')
         self.cover_title.setToolTip('')
         self.source.setVisible(not hidden and (not studying or bool(r)))
-        playable = bool(r and r['sound'] and not hidden)
-        for btn in (self.original,self.audio,self.toggle,self.stop_button):
+        listening = self.question and self.question.kind==review.LISTENING
+        archive = self.has_audio and (not hidden or listening)
+        original = bool(r and not hidden and (self.has_audio or r['source']))
+        for btn,playable in ((self.original,original),(self.audio,archive),
+                             (self.toggle,original or archive),(self.stop_button,original or archive)):
             btn.setVisible(not studying or playable)
             btn.setEnabled(playable)
         if not r:
@@ -658,23 +685,24 @@ class ReviewPage(QWidget):
             return
         if hidden:
             self.stage.setCurrentIndex(0)
-            self.cover_title.setText('文字练习')
-            self.cover_hint.setText('揭晓后可回听原声' if r['sound'] else '按回车查看答案')
+            self.cover_title.setText(review.QUESTION_TYPES[self.question.kind])
+            hint = '揭晓后可回听原声' if self.has_audio else '按回车查看答案'
+            self.cover_hint.setText('空格  ·  播放或暂停存档' if listening else hint)
             return
         at = int(r['a'])
         source = self.program(r)
-        if r['sound']:
+        if original:
             source = f'{at//60:02d}:{at%60:02d}   ·   '+source
         self.source.setText(source)
         self.source.setToolTip(source)
-        listening = self.mode==3 and not self.words_only.isChecked() and bool(r['sound'])
-        title = '听力练习' if listening else r['word'] or '收藏回听'
+        listening_quiz = self.mode==3 and not self.words_only.isChecked() and original
+        title = '听力练习' if listening_quiz else r['word'] or '收藏回听'
         if studying:
-            title = '原声回听' if r['sound'] else '文字卡片'
+            title = '原声回听' if original else '文字卡片'
         self.cover_title.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         self.cover_title.setText(title)
         self.cover_title.setToolTip(title)
-        self.cover_hint.setText('空格  ·  播放或暂停' if r['sound'] else '此条没有关联音频')
+        self.cover_hint.setText('空格  ·  播放或暂停' if original else '此条没有关联音频')
 
     def show_answer(self):
         r = self.card
@@ -689,9 +717,13 @@ class ReviewPage(QWidget):
         if self.mode==review.STUDY:
             if self.question_type.currentIndex():
                 self.display_media(r)
-            self.study_hint.setText('对照答案，按 1–4 评价回忆情况')
+            mixed = self.question_type.currentIndex()==review.MIXED
+            prefix = review.QUESTION_TYPES[self.question.kind]+'  ·  ' if mixed else ''
+            self.study_hint.setText(prefix+'对照答案，按 1–4 评价回忆情况')
         self.delete.setEnabled(self.mode!=review.STUDY)
-        self.assess.setText('这个词记得怎么样？' if r['word'] else '本句记得怎么样？')
+        kind = self.question.kind if self.question else 0
+        assessment = '这个词记得怎么样？' if r['word'] else '本句记得怎么样？'
+        self.assess.setText('这句听懂了吗？' if kind==review.LISTENING else assessment)
         self.assess.setVisible(self.mode!=1)
         self.examples.setEnabled(self.mode!=review.STUDY)
         self.enqueue.setEnabled(self.mode!=review.STUDY and r['due']>time.time())
@@ -718,7 +750,6 @@ class ReviewPage(QWidget):
         def heading(title):
             return paragraph(title,IRIS,13,True)
         body = ''
-        kind = self.question.kind if self.question else 0
         if kind==1:
             body += heading('中文释义' if r['word'] else '中文译文')
             body += paragraph(r['meaning'] if r['word'] else r['zh'],size=23,bold=True)
@@ -726,6 +757,10 @@ class ReviewPage(QWidget):
             body += heading('日语词形' if r['word'] else '日语原句')
         elif kind==3:
             body += heading('读音')+paragraph(r['kana'],size=23,bold=True)
+        elif kind==review.LISTENING:
+            body += heading('整句中文')+paragraph(review.listening_answer(r),size=23,bold=True)
+        elif kind==review.CLOZE:
+            body += heading('所填词形')
         detail,pairs = self.inflection(r['base']) if r['word'] and r['base'] else ('',[])
         if r['word']:
             if self.mode==1:
@@ -733,7 +768,7 @@ class ReviewPage(QWidget):
                 body += paragraph(r['base'] or r['word'],size=23,bold=True)
                 body += paragraph('收藏词形  ·  '+r['word'],size=17,bold=True)
             else:
-                body += paragraph(r['word'],size=17 if kind in (1,3) else 23,bold=True)
+                body += paragraph(r['word'],size=17 if kind in (1,3,review.LISTENING) else 23,bold=True)
             details = (r['pos'],) if kind==3 else (r['kana'],r['pos'])
             body += paragraph('    '.join(x for x in details if x),'#6b718f',13)
             meaning = r['meaning']
@@ -752,7 +787,7 @@ class ReviewPage(QWidget):
             else:
                 body += heading('收藏原句')
         body += paragraph(r['line'],size=17,bold=True)
-        if kind!=1 or r['word']:
+        if kind!=review.LISTENING and (kind!=1 or r['word']):
             body += paragraph(r['zh'],'#555b80')
         note = '' if r['note']=='等待讲解…' else r['note']
         anchor,memo,hard = sentences.details(self.db,r['id'])
@@ -864,6 +899,7 @@ class ReviewPage(QWidget):
         following = None if studying else self.ids[(self.list.currentRow()+1)%len(self.ids)]
         try:
             delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()))
+            self.mixed_choice = None
             self.host.today.activity.tick(reading=True)
             if self.focus_group:
                 self.focus_group[1].discard(self.selected_id)
@@ -914,7 +950,7 @@ class ReviewPage(QWidget):
         elif self.finished_clip or self.player.mediaStatus()==QMediaPlayer.EndOfMedia:
             self.replay(self.archived)
         elif self.player.source().isEmpty():
-            self.replay(self.mode in (3,review.STUDY))
+            self.replay(self.mode in (3,review.STUDY) and self.audio.isEnabled())
         else:
             self.player.play()
 
@@ -922,6 +958,19 @@ class ReviewPage(QWidget):
         self.toggle.setText('暂停' if self.player.isPlaying() else '继续' if
                             self.player.playbackState()==QMediaPlayer.PausedState and not self.finished_clip
                             else '播放')
+
+    def video_changed(self, video):
+        # A queued notification from an earlier source must not uncover video.
+        visible = (video and self.player.hasVideo() and not self.archived
+                   and self.original.isEnabled() and self.player.source().isLocalFile())
+        self.stage.setCurrentIndex(int(visible))
+
+    def clip_error(self, *_):
+        if not self.card or self.player.source().isEmpty() or self.player.error()==QMediaPlayer.NoError:
+            return
+        retry = self.audio.isEnabled() and not self.archived
+        self.stop()
+        self.host.status.setText('播放失败，可试试「听存档」' if retry else '播放失败，请检查音频或改用文字题')
 
     def stop(self,*_):
         self.end = self.pending = None
@@ -934,15 +983,18 @@ class ReviewPage(QWidget):
         self.play_state()
 
     def replay(self, archive=False):
-        if not self.original.isEnabled():
+        button = self.audio if archive else self.original
+        if not self.card or not button.isEnabled():
             return
         self.stop()
         r = self.card
-        if not r or not r['sound']:
-            return
-        path = Path(r['source'])
-        self.archived = archive or not path.is_file()
+        # A listening prompt can access only the stored clip, never the original path.
+        path = None if archive or not r['source'] else Path(r['source'])
+        self.archived = path is None or not path.is_file()
         if self.archived:
+            if not self.audio.isEnabled():
+                self.host.status.setText('未找到原片，也没有可用的存档音频')
+                return
             self.pending = 0
             self.buffer.setData(r['sound'])
             self.buffer.open(QIODevice.ReadOnly)
@@ -955,7 +1007,9 @@ class ReviewPage(QWidget):
             self.player.setSource(QUrl.fromLocalFile(str(path.resolve())))
 
     def ready(self,status):
-        if self.pending is not None and status==QMediaPlayer.LoadedMedia:
+        button = self.audio if self.archived else self.original
+        if (self.pending is not None and status==QMediaPlayer.LoadedMedia
+                and self.player.mediaStatus()==status and button.isEnabled()):
             start,self.pending = self.pending,None
             self.player.setPosition(start)
             if not self.pause_pending:

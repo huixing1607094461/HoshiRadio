@@ -1,13 +1,23 @@
-"""Fronts for synthetic cards, without a window, a dictionary or a study library."""
+"""Synthetic card fronts, in-memory clips and the local tokenizer, no study library."""
 from contextlib import closing
+import io
 from pathlib import Path
 import sqlite3
 import sys
 import unittest
 from unittest.mock import patch
+import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import review354 as review
+
+
+def recording(frames=800, channels=1):
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as stream:
+        stream.setparams((channels, 2, 16000, 0, 'NONE', ''))
+        stream.writeframes(b'\x00\x00' * frames * channels)
+    return buffer.getvalue()
 
 
 class QuestionTypes(unittest.TestCase):
@@ -23,11 +33,12 @@ class QuestionTypes(unittest.TestCase):
         self.assertFalse(review.available(card, kind))
 
     def test_default_keeps_original_word_sentence_and_audio_behavior(self):
-        self.assertEqual(review.QUESTION_TYPES, ('默认练习', '日译中', '中译日', '读音'))
+        self.assertEqual(review.QUESTION_TYPES,
+                         ('默认练习', '日译中', '中译日', '读音', '听音辨义', '挖空', '混合练习'))
         for card in (self.word, self.sentence, dict(word='', line='明日は晴れる。')):
             self.assertEqual(review.question(card), review.Question(0, '', ''))
             self.assertTrue(review.available(card, 0))
-        for kind in (-1, 4, None, '中译日', True, False, 0.0):
+        for kind in (-1, 7, None, '中译日', True, False, 0.0):
             self.fallback(self.word, kind)
 
     def test_front_contains_only_the_selected_saved_side(self):
@@ -88,3 +99,95 @@ class QuestionTypes(unittest.TestCase):
                                  ['食べた', '吃了', '食べた', '吃了', ''])
                 self.assertEqual(dict(card), before)
                 self.assertEqual(db.total_changes, 0)
+
+    def test_listening_uses_whole_clip_translation_and_never_shows_it_on_front(self):
+        for card in (self.word, self.sentence, dict(zh='听懂了。')):
+            card = card | dict(sound=recording(channels=2), source='hidden.mp4')
+            self.assertTrue(review.has_audio(card))
+            self.assertEqual(review.listening_answer(card), card['zh'])
+            front = review.question(card, review.LISTENING)
+            self.assertEqual(front.kind, 4)
+            self.assertIn('空格', front.hint)
+            for name in ('word', 'kana', 'meaning', 'line', 'zh', 'source'):
+                if card.get(name):
+                    self.assertNotIn(card[name], front.prompt + front.hint)
+
+    def test_word_translation_does_not_describe_an_entire_sentence(self):
+        card = self.word | dict(sound=recording())
+        for zh in ('', None, '待核对…', '暂无中文字幕', '...!', 'not translated', 'ご飯を食べた。', '吃了ご飯'):
+            self.fallback(card | dict(zh=zh), review.LISTENING)
+        for line in ('食べた', '食べた。'):
+            only_word = card | dict(line=line, zh='')
+            self.assertEqual(review.listening_answer(only_word), '吃了')
+            self.assertTrue(review.available(only_word, review.LISTENING))
+        self.fallback(card | dict(line='', zh=''), review.LISTENING)
+        self.fallback(card | dict(line='食べたよ。', zh=''), review.LISTENING)
+
+    def test_missing_empty_or_corrupt_clip_does_not_disable_text_questions(self):
+        wav = recording()
+        for blob in (None, '', b'', b'RIFF' + b'0' * 128, recording(0), wav[:12], wav[:-1],
+                     wav[:24] + bytes(4) + wav[28:], wav[:40] + (1610).to_bytes(4, 'little') + wav[44:]):
+            card = self.word | dict(sound=blob, source='unread.wav')
+            self.assertFalse(review.has_audio(card))
+            self.fallback(card, review.LISTENING)
+            self.assertEqual(review.available_kinds(card), (1, 2, 3, 5))
+
+    def test_cloze_only_replaces_the_exact_saved_surface(self):
+        for word, line, expected in (
+                ('駅', '駅に着いた。', '＿＿＿に着いた。'),
+                ('食べた', '昨日、ご飯を食べたよ。', '昨日、ご飯を＿＿＿よ。'),
+                ('食べ', 'ご飯を食べた。', 'ご飯を＿＿＿た。'),
+                ('飲んでいます', 'お茶を飲んでいます。', 'お茶を＿＿＿。'),
+                ('東京', '  東京に行きました！', '  ＿＿＿に行きました！')):
+            card = dict(word=word, line=line, meaning='隐藏的释义', zh='隐藏的译文')
+            with self.subTest(word=word):
+                front = review.question(card, review.CLOZE)
+                self.assertEqual((front.kind, front.prompt), (5, expected))
+                self.assertEqual(front.prompt.replace('＿＿＿', word), line)
+                for secret in (word, '隐藏的释义', '隐藏的译文'):
+                    self.assertNotIn(secret, front.prompt + front.hint)
+
+    def test_cloze_declines_ambiguous_or_disclosed_answers(self):
+        for word, line in (
+                ('食べる', 'ご飯を食べた。'), ('食べた', '食べた。'), ('食べ', '食べている。'),
+                ('た', 'ご飯を食べた。'), ('東京', '東京大学に行った。'), ('食', 'パンを食べた。'),
+                ('駅', '駅。次の文です。'), ('駅', '駅\n着いた。'), ('駅', '駅から駅まで歩いた。'),
+                ('駅', '駅（えき）に着いた。'), ('猫', '猫とネコがいる。'),
+                ('食べた', 'ご飯を食べた。明日も食べる。'), ('食べた', 'ご飯を食べた。たべるの？'),
+                ('行った', '学校に行った。昨日もいった。'), ('カメラ', 'カメラとｶﾒﾗを買った。'),
+                ('駅', '駅に着いた。＿＿＿'), ('', '駅に着いた。')):
+            with self.subTest(word=word, line=line):
+                self.fallback(dict(word=word, line=line), review.CLOZE)
+        for mismatch in (dict(base='見る'), dict(kana='よんだ'), dict(pos='名词')):
+            self.fallback(self.word | mismatch, review.CLOZE)
+        with patch.object(review, '_dictionary', side_effect=RuntimeError):
+            self.fallback(self.word, review.CLOZE)
+            self.assertEqual(review.available_kinds(self.word), (1, 2, 3))
+
+    def test_mixed_candidates_use_only_this_card_without_mutation(self):
+        sound = recording()
+        tokenizer = review._dictionary().tokenizer()
+        with patch.object(review, '_dictionary', side_effect=AssertionError), \
+                patch.object(review, 'grade_card', side_effect=AssertionError):
+            for card, expected in (
+                    (self.word | dict(sound=sound), (1, 2, 3, 4, 5)),
+                    (self.sentence | dict(sound=sound), (1, 2, 4)),
+                    (dict(zh='听懂了。', sound=sound), (4,)),
+                    (dict(word='駅', line='駅に着いた。'), (5,)),
+                    (dict(word='駅', kana='えき'), (3,)),
+                    (dict(word='駅'), ()), ({}, ())):
+                before = dict(card)
+                self.assertEqual(review.available_kinds(card, tokenizer), expected)
+                self.assertEqual(review.available(card, review.MIXED, tokenizer), bool(expected))
+                self.assertIn(review.question(card, review.MIXED, tokenizer).kind, expected or (0,))
+                self.assertEqual(card, before)
+
+    def test_legacy_sqlite_rows_with_and_without_the_audio_column(self):
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.row_factory = sqlite3.Row
+            columns = "SELECT '駅' word, 'えき' kana, '駅に着いた。' line, '到车站了。' zh, '车站' meaning"
+            row = db.execute(columns).fetchone()
+            self.assertEqual(review.available_kinds(row), (1, 2, 3, 5))
+            row = db.execute(columns + ', ? sound', (recording(),)).fetchone()
+            self.assertEqual(review.available_kinds(row), (1, 2, 3, 4, 5))
+            self.assertEqual(db.total_changes, 0)
