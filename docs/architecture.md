@@ -37,6 +37,8 @@
 - **上下文追问**　`StudioLayout.bind_context` 按课程文件和台词原文绑定内嵌 `ContextPanel`，保留未完成请求对应的面板和本次运行的草稿，发送前确认范围和学习水平。`ContextRequest` 在后台线程调用接口，回答按台词键和原文保存到 `questions362.json`。`ai_usage362.track` 在所有 AI 请求外层记录成功、失败和服务返回 token，追问继续复用同一 key，切句或改稿自然分离。
 - **复习**　`Practice.bookmark` → `save_card` 写入 `cards`。`ReviewPage.enter` → `refresh` → `study_card` 读取到期卡。`ReviewPage.grade` → `review354.grade_card` 在一次事务内追加 `reviews354` 并更新 `cards`。操作和评分规则见[学习与生词本](使用说明.md#3543-学习与生词本)及[每日背词](使用说明.md#3541-每日背词)，排期与历史见[复习回归测试](../tests/test_review.py)。
 
+- **分轮**　[rounds413.prepare](../src/rounds413.py) 在当前收藏库协调队列和额度。轮次与评分由同一事务推进。[备份校验](../src/archive35.py)兼容无轮次的旧库。状态、恢复和例外见[分轮与续学](specs/rounds.md)。
+
 ## 数据边界
 
 [Terms](../src/study.py) 从程序目录读取共享的 [assets/terms.json](../assets/terms.json)，再将当前学习库的 `自定义词库.tsv` 条目插到内存列表开头。[精听室](../src/studio.py)从第一列建立范围下拉框，[搜台词](../src/examples352.py)读取同一列表展开人名。五列格式和两种筛选的区别见[企划词库规范](specs/terms.md)。个人词库随学习资料备份，内置词库随程序分发。
