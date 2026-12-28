@@ -1,5 +1,6 @@
 """No real account, email, or network needed for this suite."""
 import json
+from dataclasses import replace
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ EMAIL = 'tester' + '@example.invalid'
 PUBLIC = 'sb_publishable_' + 'x' * 24
 KEY = 'test.' + 'y' * 25
 CONFIGURATION = dict(project_ref='a' * 20, publishable_key=PUBLIC)
+UID = '11111111-1111-4111-8111-111111111111'
 
 
 class Client(library.Fixtures):
@@ -54,7 +56,7 @@ class Client(library.Fixtures):
             self.assertEqual(headers['apikey'], PUBLIC)
 
     def test_verify_profile_and_current_session_logout(self):
-        user = dict(email=EMAIL)
+        user = dict(id=UID, email=EMAIL)
         self.respond(200, dict(user=user, access_token=KEY, expires_in=300))
         session = self.service.verify(EMAIL, '123456')
         _, path, body, _ = self.conn.request.call_args.args
@@ -62,7 +64,7 @@ class Client(library.Fixtures):
         self.assertEqual(json.loads(body), dict(email=EMAIL, token='123456', type='email'))
         self.assertNotIn(KEY, repr(session))
         self.assertNotIn(EMAIL, session.masked)
-        self.respond(200, dict(email=EMAIL, user_metadata=dict(display_name='星星')))
+        self.respond(200, dict(id=UID, email=EMAIL, user_metadata=dict(display_name='星星')))
         updated = self.service.rename(session, '星星')
         self.assertEqual(updated.nickname, '星星')
         method, path, body, headers = self.conn.request.call_args.args
@@ -98,7 +100,7 @@ class Client(library.Fixtures):
         self.conn.close.assert_called()
 
     def test_reject_malformed_session_and_mismatched_user(self):
-        self.respond(200, dict(user=dict(email='other' + EMAIL), access_token=KEY, expires_in=900))
+        self.respond(200, dict(user=dict(id=UID, email='other' + EMAIL), access_token=KEY, expires_in=900))
         with self.assertRaises(AccountError):
             self.service.verify(EMAIL, '123456')
         self.conn.getresponse.return_value.read.return_value = b'not json'
@@ -108,8 +110,24 @@ class Client(library.Fixtures):
 
 @unittest.skipUnless(sys.platform == 'win32', 'Windows desktop')
 class AccountUI(library.Fixtures):
-    launch = library.Interface.launch
     wait_for = library.Interface.wait_for
+
+    def launch(self):
+        from Hasu import Window, Qt
+        from shiboken6 import isValid
+        window = Window()
+        window.setAttribute(Qt.WA_DontShowOnScreen)
+        self.app.station_window = window
+        self.addCleanup(lambda: self.app.station_window.close() if isValid(self.app.station_window) else None)
+        window.show()
+        self.app.processEvents()
+        return window
+
+    def follow_switch(self):
+        self.wait_for(lambda: self.app.station_window is not self.w)
+        self.w = self.app.station_window
+        self.page = self.w.account_page
+        self.app.processEvents()
 
     def setUp(self):
         super().setUp()
@@ -126,6 +144,7 @@ class AccountUI(library.Fixtures):
         self.page = self.w.account_page
         self.service = Mock(spec=AuthService, host='test.invalid')
         self.service.send_code.return_value = None
+        self.service.logout.return_value = None
 
     def form(self, control):
         from account_ui import AccountDialog
@@ -150,7 +169,7 @@ class AccountUI(library.Fixtures):
     def test_full_flow_and_no_session_in_backup_or_restart(self):
         self.page.service = self.service
         self.page.refresh()
-        session = Session(EMAIL, '', KEY, time.time() + 300)
+        session = Session(EMAIL, '', KEY, time.time() + 300, UID)
         self.service.verify.return_value = session
         form = self.form(self.page.register)
         form.email.setText(EMAIL)
@@ -159,10 +178,12 @@ class AccountUI(library.Fixtures):
         self.assertFalse(form.send.isEnabled())
         self.service.send_code.assert_called_once_with(EMAIL, True)
         form.code.setText('123456')
-        form.submit.click()
-        self.wait_for(lambda: self.page.session is session)
+        with patch.object(self.page, 'choose_import', return_value=False):
+            form.submit.click()
+            self.follow_switch()
+        self.assertIs(self.page.session, session)
         self.assertNotIn(EMAIL, self.page.identity.text())
-        self.service.rename.return_value = Session(EMAIL, '新名', KEY, session.expires)
+        self.service.rename.return_value = replace(session, nickname='新名')
         form = self.form(self.page.settings)
         form.nickname.setText('新名')
         form.submit.click()
@@ -212,13 +233,19 @@ class AccountUI(library.Fixtures):
 
     def test_offline_logout_and_expiry(self):
         self.page.service = self.service
-        session = Session(EMAIL, '小星', KEY, time.time() + 300)
-        self.page.set_session(session, '')
+        session = Session(EMAIL, '小星', KEY, time.time() + 300, UID)
+        with patch.object(self.page, 'choose_import', return_value=False):
+            self.page.open_library(session, False)
+        self.follow_switch()
         self.service.logout.side_effect = AccountError('offline')
         self.page.logout.click()
+        self.follow_switch()
         self.assertIsNone(self.page.session)
         self.wait_for(lambda: not self.page.signing_out)
         self.assertIn('本机已退出', self.w.status.text())
-        self.page.set_session(Session(EMAIL, '', KEY, 0), '')
+        self.page.open_library(session, False)
+        self.follow_switch()
+        self.page.set_session(replace(session, expires=0), '')
+        self.follow_switch()
         self.assertIsNone(self.page.session)
         self.assertIn('过期', self.w.status.text())

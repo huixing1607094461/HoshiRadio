@@ -218,7 +218,11 @@ class ExampleRoom:
                 msg += f'  ·  跳过 {skipped} 份异常缓存'
         except Exception:
             msg = '部分内容未能搜索，请检查学习缓存或关闭变形匹配'
-        self.results.emit(seq, chunk, msg)
+        try:
+            self.results.emit(seq, chunk, msg)
+        except RuntimeError:
+            if not stop.is_set():
+                raise
 
     def show_results(self, seq, chunk, msg):
         if seq != self.run_id:

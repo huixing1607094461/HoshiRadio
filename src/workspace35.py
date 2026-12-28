@@ -28,6 +28,7 @@ from account_ui import AccountPage
 
 class Workspace(StudioLayout):
     def layout35(self,reader_type,completion):
+        self.study_home=self.study_home or HOME
         if QApplication.style().objectName().lower()!='fusion':
             QApplication.setStyle('Fusion')
         self.setObjectName('root')
@@ -71,7 +72,7 @@ class Workspace(StudioLayout):
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('3.6.5','tag')
+        version=label('3.6.5.1','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
@@ -92,7 +93,7 @@ class Workspace(StudioLayout):
         outer.addLayout(content_box,1)
         self.pages=QStackedWidget()
         content_box.addWidget(self.pages,1)
-        self.shelf=Library(self,HOME)
+        self.shelf=Library(self,self.study_home)
         studio=QWidget()
         v=QVBoxLayout(studio)
         v.setContentsMargins(0,0,0,0)
@@ -126,7 +127,7 @@ class Workspace(StudioLayout):
         self.studio_widgets(utilities)
         self.collection=ReviewPage(self)
         from today_ui import Today
-        self.today=Today(self,HOME)
+        self.today=Today(self,self.study_home)
         self.account_page=AccountPage(self,HOME)
         views=dict(home=self.today,library=self.shelf,studio=studio,
                    search=self.shelf.search_page,review=self.collection,account=self.account_page)
@@ -236,6 +237,8 @@ class Workspace(StudioLayout):
         return self.pages.currentWidget().property('pageName')
 
     def switch(self,page):
+        if self.retired or self.account_page.frozen:
+            return
         if (self.downloading or self.processing or self.analyzing) and page not in ('studio','review'):
             self.nav[page].setChecked(False)
             self.nav[self.current_page()].setChecked(True)
@@ -344,7 +347,7 @@ class Workspace(StudioLayout):
             if not path or QMessageBox.question(self,'确认恢复','仅打开自己创建的可信备份。将先备份当前数据，再覆盖同名文件（包括收藏库和词库）。其余课程保留。完成后请重新启动。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
                 return
         else:
-            default=HOME/datetime.now().strftime('学习备份-%Y%m%d-%H%M%S.zip')
+            default=self.study_home/datetime.now().strftime('学习备份-%Y%m%d-%H%M%S.zip')
             path=QFileDialog.getSaveFileName(self,'备份课程、讲解、收藏及词库，不含原片和密钥',str(default),'学习备份 (*.zip)')[0]
             if not path:
                 return
@@ -365,7 +368,7 @@ class Workspace(StudioLayout):
         self.setEnabled(False)
         def job():
             try:
-                result=(restore if restoring else backup)(HOME,Path(path))
+                result=(restore if restoring else backup)(self.study_home,Path(path))
                 self.emit('archive',(restoring,result or path,None))
             except Exception as e:
                 self.emit('archive',(restoring,None,str(e)[:160]))
@@ -486,10 +489,10 @@ class Workspace(StudioLayout):
         if target is not None:
             course=self.course
             def replay():
-                if (self.course==course and self.lines.currentRow()==target
+                if (not self.retired and not self.account_page.frozen and self.course==course and self.lines.currentRow()==target
                         and self.current_page()=='studio' and not self.archiving):
                     self.play()
-            QTimer.singleShot(0,replay)
+            QTimer.singleShot(0,self,replay)
         elif position:
             self.syncing=True
             follow=self.follow.isChecked()
@@ -520,6 +523,7 @@ class Workspace(StudioLayout):
             self.last_state=state
         except (OSError,ValueError):
             self.status.setText('进度写入失败，请检查课程目录权限')
+            return False
 
     def key_at(self,i):
         return self.timeline[i][5]

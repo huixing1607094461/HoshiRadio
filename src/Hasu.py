@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.6.5'
+APP_VERSION = '3.6.5.1'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -74,12 +74,14 @@ from subtitle_ui import SubtitleTools
 from courses import track
 
 class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
-    def __init__(self):
+    def __init__(self, study_home=None, *, startup=True):
         super().__init__()
+        self.study_home=study_home
+        self.retired=False
         self.setWindowTitle(WINDOW_TITLE)
-        self.cues={};self.wav=None;self.tmp=tempfile.TemporaryDirectory()
+        self.cues={};self.wav=None;self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.layout35(Reader,completion)
-        self.ai_usage = UsageStore(HOME)
+        self.ai_usage = UsageStore(self.study_home)
         self.rows=[];self.events=queue.Queue();self.tasks=queue.Queue();self.stop=threading.Event()
         self.desk=NoteDesk(self)
         self.playback_keys = PlaybackKeys(self)
@@ -88,6 +90,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.timer=QTimer(self);self.timer.timeout.connect(self.tick);self.timer.start(120)
         self.generation=0;self.requests={};self.serial=0;self.course=0
         threading.Thread(target=self.worker,daemon=True).start()
+        if startup:self.account_page.restore_login()
     def toggle(self,on):
         if not on:self.generation+=1
         elif QMessageBox.question(self,'确认自动讲解','每个新识别片段将连同前后各三句、可用的语境摘要、字幕参考及相关词条发给当前接口，云端可能逐次收费。继续？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:self.auto.setChecked(False)
@@ -98,7 +101,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
     def example(self):
         self.settings.accept();self.import_now();self.source.setText('https://www.bilibili.com/video/BV1q94y157fr/')
     def folder(self):
-        d=HOME/'lessons';d.mkdir(exist_ok=True);QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
+        d=self.study_home/'lessons';d.mkdir(exist_ok=True);QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
     def load(self,wav,lines,mode,active="",zh=None,clean=False,origin="",opening=None,target=None):
         if not self.processing:self.checkpoint()
         self.processing=True
@@ -228,6 +231,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         if self.downloading:self.download_panel.waiting('正在取消下载…')
         self.stop.set();self.status.setText('正在取消并清理临时文件…' if self.downloading else '正在停止，最后一小段可能未识别')
     def closeEvent(self,e):
+        if self.retired:e.accept();return
         if self.archiving:e.ignore();return
         if self.analyzing:
             self.close_after=True
@@ -255,7 +259,15 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.teaching.flush()
         self.account_page.shutdown()
         self.end_session()
-        self.silence();self.player.setSource(QUrl());self.stop.set();self.generation+=1;e.accept()
+        self.silence();self.player.setSource(QUrl());self.stop.set();self.generation+=1
+        self.shelf.stop_preview()
+        self.retired=True
+        self.timer.stop()
+        self.today.timer.stop()
+        QApplication.instance().removeEventFilter(self.playback_keys)
+        self.tasks.put(None)
+        self.tmp.cleanup()
+        e.accept()
     def add(self,t,line,note='',auto=False):
         i=len(self.rows)
         prev=self.rows[-1][1] if auto and i>self.boundary else ''
@@ -318,6 +330,9 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
     def worker(self):
         while True:
             task=self.tasks.get()
+            if task is None or self.retired:
+                self.tasks.task_done()
+                return
             if isinstance(task,BoundaryRequest):
                 with usage_track(self.ai_usage,'整句建议',self.program_label()):
                     self.emit('boundary',(task,task.run(completion)))
@@ -361,6 +376,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
                     if g is not None:self.generation+=1;self.emit('disable',None);g=None
             self.emit('note',(i,ticket,out,ok,depth,usage[0] if usage else None));self.tasks.task_done()
     def tick(self):
+        if self.retired:return
         if self.current_page() in ('home','library'):
             self.pending.setText(f'本地节目  {len(self.shelf.entries)}  期')
         elif self.current_page()=='review':
@@ -463,7 +479,7 @@ if __name__=='__main__':
     app.setApplicationDisplayName(WINDOW_TITLE)  # Qt appends the display name when it differs from the native title.
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(station_icon())
-    win=Window()
+    win=Window(startup=not any(arg.startswith('--test') for arg in sys.argv[1:]))
     if '--test-remember' in sys.argv:
         from bili_session import SavedProfile,edge,verify_session
         try:
@@ -483,7 +499,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.6.5 OK · isolated Edge reopen, guest check and cleanup'
+            result=f'{APP_VERSION} OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -494,7 +510,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.6.5 OK · official QR and password login controls, guest status'
+                    result=f'{APP_VERSION} OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -508,7 +524,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.6.5 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'{APP_VERSION} OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -604,7 +620,7 @@ if __name__=='__main__':
             win.desk.target=0
             win.desk.refresh()
             assert win.desk.preview_text.text() and win.desk.heading.text()=='第 1 句'
-            result=str(('3.6.5 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str((f'{APP_VERSION} OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:
@@ -620,4 +636,9 @@ if __name__=='__main__':
         except Exception:result=traceback.format_exc()
         (HOME/'test-result.txt').write_text(result,encoding='utf8')
     else:
-        win.show();win.restore_account();sys.exit(app.exec())
+        win.show()
+        if win.account_page.restoring:
+            win.account_page.resume_bili=True
+        else:
+            win.restore_account()
+        sys.exit(app.exec())

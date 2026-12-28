@@ -5,7 +5,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput
 from practice import Screen
 from playback_ui import DownloadPanel, SeekBar
-from study import Terms,norm,ROOT
+from study import Terms,norm
 import bisect,re
 from pathlib import Path
 
@@ -18,7 +18,7 @@ class Studio(Timing):
     def init_studio(self,split,btn):
         self.setAcceptDrops(True)
         self.zh=[];self.active='';self.clean=False;self.segment=None;self.syncing=False;self.starts=[]
-        self.terms=Terms()
+        self.terms=Terms(self.study_home)
         self.group.addItems(['全部']+sorted({r[0] for r in self.terms.rows}))
         self.group.currentTextChanged.connect(lambda:self.help_line(self.lines.currentRow()))
         self.left_column=QSplitter(Qt.Vertical)
@@ -185,6 +185,16 @@ class Studio(Timing):
             for i,row in enumerate(rows):
                 for j,v in enumerate(row):table.setItem(i,j,QTableWidgetItem(v))
             table.setUpdatesEnabled(True);info.setText(f'显示 {len(rows)} / {len(self.terms.rows)} 条  ·  别名含疑似误听，仅供核对。自定义文件修改后重新打开词库。')
-        custom=QPushButton('编辑自定义词库');custom.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(ROOT/'自定义词库.tsv'))))
-        layout.addWidget(custom);self.terms=Terms();q.textChanged.connect(fill);g.currentTextChanged.connect(fill);fill();d.exec()
+        custom=QPushButton('编辑自定义词库');custom.clicked.connect(self.edit_vocabulary)
+        layout.addWidget(custom);self.terms=Terms(self.study_home);q.textChanged.connect(fill);g.currentTextChanged.connect(fill);fill();d.exec()
         self.help_line(self.lines.currentRow())
+    def edit_vocabulary(self):
+        path=self.study_home/'自定义词库.tsv'
+        if not path.exists():
+            try:
+                with path.open('x', encoding='utf-8-sig') as output:
+                    output.write('# 日文\t读音\t中文释义\n')
+            except OSError:
+                self.status.setText('无法创建自定义词库，请检查学习库目录权限。')
+                return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

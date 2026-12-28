@@ -13,7 +13,7 @@
 | [整句工具](../src/sentence_ui.py) 与 [整句数据](../src/sentences.py) | 本机建议和独立确认的 AI 范围请求，按台词键与原文重新定位 | 收藏库 ranges361 保存关联、笔记及标难，drills361 记录评分当天的手动难句。见[规范](specs/sentences.md) |
 | [Today](../src/today_ui.py) 与 [Activity](../src/today.py) | 监听播放器状态与阅读操作，按日合并时段，首页读取最近课程和评分历史 | today360.sqlite3 单独保存时段、句键摘要、目标，随学习备份恢复。详见[今日学习](specs/today.md) |
 | [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习、我的。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
-| [AccountPage](../src/account_ui.py) 与 [AuthService](../src/auth365.py) | 读取程序目录的可选公开配置，后台调用托管邮箱验证，界面用计时器处理结果与过期 | [会话](specs/account365.md) 只在内存持有。对话框关闭后不接纳迟到结果。账号不改变原学习库路径、B 站或讲解设置 |
+| [AccountPage](../src/account_ui.py) 与 [AccountFlow](../src/account_flow365.py) | [AuthService](../src/auth365.py) 在后台处理验证码、续期和账号资料。界面接收有效回调，切换前保存进度并重建窗口 | [凭据与本机库](../src/profiles365.py) 按项目与服务端 UID 选择目录。[头像](../src/avatar365.py) 仅保存裁剪副本。B 站和讲解设置独立，详见[账号规范](specs/account365.md) |
 | [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
 | [VideoImport](../src/import_video.py) 与 [TaskCenter](../src/tasks353.py) | 选择导入模式、启停后台任务、接收阶段结果 | [recording.run](../src/recording.py) 处理识别，[断点模块](../src/resume353.py) 处理可恢复阶段 |
 | [Studio](../src/studio.py)、[Timing](../src/timing.py) 与 [字幕编辑](../src/subtitle_ui.py) | 播放器位置、台词时间、偏移、选句与回听 | `Studio.advance` 从毫秒换算为秒，`Timing.bounds` 应用偏移。查错时区分原时间、偏移和播放位置 |
@@ -40,5 +40,7 @@
 ## 数据边界
 
 `recording.HOME` 在源码模式指向仓库根目录，打包模式指向可执行文件所在目录。不要把安装目录、运行时学习文件与可公开的源码混在一起。`courses.write` 先写同目录临时文件再替换目标。单文件替换与 SQLite 事务分别保护不同数据。
+
+3.6.5.1 的 `Window.study_home` 决定课程、下载目录、词库、复习、今日学习、AI 用量和备份范围。访客沿用 `recording.HOME`。账号库位于 `profiles365/<项目和用户标识的摘要>/`。模型、内置词典和服务配置仍从程序目录读取。切换身份时先检查后台任务，窗口各自持有事件队列与数据路径，避免跨库写入。首次复制在临时目录完成快照校验、媒体复制和路径调整，最后才移入空目标。
 
 课程识别结果、时间轴、笔记、追问记录、用量账本与收藏库的备份范围由 [archive35.allowed](../src/archive35.py) 控制。`restore` 校验内容并在覆盖前创建安全备份。新增持久化字段时沿读取、写入、旧数据缺省值、备份校验、恢复和回归测试逐项追踪，参见[课程与备份测试](../tests/test_library.py)。

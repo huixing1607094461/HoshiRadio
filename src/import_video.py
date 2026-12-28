@@ -142,8 +142,8 @@ class VideoImport(TaskCenter,BiliAccount):
     def init_download(self,btn):
         self.init_account(btn)
         self.downloading=False;self.close_after=False
-        self.location=HOME/'下载视频'
-        self.init_tasks(HOME)
+        self.location=self.study_home/'下载视频'
+        self.init_tasks(self.study_home)
         self.save_video=btn('下载视频…',self.choose_download)
         self.save_video.setToolTip('粘贴 B 站链接或 MP4 直链后点击，选择保存位置与处理方式')
         self.open_download=btn('下载目录',self.open_location)
@@ -262,4 +262,5 @@ class VideoImport(TaskCenter,BiliAccount):
         self.task_progress('准备分析',0,0,0)
         self.task_bar.show()
         self.status.setText('正在读取音轨，跳过画面 OCR…' if mode==AUDIO else '正在导入录播…')
-        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO,self.last_precision,subtitles,self.redo.currentIndex()),daemon=True).start()
+        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO,self.last_precision,subtitles,self.redo.currentIndex()),
+                         kwargs={'home': self.study_home},daemon=True).start()

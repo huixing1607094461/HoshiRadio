@@ -145,9 +145,10 @@ def subtitles(src,lines,stop,emit,top,precise=False,region=None,reader=None):
 def norm(s):
     return re.sub(r'[\s·・!！,，。]+','',s).casefold().translate({i:i-96 for i in range(0x30a1,0x30f7)})
 class Terms:
-    def __init__(self):
+    def __init__(self, home=None):
         self.rows=json.loads((ASSETS/'terms.json').read_text('utf8'))
-        for l in (ROOT/'自定义词库.tsv').read_text('utf-8-sig').splitlines() if (ROOT/'自定义词库.tsv').exists() else []:
+        vocab=(home or ROOT)/'自定义词库.tsv'
+        for l in vocab.read_text('utf-8-sig').splitlines() if vocab.exists() else []:
             if l and not l.startswith('#') and l.count('\t')>=2:
                 a,b,c=l.split('\t',2);self.rows.insert(0,['自定义','用户',a,b,c])
         self.index=[]

@@ -180,7 +180,7 @@ class Practice:
             (w.toggled if w==self.mask else w.valueChanged).connect(self.update_band)
         QShortcut(QKeySequence('F8'),self,activated=lambda:self.blind.toggle() if self.current_page()=='studio' else None)
         self.hidden_answers=False
-        self.db_path=ROOT/'收藏.sqlite3'
+        self.db_path=self.study_home/'收藏.sqlite3'
     def step(self,delta):
         i=self.lines.currentRow()+delta
         while i in self.cues and self.lines.item(i).isHidden():i+=delta

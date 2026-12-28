@@ -222,7 +222,7 @@ class TaskCenter:
         self.task_dialog.raise_()
 
     def next_job(self):
-        if QApplication.activeModalWidget() or self.close_after or self.downloading or self.analyzing or self.archiving or self.checking_account:
+        if self.account_page.frozen or QApplication.activeModalWidget() or self.close_after or self.downloading or self.analyzing or self.archiving or self.checking_account:
             return
         job = next((j for j in self.transfers if j.state=='等待'), None)
         if not job:
