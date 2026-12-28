@@ -1,0 +1,35 @@
+name: 提出功能建议
+description: 用虚构例子说明想完成的学习任务、当前困难和希望看到的变化。
+title: "【建议】"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **请按公开内容填写。** 每次只提一个建议，标题、正文和后续评论都要脱敏。
+        - 只用虚构的课程和例句。请勿粘贴或上传学习资料、备份、配置、日志、截图、录屏、原片或其他附件。
+        - 请勿填写真实路径、节目链接、账号、邮箱、手机号或任何凭据，包括密码、验证码、Cookie、令牌和 API 密钥。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 现在想做什么，卡在哪一步？
+      description: 用一个虚构的小例子，说说目前怎么操作、哪里不方便。
+      placeholder: 「示例课 A」里有三句话。我想交替听第 1 句和第 3 句，每次都要手动跳过中间那句。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望怎样操作，得到什么结果？
+      description: 沿用上面的例子，说明怎样就算解决了问题。
+      placeholder: 在精听室选中第 1 句和第 3 句，开始循环后只交替播放这两句。
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交前检查
+      options:
+        - label: 我已检查标题和正文，示例均为虚构，没有个人信息、学习资料、凭据或附件。
+          required: true

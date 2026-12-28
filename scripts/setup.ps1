@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -11,8 +11,12 @@ function Invoke-Checked([string]$File, [string[]]$Arguments) {
 function Resolve-Python312 {
     $launcher = Get-Command py -ErrorAction SilentlyContinue
     if (-not $launcher) { return $null }
-    $candidate = (& $launcher.Source -3.12 -c 'import sys; print(sys.executable)' 2>$null | Select-Object -Last 1).Trim()
-    if ($LASTEXITCODE -eq 0 -and $candidate -and (Test-Path $candidate)) {
+    try {
+        $candidate = & $launcher.Source -3.12 -c 'import sys; print(sys.executable)' 2>$null | Select-Object -Last 1
+    } catch { return $null }
+    if ($LASTEXITCODE -ne 0 -or -not $candidate) { return $null }
+    $candidate = $candidate.Trim()
+    if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
         $probe = (& $candidate --version 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -eq 0 -and $probe -match '^Python \d+\.\d+') { return $candidate }
     }
