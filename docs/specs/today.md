@@ -29,6 +29,16 @@
 
 [合成回归](../../tests/test_stats440.py)覆盖重复评分与撤销、删除后重用卡号、跨月重叠计时、仅评分的连续日、同一句去重、切换学习库和锁库恢复。实现前参考 [Anki 25.02.7 复习日志测试](https://github.com/ankitects/anki/blob/98253c81cb3c4d203acec48d6eae6b488bf484d0/pylib/tests/test_stats.py#L11-L29)、[Anki 25.09.2 日期统计窗口](https://github.com/ankitects/anki/blob/3890e12c9e48c028c3f12aa58cb64bd9f8895e30/qt/aqt/stats.py#L31-L76)（AGPL-3.0-or-later）、[Lute 3.10.3 的阅读量与连续天数统计](https://github.com/LuteOrg/lute-v3/blob/933d0840aede93b3999e6017ba7f5eba5e41206d/lute/stats/service.py#L61-L123)（MIT）与 [ActivityWatch aw-transform 0.1.0 时段并集测试](https://github.com/ActivityWatch/aw-server-rust/blob/19b38dbe852ee08d88a50037138d394ecd299bc8/aw-transform/src/union_no_overlap.rs#L99-L155)（MPL-2.0）。沿用本项目午夜分日及回听口径，未复制实现或引入服务。
 
+## 彩虹热力图
+
+4.4.1 起[学习统计](../使用说明.md#441-彩虹热力图)默认打开所选月。以星期一为首列，六周固定位置。月外留白，未来日不能选。日期栏和热力图同步，按方向键在月内选日。翻月优先同日，超出时取月末或今天。锁库时清掉日期格、连续天数与明细，释放后可刷新。
+
+- [月历](../../src/heat441.py)按秒比较，正时长在 5、10、20、30、45 和 60 分钟处进入更高一档。[日期格](../../src/heat_ui.py)显示整数分钟，短时标「<1分」，无时长且有评分标「评」。使用文字和读屏名称补足颜色信息。
+- 每次刷新只查询一次月初到月末或今天的已保存统计。明细取选中日期，连续天数从月末或今天向前追溯，保留上月的连续日。没有时长也没有评分的日期中断连续，即使有精听标记。
+- [回归](../../tests/test_stats441.py)核对跨年、闰日、每档下界、仅评分日、键盘焦点、午夜翻月和锁库刷新。另以合成数据核对首页连续天数、跨月往返和不同宽度。
+
+开发前核对 [Cal-Heatmap 4.2.3 月内对齐](https://github.com/wa0x6e/cal-heatmap/blob/21d85f17e69458756fd75850842ce6c8a3b767e1/src/templates/xDay.ts#L15-L80)（MIT）、[d3-scale 4.0.2 阈值](https://github.com/d3/d3-scale/blob/83555bd759c7314420bd4240642beda5e258db9e/src/threshold.js#L4-L29)（ISC）、[Anki 25.09.2 选日](https://github.com/ankitects/anki/blob/3890e12c9e48c028c3f12aa58cb64bd9f8895e30/ts/routes/graphs/calendar.ts#L184-L206)（AGPL-3.0-or-later）和 [React Spectrum 组件 1.8.0 键盘用例](https://github.com/adobe/react-spectrum/blob/633f1759a728b104d5214f040d23cd7a00ffdba3/packages/@react-spectrum/calendar/test/Calendar.test.js#L111-L141)（Apache-2.0）。使用已有 Qt 控件和 Python 标准库，未引入外部代码。
+
 ## 验收例子
 
 | 操作 | 预期 |
