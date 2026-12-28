@@ -8,6 +8,7 @@ from appearance import SlideLoader
 from appearance450 import MINUTES, Settings
 from design import Check, Choice, button, label, panel, row
 from reading453 import family
+from themes454 import THEMES, preset
 from twilight import Landscape
 
 
@@ -26,13 +27,14 @@ class AppearanceDialog(QDialog):
         self.folder = ''
         self.names = ()
         self.slide = None
+        self.theme = controller.settings.theme
         self.advancing_from = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(11)
         self.state = label('', 'tag')
-        row(layout, label('横幅背景', 'title'), None, self.state)
+        row(layout, label('外观预览', 'title'), None, self.state)
         self.preview = Landscape(wide=True)
         self.preview.setAccessibleName('横幅预览')
         self.preview.setMinimumHeight(146)
@@ -63,7 +65,9 @@ class AppearanceDialog(QDialog):
         """)
         self.rotation_tab()
         self.effects_tab(controller.settings)
-        self.layout_tab(controller.settings)
+        self.layout_tab()
+        self.theme_tab()
+        self.set_layout(controller.settings)
         layout.addWidget(self.tabs)
         self.message = label('')
         self.message.setWordWrap(True)
@@ -71,7 +75,7 @@ class AppearanceDialog(QDialog):
         self.apply_btn = button('应用', self.apply, 'go')
         row(layout, self.message, self.cancel_btn, self.apply_btn).setStretch(0, 1)
         for action in (self.choose, self.reset, self.next_btn, self.stop, self.reset_effects,
-                       self.reset_layout, self.cancel_btn, self.apply_btn):
+                       self.reset_layout, self.defaults, self.cancel_btn, self.apply_btn):
             action.setAutoDefault(False)
             action.setMinimumHeight(36)
 
@@ -139,12 +143,12 @@ class AppearanceDialog(QDialog):
             grid.addWidget(slider, i, 1)
             grid.addWidget(value, i, 2)
             self.readouts.append(value)
-        self.reset_effects = button('恢复可读性默认值', self.restore_effects)
+        self.reset_effects = button('恢复可读性默认值', lambda: self.set_effects(Settings()))
         help_text = label('只调整横幅背景。遮罩越深，白字越清晰。', 'muted')
         help_text.setWordWrap(True)
         row(box, help_text, self.reset_effects).setStretch(0, 1)
 
-    def layout_tab(self, settings):
+    def layout_tab(self):
         controls, box = panel(12, 4)
         self.tabs.addTab(controls, '字体与布局')
         self.typeface = Choice()
@@ -165,11 +169,54 @@ class AppearanceDialog(QDialog):
         self.simple = Check('简洁播放')
         row(box, self.compact, label('缩小导航栏、页面边距和台词行距。', 'muted'), None)
         row(box, self.simple, label('单句循环、逐句停和 A–B 移到播放栏「⋯」。', 'muted'), None)
-        self.set_layout(settings)
         self.typeface.currentIndexChanged.connect(self.update_layout)
         self.text_size.currentIndexChanged.connect(self.update_layout)
         self.compact.toggled.connect(self.update_layout)
         self.simple.toggled.connect(self.update_layout)
+
+    def theme_tab(self):
+        controls, box = panel(10, 5)
+        self.tabs.addTab(controls, '主题')
+        grid = QGridLayout()
+        grid.setVerticalSpacing(5)
+        box.addLayout(grid)
+        self.themes = {}
+        for i, (key, theme) in enumerate(THEMES.items()):
+            choice = button(theme.name, lambda _, k=key: self.choose_theme(k))
+            choice.setAutoDefault(False)
+            choice.setCheckable(True)
+            choice.setAutoExclusive(True)
+            choice.setMinimumHeight(34)
+            choice.setStyleSheet(f"""
+                QPushButton {{background:{theme.surface};color:#252945;
+                             border:2px solid {theme.surface};padding:4px}}
+                QPushButton:hover {{border-color:{theme.accent}}}
+                QPushButton:checked {{background:{theme.accent};color:white;border-color:{theme.accent}}}
+                QPushButton:focus {{border:2px dashed {theme.accent}}}
+                QPushButton:checked:focus {{border-color:white}}
+            """)
+            grid.addWidget(choice, i // 3, i % 3)
+            grid.setColumnStretch(i % 3, 1)
+            self.themes[key] = choice
+        self.themes[self.theme].setChecked(True)
+        self.theme_note = label('', 'muted')
+        self.defaults = button('恢复全部外观默认值', self.restore_defaults)
+        self.defaults.setToolTip('恢复固定彩羽、关闭轮播并重置所有外观设置，保留本机图片。')
+        row(box, self.theme_note, None, self.defaults)
+
+    def choose_theme(self, key):
+        self.theme = key
+        self.themes[key].setChecked(True)
+        settings = preset(self.settings, key)
+        self.set_effects(settings)
+        self.set_layout(settings)
+        if self.apply_btn.isEnabled():
+            self.message.setText('保留当前选图和轮播。点「应用」后使用预览的主题。')
+
+    def restore_defaults(self):
+        self.restore()
+        self.choose_theme('rainbow')
+        self.message.setText('点「应用」后恢复默认外观并停止轮播。本机图片会保留。')
 
     def set_layout(self, settings):
         with (QSignalBlocker(self.typeface), QSignalBlocker(self.text_size),
@@ -181,9 +228,7 @@ class AppearanceDialog(QDialog):
         self.update_layout()
 
     def update_layout(self):
-        s = self.settings
-        if self.slide is not None:
-            self.slide = replace(self.slide, settings=s)
+        s = self.sync_draft()
         self.sample_jp.setStyleSheet(f'font:600 {17+s.size}px "{family(s.font)}";color:#272845')
         self.sample_zh.setStyleSheet(f'font:{14+s.size}px "{family(s.font, chinese=True)}";color:#676b92')
         self.reset_layout.setEnabled(s.font != 'auto' or bool(s.size) or s.compact or s.simple)
@@ -194,12 +239,21 @@ class AppearanceDialog(QDialog):
         return replace(base, brightness=self.brightness.value(),
                        mask=self.mask.value(), blur=self.blur.value(),
                        font=self.typeface.currentData(), size=self.text_size.currentData(),
-                       compact=self.compact.isChecked(), simple=self.simple.isChecked())
+                       compact=self.compact.isChecked(), simple=self.simple.isChecked(), theme=self.theme)
+
+    def sync_draft(self):
+        s = self.settings
+        if self.slide is not None:
+            self.slide = replace(self.slide, settings=s)
+        custom = ' · 自定义' if preset(s, s.theme) != s else ''
+        layout = '紧凑布局' if s.compact else '常规布局'
+        player = '简洁播放' if s.simple else '完整播放'
+        self.theme_note.setText(f'{THEMES[s.theme].name}{custom}\n'
+                                f'{self.typeface.currentText()} · {self.text_size.currentText()} · {layout} · {player}')
+        return s
 
     def update_effects(self):
-        settings = self.settings
-        if self.slide is not None:
-            self.slide = replace(self.slide, settings=settings)
+        settings = self.sync_draft()
         for field, text in zip(self.readouts, (str(settings.brightness), f'{settings.mask}%',
                                               str(settings.blur))):
             field.setText(text)
@@ -207,10 +261,11 @@ class AppearanceDialog(QDialog):
         if not self.loader.busy:
             self.preview.set_background(self.slide.image if self.slide else None, settings)
 
-    def restore_effects(self):
-        for slider in (self.brightness, self.mask, self.blur):
+    def set_effects(self, settings):
+        for slider, value in ((self.brightness, settings.brightness), (self.mask, settings.mask),
+                              (self.blur, settings.blur)):
             with QSignalBlocker(slider):
-                slider.setValue(0)
+                slider.setValue(value)
         self.update_effects()
 
     def choose_folder(self):

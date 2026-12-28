@@ -10,6 +10,7 @@ import stat
 
 from PySide6.QtCore import QBuffer, QIODevice, QSaveFile, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader
+from themes454 import THEMES
 
 
 FILE = 'appearance450.json'
@@ -36,6 +37,7 @@ class Settings:
     size: int = 0
     compact: bool = False
     simple: bool = False
+    theme: str = 'rainbow'
 
 
 @dataclass(frozen=True)
@@ -90,7 +92,8 @@ def _check(settings, *, preview=False):
             or not 0 <= settings.blur <= 20
             or settings.font not in ('auto', 'gothic', 'serif')
             or type(settings.size) is not int or settings.size not in (0, 2, 4)
-            or type(settings.compact) is not bool or type(settings.simple) is not bool):
+            or type(settings.compact) is not bool or type(settings.simple) is not bool
+            or type(settings.theme) is not str or settings.theme not in THEMES):
         raise ValueError(_INVALID)
     if not settings.folder:
         if preview or settings.name or settings.shuffle or settings.startup or settings.minutes:
@@ -177,7 +180,7 @@ def load(home):
         effects = rotation | {'brightness', 'mask', 'blur'}
         layout = effects | {'font', 'size', 'compact', 'simple'}
         if (type(version) is not int or version != 1
-                or set(obj) not in (original, rotation, effects, layout)):
+                or set(obj) not in (original, rotation, effects, layout, layout | {'theme'})):
             return Settings()
         settings = Settings(**obj)
         _check(settings)

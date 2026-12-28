@@ -5,6 +5,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 import appearance450 as files
 from reading453 import ReadingStyle
+from themes454 import stylesheet
 from twilight import Landscape
 
 
@@ -64,6 +65,7 @@ class Appearance(QObject):
         self.settings = files.load(self.home)
         self.reading = ReadingStyle(w)
         self._layout = None
+        self._theme = 'rainbow'
         self._apply_layout()
         self.closed = False
         self.timer = QTimer(self)
@@ -81,6 +83,10 @@ class Appearance(QObject):
 
     def _apply_layout(self):
         settings = self.settings
+        if settings.theme != self._theme:
+            # Scope the preset to this library's window, never to QApplication.
+            self.host.setStyleSheet(stylesheet(settings.theme))
+            self._theme = settings.theme
         key = settings.font, settings.size, settings.compact, settings.simple
         if key != self._layout:
             self.reading.apply(settings)

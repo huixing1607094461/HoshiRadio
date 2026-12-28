@@ -275,12 +275,14 @@ class Landscape(QLabel):
         self.wide=wide
         self.background=None
         self.effects=(0, 0, 0)
+        self.theme = 'rainbow'
         self.pix=None
         self.setMinimumWidth(0)
 
     def set_background(self, image, settings=None):
         if self.wide:
             self.background = image
+            self.theme = settings.theme if settings is not None else 'rainbow'
             self.effects = ((settings.brightness, settings.mask, settings.blur)
                             if settings is not None else (0, 0, 0))
             self.pix = None
@@ -323,6 +325,12 @@ class Landscape(QLabel):
             p.drawImage(bounds, small)
         else:
             self._art(p, w, h)
+        if self.background is None and self.theme != 'rainbow':
+            # Keep the original feather asset and any personal photo untouched.
+            from themes454 import THEMES
+            tint = QColor(THEMES[self.theme].accent)
+            tint.setAlpha(52)
+            p.fillRect(bounds, _title_shade(w, QColor(15, 16, 43, 48), tint))
         if brightness:
             alpha = round(abs(brightness) * 255 / 100)
             tone = 255 if brightness > 0 else 0
