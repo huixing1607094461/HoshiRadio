@@ -9,6 +9,8 @@ import today
 import listening423
 import trends442
 from trends_ui import Trends
+import weekly443
+from weekly_ui import Weekly
 from heat441 import month_bounds
 from heat_ui import HeatCalendar
 from design import Arrows, button, label, panel, row
@@ -64,7 +66,8 @@ class StudyStats(QDialog):
         self.next_day = button('后一天', lambda: self.day.setDate(self.day.date().addDays(1)))
         self.today_btn = button('今天', lambda: self.day.setDate(QDate.currentDate()))
         self.refresh_btn = button('刷新', self.refresh, 'go')
-        row(layout, label('学习统计', 'title'), None, self.previous, self.day, self.next_day,
+        self.heading = label('学习统计', 'title')
+        row(layout, self.heading, None, self.previous, self.day, self.next_day,
             self.today_btn, self.refresh_btn)
 
         grid = QHBoxLayout()
@@ -103,6 +106,10 @@ class StudyStats(QDialog):
         self.trends = Trends()
         self.tabs.addTab(self.trends, '趋势与弱项')
         self.trends.jump.connect(self.open_target)
+        self.weekly = Weekly()
+        self.tabs.addTab(self.weekly, '每周回顾')
+        self.weekly.shift.connect(self.shift_week)
+        self.weekly.jump.connect(self.open_target)
         self.task = None
         self.loaded.connect(self.show_result, Qt.QueuedConnection)
         info, body = panel(16, 9)
@@ -143,12 +150,17 @@ class StudyStats(QDialog):
             self.task = None
 
     def start_load(self, day):
-        self.trends.clear('正在读取近七天的练习…')
+        weekly = self.tabs.currentWidget() == self.weekly
+        now = self.day.maximumDate().toPython()
+        self.tabs.currentWidget().clear('正在读取本周记录…' if weekly else '正在读取近七天的练习…')
         self.task = cancel = threading.Event()
         home, path, signal = self.home, self.db_path, self.loaded
         def load():
             try:
-                result = trends442.summary(home, day, db_path=path, cancel=cancel)
+                if weekly:
+                    result = weekly443.summary(home, day, now, db_path=path, cancel=cancel)
+                else:
+                    result = trends442.summary(home, day, db_path=path, cancel=cancel)
             except Exception:
                 result = None
             if not cancel.is_set():
@@ -174,20 +186,23 @@ class StudyStats(QDialog):
         if not self.active():
             self.reject()
         elif result is None:
-            self.trends.clear('暂时无法读取趋势，请稍后点「刷新」重试。')
+            self.tabs.currentWidget().clear('暂时无法读取统计，请稍后点「刷新」重试。')
         else:
-            self.trends.display(result)
+            self.tabs.currentWidget().display(result)
 
     def open_target(self, target):
         w = self.parent()
-        report = self.trends.report
-        if (not self.active() or self.tabs.currentWidget() != self.trends or not report
+        view = self.tabs.currentWidget()
+        if view not in (self.trends, self.weekly) or not view.report:
+            return
+        report = view.report.trends if view == self.weekly else view.report
+        if (not self.active() or not report
                 or not any(target is t for rows in (report.words, report.sentences) for t in rows)):
             return
         warning = '记录或来源已变化，请刷新后再选。'
         if target.card:
             if not trends442.valid_card(self.db_path, target):
-                self.trends.clear(warning)
+                view.clear(warning)
                 return
             self.accept()
             w.switch('review', review_card=target.card)
@@ -203,7 +218,16 @@ class StudyStats(QDialog):
             self.accept()
             w.open_listening(focus=target.item)
         else:
-            self.trends.clear(warning)
+            view.clear(warning)
+
+    def shift_week(self, step):
+        current = self.day.date()
+        if step:
+            target = current.addDays(7*step)
+            target = max(self.day.minimumDate(), min(target, self.day.maximumDate()))
+        else:
+            target = self.day.maximumDate()
+        self.day.setDate(target)
 
     def shift_month(self, months):
         self.day.setDate(min(self.day.date().addMonths(months), self.day.maximumDate()))
@@ -215,6 +239,8 @@ class StudyStats(QDialog):
     def refresh(self):
         self.stop_load()
         self.trends.clear('')
+        self.weekly.clear('')
+        self.heading.setText('所选日' if self.tabs.currentWidget() == self.weekly else '学习统计')
         if self.home != self.parent().study_home or self.db_path != self.parent().db_path:
             self.reject()
             return
@@ -243,6 +269,7 @@ class StudyStats(QDialog):
             elapsed = '—' if data.seconds is None else stamp(data.seconds*1000)
         except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError):
             self.trends.clear('学习库暂时无法读取，请稍后刷新。')
+            self.weekly.clear('学习库暂时无法读取，请稍后刷新。')
             self.heat.clear()
             self.streak.clear()
             for value in self.values:
@@ -266,5 +293,5 @@ class StudyStats(QDialog):
         else:
             message = '按本机日期汇总，跨午夜的学习时间分别计入两天。'
         self.message.setText('按已保存记录统计，最新操作可稍后刷新查看。' + message)
-        if self.tabs.currentWidget() == self.trends:
+        if self.tabs.currentWidget() in (self.trends, self.weekly):
             self.start_load(day)
