@@ -17,7 +17,7 @@
 | [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
 | [VideoImport](../src/import_video.py) 与 [TaskCenter](../src/tasks353.py) | 选择导入模式、启停后台任务、接收阶段结果 | [recording.run](../src/recording.py) 处理识别，[断点模块](../src/resume353.py) 处理可恢复阶段 |
 | [Studio](../src/studio.py)、[Timing](../src/timing.py) 与 [字幕编辑](../src/subtitle_ui.py) | 播放器位置、台词时间、偏移、选句与回听 | `Studio.advance` 从毫秒换算为秒，`Timing.bounds` 应用偏移。查错时区分原时间、偏移和播放位置 |
-| [Practice](../src/practice.py)、[ReviewPage](../src/review_ui.py) 与 [review354](../src/review354.py) | 建卡与原声快照、显示和输入、排期与事务 | 同一个词的不同例句有独立卡片，查阅分组与评分粒度不同 |
+| [Practice](../src/practice.py)、[ReviewPage](../src/review_ui.py) 与 [review354](../src/review354.py) | 建卡与原声快照、显示和输入、排期与事务 | [同词换例](specs/scenes.md)先筛选再分组，搭配仅作显示。每条例句单独排期 |
 | [StudioLayout](../src/studio_layout.py) | 左侧台词与分词，中间播放器与单句或选段，右侧讲解与追问 | 纵向 QSplitter 改变台词、词块及精读的可视高度。普通窗口直接全屏，最大化时把播放器面板移到同一屏幕的 PlaybackSurface，退出后放回原槽位。两条路径共用播放器与时间轴 |
 | [ContextPanel](../src/context362.py) 与 [UsageDialog](../src/usage_ui362.py) | 从单句或选段发起带上下文的追问，按学习水平生成本机对话记录，查看日/月、节目和功能用量 | `questions362.json` 按台词键和原文保存回答。`ai_usage362.sqlite3` 只保存时间、标签、状态、token 与本机估算，不保存请求内容或凭据 |
 
