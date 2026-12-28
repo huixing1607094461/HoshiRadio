@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | 3.6.5 | 我的与邮箱账号 | 已交付测试版，个人环境已登录，待验证外部邮箱 |
 | 3.6.5.1 | [个人中心与账号管理](specs/account365.md#个人中心与账号管理) | 记住登录、本机学习库隔离、访客导入和可选手机绑定 |
-| 3.6.5.2 | [手机号登录与账号安全](specs/account365.md#手机号登录与换绑) | 桌面版已交付，短信登录和换绑待云端部署 · [移动端接口](specs/auth3652.openapi.yaml) |
-| [4.0.0–4.0.4](roadmap.md#40-开源与-windows-体验包) | 开源与 GitHub 下载后安装即用 | 原 4.7 提前，计划公开源码并提供 Windows 测试包 |
+| 3.6.5.2 | [手机号登录与账号安全](specs/account365.md#手机号登录与换绑) | 桌面与云端已交付原账号试用，登录和换绑待真机收件验证 · [移动端接口](specs/auth3652.openapi.yaml) |
+| [4.0.0–4.0.4](roadmap.md#40-开源与-windows-体验包) | 开源与 GitHub 下载后安装即用 | 原 4.7 提前，已开始 4.0.0 的许可和发布前检查 |
 | [4.1.0–4.1.5](roadmap.md#41-生词多场景与混合复习) | 生词多场景与混合复习 | 原 3.6.3，待补做 |
 | [4.2.0–4.2.5](roadmap.md#42-盲听听写与原声播放列表) | 盲听、听写与原声播放列表 | 原 3.6.4，待补做 |
 | [4.3.0–4.3.4](roadmap.md#43-个人日语知识库) | 个人日语知识库 | 原定 3.6.5，待开发 |
@@ -24,7 +24,8 @@
 | 要做的事 | 先读 | 实现或验证入口 |
 | --- | --- | --- |
 | 桌面升级、视频迁移与续学验收 | [启动与升级](使用说明.md#启动与升级) · [更新和回归](构建与资源.md#更新和回归) | [课程扫描](../src/courses.py) · [学习备份](../src/archive35.py) · [续学测试](../tests/test_library.py) |
-| 接手旧任务、判断能否发布 | [维护指令](../AGENTS.md) · [进度](progress.md) · [开发约束](rules.md) | [变更记录](../CHANGELOG.md) · [构建与资源](构建与资源.md) |
+| 接手旧任务、判断能否发布 | [维护指令](../AGENTS.md) · [进度](progress.md) · [隐私检查](../AGENTS.md#隐私检查) | [变更记录](../CHANGELOG.md) · [构建与资源](构建与资源.md) |
+| 4.0.0 开源准备（尚未公开发布） | [自有源码与基础词表许可（MIT）](../LICENSE) · [第三方分发清单](distribution.md) | [发布检查工具](../scripts/check-release.py) · [隔离测试](../tests/test_release_check.py) |
 | 个人中心、账号隔离与手机绑定 | [账号规范](specs/account365.md) · [部署](构建与资源.md#365-账号部署) | [页面](../src/account_ui.py) · [切换](../src/account_flow365.py) · [本机库](../src/profiles365.py) · [认证](../src/auth365.py) · [账号测试](../tests/test_account365.py) · [切换测试](../tests/test_profiles365.py) |
 | 短信试用与限流 | [部署](构建与资源.md#3652-短信试用) · [接口](specs/auth3652.openapi.yaml) | [短信函数](../supabase/functions/hoshi-bind-sms/index.ts) · [限流](../supabase/migrations/202612280001_sms_budget.sql) · [账号测试](../tests/test_auth3652.py) · [界面测试](../tests/test_account_ui3652.py) |
 | 三栏精听室、全屏播放与分词 | [操作手册](使用说明.md#3621-三栏精听室) | [布局](../src/studio_layout.py) · [回归](../tests/test_studio_layout.py) |
@@ -32,11 +33,11 @@
 | 上下文追问、AI 用量与预算 | [3.6.2 规范](specs/context362.md) · [操作手册](使用说明.md#362-上下文追问与-ai-用量) | [追问](../src/context362.py) · [用量账本](../src/ai_usage362.py) · [专项测试](../tests/test_ai_usage362.py) |
 | 首页、有效时长和每日目标 | [今日学习](specs/today.md) | [计时与统计](../src/today.py) · [桌面入口](../src/today_ui.py) · [首页测试](../tests/test_today.py) |
 | 找页面入口、后台任务和保存位置 | [架构与数据流](architecture.md) | [主窗口](../src/Hasu.py) · [工作区](../src/workspace35.py) |
-| 导入本地节目、排查断点或恢复进度 | [导入与续学规范](specs/import-resume.md) | [字幕测试](../tests/test_subtitles.py) · [课程测试](../tests/test_library.py) |
-| 修正跨行翻译、讲解复用或迟到回复 | [选段精读规范](specs/passage.md) | [选段测试](../tests/test_passage.py) |
-| 排查收藏、揭晓、评分快捷键或到期时间 | [收藏与复习规范](specs/review.md) | [复习测试](../tests/test_review.py) |
+| 导入本地节目、排查断点或恢复进度 | [导入与续学路径](architecture.md#追踪一条本地导入与续学路径) · [下载队列与分析进度](使用说明.md#353-下载队列与分析进度) | [字幕测试](../tests/test_subtitles.py) · [课程测试](../tests/test_library.py) |
+| 修正跨行翻译、讲解复用或迟到回复 | [选段精读](使用说明.md#3552-选段精读) | [选段测试](../tests/test_passage.py) |
+| 排查收藏、揭晓、评分快捷键或到期时间 | [学习与生词本](使用说明.md#3543-学习与生词本) · [每日背词](使用说明.md#3541-每日背词) | [复习测试](../tests/test_review.py) |
 | 搜台词、查词、下载、备份或升级 | [操作手册](使用说明.md) · [数据兼容与验证](../AGENTS.md#数据兼容与验证) | [例句](../tests/test_examples.py) · [词卡](../tests/test_words.py) · [任务](../tests/test_tasks.py) · [备份](../src/archive35.py) |
-| 判断一项行为为何存在、是否已经交付 | [决策依据](decisions.md) · [迭代记录](../AGENTS.md#迭代记录) | [更新日志](../CHANGELOG.md) · [开发计划](../AGENTS.md#开发计划) |
+| 判断一项行为为何存在、是否已经交付 | [知识库维护约定](../AGENTS.md#项目知识库维护) · [迭代记录](../AGENTS.md#迭代记录) | [更新日志](../CHANGELOG.md) · [开发计划](../AGENTS.md#开发计划) |
 
 ## 启动和验证入口
 
@@ -49,6 +50,10 @@
 | 资源检查 | `.\.venv\Scripts\python.exe scripts/resources.py --check` |
 | 源码启动 | `.\scripts\run.ps1` |
 | 全量测试 | `.\scripts\test.ps1` |
+| 检查提交历史与 HEAD 文档链接 | `.\.venv\Scripts\python.exe scripts/check-release.py` |
+| 提交前检查历史与暂存内容 | `.\.venv\Scripts\python.exe scripts/check-release.py --index` |
+
+发布检查需在具备完整本地历史的仓库运行。脚本检查本地可达提交中的常见凭据格式与私有资料路径，按选定快照核对 Markdown 相对链接。退出码 0 表示规则未命中，1 表示有待复核项，2 表示检查未完成。仍需人工复核资源许可、个人信息、归档内容和未拉取的远端历史。
 
 [依赖清单](../src/requirements.txt)和[资源清单](../scripts/models.json)是版本与资源校验的依据。测试中有平台与依赖跳过条件，核对实际执行、跳过及失败数量。历史版本的测试结果不能代替当前验证。
 

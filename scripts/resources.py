@@ -56,7 +56,7 @@ def main():
             (out/'gpu').mkdir(exist_ok=True)
             if not (out/'gpu'/p.name).exists():shutil.copy2(p,out/'gpu'/p.name)
     if out!=ROOT:
-        for path in ('assets/terms.json','assets/日中词典.txt','assets/ja-zh.sqlite3','assets/LICENSE-DATA','src/RoseSI-LICENSE.txt'):
+        for path in ('LICENSE','assets/terms.json','assets/日中词典.txt','assets/ja-zh.sqlite3','assets/LICENSE-DATA','src/RoseSI-LICENSE.txt'):
             dst=out/path
             dst.parent.mkdir(exist_ok=True)
             shutil.copy2(ROOT/path,dst)

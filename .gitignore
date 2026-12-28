@@ -61,3 +61,7 @@ asr353.json
 ocr353.json
 .hoshi-part-*/
 *.resume
+
+# Supabase CLI project links and local branch state
+/supabase/.temp/
+/supabase/.branches/

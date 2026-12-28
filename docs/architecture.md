@@ -29,13 +29,13 @@
 2. `recording.folder_for` 为本地文件选取课程目录。`prepare` 准备 `audio.wav`，再检查已有转写、可用的日文字幕或语音识别。`run` 处理字幕时间轴和中文提示，完成时发送 `lesson`，最终发送 `done`。失败时查看 `status`，不能根据 `done` 判定成功。
 3. `Window.emit` 将事件放入 `events`，定时器调用 `Window.tick` 消费。`transcript`、`translations` 支持部分结果先显示。`lesson` 交给 `TaskCenter.accept_lesson`。若已流式展示且音频和行数匹配，它补齐结果并保存进度。其余情况进入 `Window.load`。
 4. `Window.load` 调用 `courses.track` 选取时间轴，`Workspace.prepare_course` 读课程信息和笔记。`Window.load` 还原校正与台词后由 `Workspace.started` 定位行。`media_ready` 等媒体就绪再应用续播点或指定句回听。
-5. `Workspace.checkpoint` 将行号、播放位置、倍速、音量和已学标记交给 `courses.update_info`。`Workspace.save_book` 单独写笔记。返回节目库后，`Library.continue_top` → `Workspace.open_entry` → `courses.content` → `Window.load` 重新装载。边界和例子见[导入规范](specs/import-resume.md)。
+5. `Workspace.checkpoint` 将行号、播放位置、倍速、音量和已学标记交给 `courses.update_info`。`Workspace.save_book` 单独写笔记。返回节目库后，`Library.continue_top` → `Workspace.open_entry` → `courses.content` → `Window.load` 重新装载。[课程回归测试](../tests/test_library.py)覆盖旧库导入和重启后恢复位置、字幕、笔记与收藏。
 
 ## 另两条写入路径
 
-- **选段精读**　[Passage.start](../src/passage.py) 将 `PassageRequest` 放入 `tasks`，`Window.worker` 调用讲解接口，结果通过 `events` 回到 `Window.tick` 和 `Passage.finish`。先核对课程和原文，再经 `save_book` 存入 `notebook35.json`。[通读摘要](../src/reading.py) 是上下文来源。[选段规范](specs/passage.md)解释如何处理旧回复。
+- **选段精读**　[Passage.start](../src/passage.py) 将 `PassageRequest` 放入 `tasks`，`Window.worker` 调用讲解接口，结果通过 `events` 回到 `Window.tick` 和 `Passage.finish`。先核对课程和原文，再经 `save_book` 存入 `notebook35.json`。[通读摘要](../src/reading.py) 是上下文来源。处理迟到回复时，对照[选段精读说明](使用说明.md#3552-选段精读)和[选段回归测试](../tests/test_passage.py)。
 - **上下文追问**　`StudioLayout.bind_context` 按课程文件和台词原文绑定内嵌 `ContextPanel`，保留未完成请求对应的面板和本次运行的草稿，发送前确认范围和学习水平。`ContextRequest` 在后台线程调用接口，回答按台词键和原文保存到 `questions362.json`。`ai_usage362.track` 在所有 AI 请求外层记录成功、失败和服务返回 token，追问继续复用同一 key，切句或改稿自然分离。
-- **复习**　`Practice.bookmark` → `save_card` 写入 `cards`。`ReviewPage.enter` → `refresh` → `study_card` 读取到期卡。`ReviewPage.grade` → `review354.grade_card` 在一次事务内追加 `reviews354` 并更新 `cards`。详见[复习规范](specs/review.md)。
+- **复习**　`Practice.bookmark` → `save_card` 写入 `cards`。`ReviewPage.enter` → `refresh` → `study_card` 读取到期卡。`ReviewPage.grade` → `review354.grade_card` 在一次事务内追加 `reviews354` 并更新 `cards`。操作和评分规则见[学习与生词本](使用说明.md#3543-学习与生词本)及[每日背词](使用说明.md#3541-每日背词)，排期与历史见[复习回归测试](../tests/test_review.py)。
 
 ## 数据边界
 
