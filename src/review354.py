@@ -1,21 +1,85 @@
 """Per-example scheduling and local review history for existing collection databases."""
 from random import shuffle
+import re
 import sentences
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 from functools import lru_cache
+from typing import NamedTuple
 from examples352 import norm, word_key
 
 GRADES = ('忘记了', '有点难', '记住了', '很简单')
 FILTERS = ('全部收藏', '生词本', '收藏句子', '今日复习', '待加强', '已掌握', '学习', '难句本')
 STUDY = FILTERS.index('学习')
 HARD = FILTERS.index('难句本')
+QUESTION_TYPES = ('默认练习', '日译中', '中译日', '读音')
+_HAN = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff]')
+_KANA = re.compile(r'[\u3041-\u30ff\u31f0-\u31ff]')
 
 
 # Expanding practice intervals, measured from the latest answer.
 STEPS = (1, 2, 4, 7, 15, 30, 60, 90)
 RETRY = 10*60
 HARD_RETRY = 30*60
+
+
+class Question(NamedTuple):
+    """Front only. Kind 0 delegates to the original word/sentence/audio prompt."""
+    kind: int
+    prompt: str
+    hint: str
+
+
+def _field(card, key):
+    try:
+        value = card[key]
+    except (KeyError, IndexError, TypeError):
+        return ''
+    return value.strip() if isinstance(value, str) else ''
+
+
+def _letters(text):
+    # Compare width/kana variants even when the answer is split by spaces or punctuation.
+    return ''.join(c for c in norm(text) if c.isalnum())
+
+
+def question(card, kind=0) -> Question:
+    """Use only the saved pair of fields. Never substitute a sentence for a missing word gloss."""
+    if type(kind) is not int or kind not in range(len(QUESTION_TYPES)):
+        return Question(0, '', '未知题型')
+    if not kind:
+        return Question(0, '', '')
+    word = _field(card, 'word')
+    if kind == 3:
+        kana = norm(_field(card, 'kana'))
+        surface = norm(word)
+        if (not _HAN.search(surface) or not re.fullmatch(r'[々ぁ-ゖー]*', _HAN.sub('', surface))
+                or not re.fullmatch(r'[ぁ-ゖ][ぁ-ゖー]*', kana) or kana in surface):
+            return Question(0, '', '缺少可靠读音或词面已含答案')
+        return Question(3, word, '试着读出这个词')
+
+    japanese = word or _field(card, 'line')
+    chinese = _field(card, 'meaning' if word else 'zh')
+    jp, zh = _letters(japanese), _letters(chinese)
+    if not (_HAN.search(jp) or _KANA.search(jp)):
+        return Question(0, '', '缺少日语原文')
+    if not _HAN.search(zh) or zh in ('待核对', '未翻译', '暂无中文释义', '等待讲解'):
+        return Question(0, '', '缺少中文释义' if word else '缺少中文字幕')
+    if kind == 1:
+        if zh in jp:
+            return Question(0, '', '原文已含中文答案')
+        return Question(1, japanese, '回想中文意思')
+
+    base = _letters(_field(card, 'base')) if word else ''
+    if _KANA.search(zh) or jp in zh or (base and base in zh):
+        return Question(0, '', '中文提示含日语或答案')
+    return Question(2, chinese, '回想收藏时的词形' if word else '回想日语原句')
+
+
+def available(card, kind):
+    if type(kind) is int and kind == 0:
+        return bool(_field(card, 'word') or _field(card, 'line'))
+    return type(kind) is int and question(card, kind).kind == kind
 
 
 def study_order(rows, now, previous):

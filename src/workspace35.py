@@ -292,7 +292,7 @@ class Workspace(StudioLayout):
         if page=='review':
             try:
                 self.collection.enter()
-                self.status.setText('回车揭晓  ·  1–4 评分  ·  空格播放或暂停')
+                self.status.setText(self.collection.study_shortcuts())
             except (sqlite3.Error,OSError,ValueError):
                 self.collection.leave()
                 self.nav['review'].setChecked(False)
