@@ -69,6 +69,7 @@ class ReviewPage(QWidget):
     def __init__(self, host):
         super().__init__()
         self.host = host
+        host.playlist_dialog = None
         self.db = self.card = None
         self.focus_group = None
         self.difficult_practice = None
@@ -227,8 +228,10 @@ class ReviewPage(QWidget):
         self.back_to_book.setToolTip('返回后不能再撤销本次评分')
         self.listen_retry = button('听懂再练', lambda: self.host.open_listening(True))
         self.listen_retry.setToolTip('集中回听各期最近听懂低分和手动标难的句子')
+        self.playlist_button = button('原声列表', self.open_playlist)
+        self.playlist_button.setToolTip('加入当前收藏或筛选结果，按节目连续回听')
         row(v,self.heading,self.search,self.words_only,self.difficult_only,self.back_to_book,
-            self.listen_retry).setStretch(1,1)
+            self.listen_retry,self.playlist_button).setStretch(1,1)
         self.list = QListWidget()
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
@@ -350,9 +353,15 @@ class ReviewPage(QWidget):
         self.timer.start()
         self.setFocus()
 
-    def leave(self):
+    def leave(self, *, switching=False):
         self.timer.stop()
         self.stop()
+        dialog = self.host.playlist_dialog
+        if dialog is not None:
+            if switching:
+                dialog.reject()
+            else:
+                dialog.reset()
         self.clear_undo()
         if self.db is not None:
             self.db.close()
@@ -629,11 +638,29 @@ class ReviewPage(QWidget):
                             f'font-weight:600;color:#282547">{escape(title)}</p>')
         self.prompt.verticalScrollBar().setValue(0)
 
+    def can_queue(self):
+        return self.mode in (0,2,review.HARD) and not self.focus_group
+
+    def open_playlist(self):
+        from playlist_ui import PlaylistDialog
+        w = self.host
+        if (not self.can_queue() or self.db is None or w.current_page()!='review'
+                or w.retired or w.archiving or w.listening_dialog is not None):
+            return
+        self.stop()
+        if w.playlist_dialog is None:
+            w.playlist_dialog = PlaylistDialog(w)
+            player = w.playlist_dialog.player
+            player.playbackStateChanged.connect(w.today.play_state)
+            player.mediaStatusChanged.connect(w.today.play_state)
+        w.playlist_dialog.present(tuple(self.ids), self.selected_id)
+
     def filter_rows(self, *_, preferred=None):
         if self.db is None:
             return
         self.difficult_only.setVisible(self.mode==1)
         self.listen_retry.setVisible(self.mode==review.HARD)
+        self.playlist_button.setVisible(self.can_queue())
         self.back_to_book.setVisible(self.difficult_practice is not None)
         self.search.setVisible(self.difficult_practice is None)
         only_difficult = self.mode==1 and self.difficult_only.isChecked()

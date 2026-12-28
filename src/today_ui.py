@@ -160,6 +160,9 @@ class Today(QScrollArea):
         listening = getattr(self.host, 'listening_dialog', None)
         if listening is not None:
             players = (*players, listening.player)
+        playlist = getattr(self.host, 'playlist_dialog', None)
+        if playlist is not None:
+            players = (*players, playlist.player)
         self.activity.tick(playing=any(p.isPlaying() and p.mediaStatus() not in
             (QMediaPlayer.StalledMedia,QMediaPlayer.InvalidMedia,QMediaPlayer.EndOfMedia)
             for p in players))

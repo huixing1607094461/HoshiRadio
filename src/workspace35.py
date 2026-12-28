@@ -277,7 +277,7 @@ class Workspace(StudioLayout):
             if page=='review':
                 self.nav['review'].setChecked(True)
                 return
-            self.collection.leave()
+            self.collection.leave(switching=True)
         if page!='studio':
             if self.current_page()=='studio':
                 self.dismiss_hints()
