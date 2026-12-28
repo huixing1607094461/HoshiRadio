@@ -29,9 +29,12 @@ class PlaybackKeys(QObject):
         if escape_full:
             special = True
         elif page == 'review':
-            if event.modifiers() not in (Qt.NoModifier, Qt.KeypadModifier):
+            if key == Qt.Key_Z:
+                if event.modifiers() != Qt.ControlModifier:
+                    return False
+            elif event.modifiers() not in (Qt.NoModifier, Qt.KeypadModifier):
                 return False
-            if key not in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and key not in w.collection.RATING_KEYS:
+            elif key not in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and key not in w.collection.RATING_KEYS:
                 return False
         elif not (expand or special) and (page != 'studio' or event.modifiers() != Qt.NoModifier or key not in
               (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
@@ -56,7 +59,9 @@ class PlaybackKeys(QObject):
             if event.isAutoRepeat():
                 return True
             view = w.collection
-            if key == Qt.Key_Space:
+            if key == Qt.Key_Z:
+                view.undo_grade()
+            elif key == Qt.Key_Space:
                 view.toggle_clip()
             elif key in (Qt.Key_Return, Qt.Key_Enter):
                 if view.reveal.isVisible():

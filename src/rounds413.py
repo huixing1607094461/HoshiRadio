@@ -107,16 +107,21 @@ def validate(db):
         raise ValueError(_INVALID) from None
 
 
-def _save(db, state):
+def _save(db, state, undo=None):
     """Caller holds the collection write transaction, including during grading."""
     _check_state(state)
+    # Only automatic refills and question choices may extend an existing receipt.
+    continuing = review.can_undo(db, undo) and undo.revision == state.revision
     # An opaque revision also rejects a window bound to another library with the same IDs.
     state = replace(state, revision=secrets.randbits(62) + 1)
     raw = json.dumps({key: getattr(state, key) for key in _FIELDS}, separators=(',', ':'))
     db.execute("""CREATE TABLE IF NOT EXISTS round413(
         id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, state TEXT NOT NULL)""")
-    db.execute("""INSERT INTO round413 VALUES(1,?,?) ON CONFLICT(id) DO UPDATE
-                  SET revision=excluded.revision,state=excluded.state""", (state.revision, raw))
+    changed = db.execute("""INSERT INTO round413 VALUES(1,?,?) ON CONFLICT(id) DO UPDATE
+                            SET revision=excluded.revision,state=excluded.state""", (state.revision, raw))
+    _check(changed.rowcount == 1)
+    if continuing:
+        undo.changes, undo.revision = db.total_changes, state.revision
     return state
 
 
@@ -175,7 +180,7 @@ def _queue(db, state, now):
                    learned=learned, blocked=len(blocked), waiting=waiting, future=future)
 
 
-def prepare(db, now, *, daily=None, size=None, next_round=False, expected=None):
+def prepare(db, now, *, daily=None, size=None, next_round=False, expected=None, undo=None):
     """Reconcile the saved order, filling only free slots and never auto-starting another round."""
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -189,11 +194,12 @@ def prepare(db, now, *, daily=None, size=None, next_round=False, expected=None):
             _check_state(replace(state, ids=(), mixed=0))
         state = _queue(db, state, now)
         if any(getattr(state, key) != getattr(old, key) for key in _FIELDS):
-            state = _save(db, state)
+            automatic = daily is None and size is None and not next_round
+            state = _save(db, state, undo if automatic else None)
     return state
 
 
-def remember(db, state, kind, mixed=0):
+def remember(db, state, kind, mixed=0, *, undo=None):
     """Before the first grade the direction belongs only to this window."""
     changed = replace(state, kind=kind, mixed=mixed)
     _check_state(changed)
@@ -202,26 +208,36 @@ def remember(db, state, kind, mixed=0):
     with db:
         db.execute('BEGIN IMMEDIATE')
         _current(db, state)
-        return _save(db, changed)
+        return _save(db, changed, undo)
 
 
 def on_grade(db, card, expected):
     """Advance only a grade submitted from the current study queue."""
     state = _current(db, expected)
     if expected is None:
-        if state.revision:
-            _discard(db, state, card)
-        return
+        changed = _discard(db, state, card) if state.revision else state
+        return state, changed.revision
     if not state.ids or state.ids[0] != card:
         raise ValueError(_STALE)
-    _save(db, replace(state, completed=state.completed + 1, ids=state.ids[1:],
-                      kind=expected.kind, mixed=0))
+    changed = _save(db, replace(state, completed=state.completed + 1, ids=state.ids[1:],
+                                kind=expected.kind, mixed=0))
+    return state, changed.revision
+
+
+def restore_grade(db, saved, revision):
+    """Restore the pre-grade queue, giving it a fresh revision to reject stale windows."""
+    if load(db).revision != revision:
+        raise ValueError(_STALE)
+    if saved.revision:
+        _save(db, saved)
+    elif revision:
+        _check(db.execute('DELETE FROM round413 WHERE id=1').rowcount == 1)
 
 
 def _discard(db, state, card):
     ids = tuple(i for i in state.ids if i != card)
     mixed = 0 if state.ids and state.ids[0] == card else state.mixed
-    _save(db, replace(state, ids=ids, mixed=mixed))
+    return _save(db, replace(state, ids=ids, mixed=mixed))
 
 
 def on_remove(db, card):

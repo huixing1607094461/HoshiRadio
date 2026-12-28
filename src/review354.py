@@ -3,13 +3,18 @@ from random import shuffle
 import io
 import re
 import sentences
+import sqlite3
 import struct
 import wave
 from bisect import bisect_left, bisect_right
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import lru_cache
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from examples352 import norm, word_key
+
+if TYPE_CHECKING:
+    from rounds413 import Round
 
 GRADES = ('忘记了', '有点难', '记住了', '很简单')
 FILTERS = ('全部收藏', '生词本', '收藏句子', '今日复习', '待加强', '已掌握', '学习', '难句本')
@@ -198,14 +203,50 @@ def hard_cards(db):
     return result
 
 
+@dataclass
+class _Receipt:
+    """One in-memory undo step. Never hold a card's text, media or personal notes."""
+    db: sqlite3.Connection
+    version: int
+    changes: int
+    revision: int
+    saved: 'Round'
+    round_state: 'Round | None'
+    entry: tuple
+    old_due: int
+    new_due: int
+    drill: str | None
+
+    @property
+    def card(self):
+        return self.entry[1]
+
+
+def _version(db):
+    return db.execute('PRAGMA data_version').fetchone()[0]
+
+
+def can_undo(db, receipt):
+    """Other writers advance data_version. This connection advances total_changes."""
+    try:
+        return (receipt is not None and receipt.db is db and receipt.changes == db.total_changes
+                and receipt.version == _version(db))
+    except sqlite3.Error:
+        return False
+
+
 def grade_card(db, card_id, grade, now, *, round_state=None):
+    return grade_with_undo(db, card_id, grade, now, round_state=round_state)[0]
+
+
+def grade_with_undo(db, card_id, grade, now, *, round_state=None):
     import rounds413
     with db:
         db.execute('BEGIN IMMEDIATE')
         row = db.execute('SELECT days,due FROM cards WHERE id=?', (card_id,)).fetchone()
         if row is None or round_state is not None and row[1] > now:
             raise ValueError('收藏已变更，请刷新')
-        rounds413.on_grade(db, card_id, round_state)
+        saved, revision = rounds413.on_grade(db, card_id, round_state)
         days, delay = schedule(row[0], grade)
         due = now+delay
         if days:
@@ -215,11 +256,47 @@ def grade_card(db, card_id, grade, now, *, round_state=None):
             card INTEGER, at INTEGER NOT NULL, grade INTEGER NOT NULL,
             previous INTEGER NOT NULL, days INTEGER NOT NULL)""")
         db.execute('CREATE INDEX IF NOT EXISTS history354 ON reviews354(card,at)')
-        db.execute('INSERT INTO reviews354 VALUES(?,?,?,?,?)', (card_id, now, grade, row[0], days))
+        entry = (card_id, now, grade, row[0], days)
+        log = db.execute('INSERT INTO reviews354 VALUES(?,?,?,?,?)', entry)
+        drill = None
         if sentences.details(db,card_id)[2]:
-            db.execute('INSERT OR IGNORE INTO drills361 VALUES(?,?)',(card_id,date.fromtimestamp(now).isoformat()))
-        db.execute('UPDATE cards SET days=?,due=? WHERE id=?', (days, due, card_id))
-    return delay_text(days, delay)
+            day = date.fromtimestamp(now).isoformat()
+            if db.execute('INSERT OR IGNORE INTO drills361 VALUES(?,?)', (card_id, day)).rowcount:
+                drill = day
+        card = db.execute('UPDATE cards SET days=?,due=? WHERE id=?', (days, due, card_id))
+        if log.rowcount != 1 or card.rowcount != 1:
+            raise ValueError('无法保存复习进度')
+        receipt = _Receipt(db, _version(db), db.total_changes, revision, saved, round_state,
+                           (log.lastrowid, *entry), row[1], due, drill)
+    return delay_text(days, delay), receipt
+
+
+def undo_grade(db, receipt):
+    """Revert exactly one insertion, even for two identical answers in the same second."""
+    import rounds413
+    stale = '复习进度已变化，无法撤销本次评分'
+    if not can_undo(db, receipt) or db.in_transaction:
+        raise ValueError(stale)
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        if not can_undo(db, receipt):
+            raise ValueError(stale)
+        latest = db.execute("""SELECT rowid,card,at,grade,previous,days FROM reviews354
+                               ORDER BY rowid DESC LIMIT 1""").fetchone()
+        if latest is None or tuple(latest) != receipt.entry:
+            raise ValueError(stale)
+        rowid, card, _, _, previous, days = latest
+        changed = db.execute("""UPDATE cards SET days=?,due=? WHERE id=? AND days=? AND due=?""",
+                             (previous, receipt.old_due, card, days, receipt.new_due))
+        if changed.rowcount != 1:
+            raise ValueError(stale)
+        if db.execute('DELETE FROM reviews354 WHERE rowid=?', (rowid,)).rowcount != 1:
+            raise ValueError(stale)
+        if receipt.drill is not None:
+            drill = db.execute('DELETE FROM drills361 WHERE card=? AND day=?', (card, receipt.drill))
+            if drill.rowcount != 1:
+                raise ValueError(stale)
+        rounds413.restore_grade(db, receipt.saved, receipt.revision)
 
 
 def remove_card(db, card_id):

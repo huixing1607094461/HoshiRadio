@@ -173,7 +173,11 @@ class ReviewPage(QWidget):
         self.toggle = button('播放',self.toggle_clip)
         self.toggle.setToolTip('空格键暂停或继续')
         self.stop_button = button('停止',self.stop)
-        row(v,self.original,self.audio,self.toggle,self.stop_button)
+        self.undo_button = button('撤销评分',self.undo_grade,'ghost')
+        self.undo_button.setMaximumWidth(108)
+        self.undo_button.setToolTip('撤销本页最近一次评分，回到上一题重新作答  ·  Ctrl+Z')
+        self.clear_undo()
+        row(v,self.original,self.audio,self.toggle,self.stop_button,self.undo_button)
         self.study_box, study = panel(14,6)
         self.study_box.hide()
         middle.addWidget(self.study_box, 4)
@@ -335,6 +339,7 @@ class ReviewPage(QWidget):
     def leave(self):
         self.timer.stop()
         self.stop()
+        self.clear_undo()
         if self.db is not None:
             self.db.close()
             self.db = None
@@ -364,6 +369,8 @@ class ReviewPage(QWidget):
         self.chart.values = week
         self.chart.update()
         self.filter_rows(preferred=preferred)
+        if self.undo_receipt and not review.can_undo(self.db,self.undo_receipt):
+            self.clear_undo()
 
     def check_due(self):
         if self.db is None or self.host.archiving:
@@ -385,11 +392,14 @@ class ReviewPage(QWidget):
                 self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
 
     def practice_group(self, title, ids):
+        self.clear_undo()
         self.focus_group = (title,ids)
         self.mode = 0
         self.filter_rows()
 
     def choose_mode(self, mode):
+        if self.mode!=mode or self.focus_group:
+            self.clear_undo()
         self.focus_group = None
         if mode==review.STUDY and self.mode==mode:
             self.filters[mode][0].setChecked(True)
@@ -425,7 +435,7 @@ class ReviewPage(QWidget):
         self.stop()
         try:
             if self.card is None:
-                self.round_state = rounds.remember(self.db,self.round_state,index)
+                self.round_state = rounds.remember(self.db,self.round_state,index,undo=self.undo_receipt)
             self.display()
         except (sqlite3.Error,ValueError):
             self.round_error()
@@ -470,6 +480,10 @@ class ReviewPage(QWidget):
     def change_round(self, **changes):
         if self.mode!=review.STUDY or self.db is None or self.round_state is None:
             return
+        if not changes.get('next_round') and all(k not in changes or getattr(self.round_state,k)==changes[k]
+                                                for k in ('daily','size')):
+            return
+        self.clear_undo()
         self.study_card(int(time.time()),expected=self.round_state,**changes)
         if self.round_state is not None:
             self.setFocus()
@@ -478,6 +492,7 @@ class ReviewPage(QWidget):
     def round_error(self):
         # No stale answer or enabled grade buttons after a concurrent edit or I/O error.
         self.stop()
+        self.clear_undo()
         self.round_state = self.card = self.selected_id = self.mixed_choice = None
         self.ids = []
         self.completed = 0
@@ -492,7 +507,7 @@ class ReviewPage(QWidget):
 
     def study_card(self, now, **changes):
         try:
-            state = rounds.prepare(self.db,now,**changes)
+            state = rounds.prepare(self.db,now,undo=self.undo_receipt,**changes)
         except (sqlite3.Error,ValueError):
             self.round_error()
             return
@@ -565,7 +580,7 @@ class ReviewPage(QWidget):
             self.question = self.study_question(r)
             selected = self.question_type.currentIndex()
             mixed = self.question.kind if selected==review.MIXED else 0
-            self.round_state = rounds.remember(self.db,state,selected,mixed)
+            self.round_state = rounds.remember(self.db,state,selected,mixed,undo=self.undo_receipt)
             if self.question.kind:
                 title,hint = self.question.prompt,self.question.hint
             elif self.question_type.currentIndex():
@@ -732,7 +747,8 @@ class ReviewPage(QWidget):
         self.question = None
         if studying:
             self.study_prompt(r)
-        blind = bool(r and self.mode!=1 and (r['word'] or self.focus_group or self.mode in (3,review.STUDY)))
+        blind = bool(r and self.mode!=1 and (r['word'] or self.focus_group
+                     or self.mode in (3,review.STUDY) or r['id']==self.undone_card))
         self.hard_button.hide()
         self.memo_button.hide()
         self.answer.clear()
@@ -821,6 +837,8 @@ class ReviewPage(QWidget):
         r = self.card
         if not r or self.db is None:
             return
+        if r['id']==self.undone_card:
+            self.undone_card = None
         if self.reveal.hasFocus():
             self.setFocus()
         self.reveal.hide()
@@ -1005,20 +1023,72 @@ class ReviewPage(QWidget):
             r = self.card
             self.host.shelf.find_examples(r['base'] or r['word'] or r['line'])
 
+    def clear_undo(self):
+        self.undo_receipt = self.undo_filters = self.undone_card = None
+        self.undo_button.setEnabled(False)
+        self.undo_button.hide()
+
+    def undo_grade(self):
+        receipt = self.undo_receipt
+        if (receipt is None or self.db is None or self.host.archiving or self.host.current_page()!='review'
+                or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
+            return
+        filters = self.undo_filters
+        self.clear_undo()
+        try:
+            review.undo_grade(self.db,receipt)
+        except (sqlite3.Error,ValueError):
+            self.host.status.setText('无法撤销评分，请重新进入收藏页核对进度')
+            return
+        self.stop()
+        for button,_ in self.grades:
+            button.setEnabled(False)
+        state = receipt.round_state
+        if state is not None:
+            with QSignalBlocker(self.question_type):
+                self.question_type.setCurrentIndex(state.kind)
+            self.mixed_choice = (receipt.card,state.mixed) if state.mixed else None
+        else:
+            # Restore the original search and self-test scope, even if grading
+            # removed its last card. Re-answering a sentence also requires reveal.
+            with QSignalBlocker(self.search),QSignalBlocker(self.words_only):
+                self.search.setText(filters[0])
+                self.words_only.setChecked(filters[1])
+            if self.focus_group:
+                self.focus_group[1].add(receipt.card)
+            self.undone_card = receipt.card
+        try:
+            self.host.refresh_vocabulary()
+            self.refresh(receipt.card)
+            self.setFocus()
+            if self.selected_id==receipt.card:
+                self.host.status.setText('已撤销上次评分，揭晓后可重新评分')
+            else:
+                self.host.status.setText('已撤销上次评分，当前队列已更新')
+        except (sqlite3.Error,ValueError):
+            if state is not None:
+                self.round_error()
+            self.host.status.setText('已撤销评分，刷新失败，请重新进入收藏页')
+
     def grade(self, grade):
         if self.mode==1 or not self.card or self.db is None or not self.grades[grade][0].isEnabled():
             return
         studying = self.mode==review.STUDY
         following = None if studying else self.ids[(self.list.currentRow()+1)%len(self.ids)]
         try:
-            delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()),
-                                      round_state=self.round_state if studying else None)
+            delay,receipt = review.grade_with_undo(self.db,self.selected_id,grade,int(time.time()),
+                                                   round_state=self.round_state if studying else None)
         except (sqlite3.Error,ValueError):
+            self.clear_undo()
             if studying:
                 self.round_error()
             self.host.status.setText('复习进度保存失败，请重新进入收藏页')
             return
         try:
+            self.undo_receipt = receipt
+            self.undo_filters = (self.search.text(),self.words_only.isChecked()) if not studying else None
+            self.undo_button.setEnabled(True)
+            self.undo_button.show()
             for button,_ in self.grades:
                 button.setEnabled(False)
             self.mixed_choice = None
