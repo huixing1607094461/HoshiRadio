@@ -122,15 +122,25 @@ faster-whisper 1.2.1 的 `assets/silero_vad_v6.onnx` 也随包存在，独立于
 
 ### Windows 包的重点检查项
 
+以下为早期测试包的检查结果。新包另按实际文件复核。
+
 | 测试包所见 | 发布前处理 |
 | --- | --- |
 | `Qt6VirtualKeyboard.dll` 和 `qtvirtualkeyboardplugin.dll` 随包存在。[Qt Virtual Keyboard](https://doc.qt.io/qt-6/qtvirtualkeyboard-index.html)列明 GPLv3 或商业许可。 | 优先评估移除未使用的虚拟键盘模块和插件，并复测中日文输入、窗口和播放。若保留，需核实适用许可。其余模块按[Qt 的 LGPL 说明](https://www.qt.io/development/open-source-lgpl-obligations)等核对对应版本源码、署名和替换库的能力。包内商业许可说明文件不能证明已获商业授权。 |
 | PySide6、OpenCV、PyAV 分别带入 FFmpeg 组件。检查 PE 导入表发现 `av.libs` 下的 avcodec 直接引用 x264、x265。 | 分别记录构建参数、链接库、版本及来源，对照 [FFmpeg 许可说明](https://ffmpeg.org/legal.html)和 [x265 说明](https://x265.readthedocs.io/en/master/introduction.html)。不能仅凭 Python 包声明或 DLL 内的 LGPL 字符串确定整组许可。补齐相应源码与说明，或换用能确认分发条件的构建并复测音视频。 |
 | `gpu/cudnn64_9.dll` 与 `ctranslate2/cudnn64_9.dll` 的哈希不同。后者所在目录还含 `libiomp5md.dll`。 | 分别核查 [CUDA 条款](https://docs.nvidia.com/cuda/eula/index.html)、[cuBLAS](../notices/cuBLAS.txt)、[cuDNN](../notices/cuDNN.txt)及 Intel 运行库的实际版本、文件清单与再分发条件。不能确认时改为用户单独安装或构建无相关库的 CPU 包。资源脚本的 `--cpu` 只跳过 GPU 目录复制，打包配置仍收集 CTranslate2 动态库。 |
 
+### 4.0.2 内部包复核
+
+2026-12-29 用[候选包检查](构建与资源.md#候选包检查)复核内部 ZIP。对照 `542c9b6` 的公开文件和资源，并在 `31c6d6c` 的干净克隆复核。可信摘要为 `c038bf922f3518a8e8bde0026dbf7d55cf029f82db3b6f00174b99936a904f62`。559 个文件含 59 份 notices，两份 OCR 模型与清单一致。149 个 PE 映像均为 x64，主程序和 PYZ 合计 1,241 个入口及模块名。错误摘要被拒绝。
+
+- 本包未发现 cuDNN、独立 GPU 库、Kim 或转写权重。CTranslate2 仍导入 `libiomp5md.dll`，需核实 Intel 及系统运行库来源和声明。
+- Qt 虚拟键盘插件实际导入 `Qt6VirtualKeyboard.dll`。PyAV 的 avcodec 导入 x264 和 x265。Qt 多媒体也使用 FFmpeg，OpenCV 的视频组件包含 OpenH264 构建标记。须逐组核实适用条款、声明及源码。另核对专名词库与其余数据的许可范围。
+- 以上仅为本次内部包的静态证据。公开前须用最终提交重建、复查全包和动态依赖，完成全新系统和真实下载测试。
+
 ## 另行获取的模型
 
-3.6.5.2 测试包曾包含下表三组资源。[开发资源脚本](../scripts/resources.py)可从本地或网络补齐。4.0.1 [打包配置](../HoshiRadio.spec)只直接引用两份 OCR 权重。转写模型用[独立资源准备器](../src/resource_setup.py)从[固定修订](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/tree/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf)下载或本地导入。Kim 和可选 GPU 组件仅从已有目录导入。检查内部包时仍发现 CTranslate2 自带的 cuDNN，构建时还需限定 DLL 搜索路径，核实 VC 和 UCRT 来源。内部验收不代表已具备对外分发条件。
+3.6.5.2 测试包曾包含下表三组资源。[开发资源脚本](../scripts/resources.py)可从本地或网络补齐。4.0.1 [打包配置](../HoshiRadio.spec)只直接引用两份 OCR 权重。转写模型用[独立资源准备器](../src/resource_setup.py)从[固定修订](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/tree/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf)下载或本地导入。Kim 和可选 GPU 组件仅从已有目录导入。4.0.1 内部包曾含 CTranslate2 自带的 cuDNN，4.0.2 已限定 DLL 搜索路径并排除此文件，VC 和 UCRT 来源仍须核实。内部验收不代表已具备对外分发条件。
 
 | 文件 | 证据与待办 |
 | --- | --- |
