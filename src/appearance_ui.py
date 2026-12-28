@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, QSignalBlocker
-from PySide6.QtWidgets import QDialog, QFileDialog, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFileDialog, QGridLayout, QSlider, QTabWidget, QVBoxLayout
 
 from appearance import SlideLoader
 from appearance450 import MINUTES, Settings
@@ -16,8 +16,8 @@ class AppearanceDialog(QDialog):
         self.setAttribute(Qt.WA_DontShowOnScreen, w.testAttribute(Qt.WA_DontShowOnScreen))
         self.setWindowModality(Qt.WindowModal)
         self.setWindowTitle('外观')
-        self.setMinimumSize(570, 476)
-        self.resize(740, 530)
+        self.setMinimumSize(570, 506)
+        self.resize(740, 560)
         self.controller = controller
         self.loader = SlideLoader(self)
         self.loader.ready.connect(self.loaded)
@@ -52,13 +52,36 @@ class AppearanceDialog(QDialog):
         self.picker.currentIndexChanged.connect(self.pick)
         self.reset = button('恢复固定彩羽', self.restore)
         row(layout, self.choose, self.picker, self.reset).setStretch(1, 1)
-        info = label('只读取所选目录第一层的 JPG、PNG、WebP、BMP 图片。\n'
-                     '单张最多 32 MiB、3200 万像素。图片和目录信息仅在本机使用。', 'muted')
-        info.setWordWrap(True)
-        layout.addWidget(info)
-        controls, box = panel(10, 6)
+
+        self.tabs = QTabWidget()
+        self.tabs.setStyleSheet("""
+            QTabWidget::pane {border:none}
+            QTabBar::tab {padding:7px 16px;color:#515979;background:#eeeff8;border-radius:7px}
+            QTabBar::tab:selected {color:white;background:#534bc0}
+            QTabBar::tab:focus {border:1px solid #8273ef}
+        """)
+        self.rotation_tab()
+        self.effects_tab(controller.settings)
+        layout.addWidget(self.tabs)
+        self.message = label('')
+        self.message.setWordWrap(True)
+        self.cancel_btn = button('取消', self.reject)
+        self.apply_btn = button('应用', self.apply, 'go')
+        row(layout, self.message, self.cancel_btn, self.apply_btn).setStretch(0, 1)
+        for action in (self.choose, self.reset, self.next_btn, self.stop, self.reset_effects,
+                       self.cancel_btn, self.apply_btn):
+            action.setAutoDefault(False)
+            action.setMinimumHeight(36)
+
+        if controller.slide is not None or controller.failed:
+            self.loaded(controller.slide)
+        else:
+            self.restore()
+
+    def rotation_tab(self):
+        controls, box = panel(12, 8)
         controls.setStyleSheet('QComboBox:disabled {color:#858ba5;background:#f4f5fa}')
-        layout.addWidget(controls)
+        self.tabs.addTab(controls, '轮播')
         self.order = Choice()
         self.order.setAccessibleName('换图顺序')
         self.order.addItem('按文件名', False)
@@ -76,22 +99,71 @@ class AppearanceDialog(QDialog):
         self.rotation = label('', 'muted')
         self.rotation.setWordWrap(True)
         box.addWidget(self.rotation)
+        box.addStretch()
+        info = label('只读取所选目录第一层的 JPG、PNG、WebP、BMP 图片。\n'
+                     '单张最多 32 MiB、3200 万像素。图片和目录信息仅在本机使用。', 'muted')
+        info.setWordWrap(True)
+        box.addWidget(info)
         self.order.currentIndexChanged.connect(self.update_rotation)
         self.startup.toggled.connect(self.update_rotation)
         self.interval.currentIndexChanged.connect(self.update_rotation)
-        self.message = label('')
-        self.message.setWordWrap(True)
-        self.cancel_btn = button('取消', self.reject)
-        self.apply_btn = button('应用', self.apply, 'go')
-        row(layout, self.message, self.cancel_btn, self.apply_btn).setStretch(0, 1)
-        for action in (self.choose, self.reset, self.next_btn, self.stop, self.cancel_btn, self.apply_btn):
-            action.setAutoDefault(False)
-            action.setMinimumHeight(36)
 
-        if controller.slide is not None or controller.failed:
-            self.loaded(controller.slide)
-        else:
-            self.restore()
+    def effects_tab(self, settings):
+        controls, box = panel(12, 6)
+        self.tabs.addTab(controls, '可读性')
+        grid = QGridLayout()
+        grid.setColumnStretch(1, 1)
+        grid.setVerticalSpacing(2)
+        box.addLayout(grid)
+        self.brightness = QSlider(Qt.Horizontal)
+        self.mask = QSlider(Qt.Horizontal)
+        self.blur = QSlider(Qt.Horizontal)
+        self.readouts = []
+        for i, (slider, title, low, high, initial) in enumerate((
+                (self.brightness, '亮度', -50, 50, settings.brightness),
+                (self.mask, '额外遮罩', 0, 80, settings.mask),
+                (self.blur, '模糊', 0, 20, settings.blur))):
+            slider.setAccessibleName(title)
+            slider.setRange(low, high)
+            slider.setValue(initial)
+            slider.setMinimumHeight(26)
+            slider.valueChanged.connect(self.update_effects)
+            name = label(title)
+            name.setBuddy(slider)
+            value = label('', 'timecode')
+            value.setFixedWidth(58)
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            grid.addWidget(name, i, 0)
+            grid.addWidget(slider, i, 1)
+            grid.addWidget(value, i, 2)
+            self.readouts.append(value)
+        self.reset_effects = button('恢复可读性默认值', self.restore_effects)
+        help_text = label('只调整横幅背景。遮罩越深，白字越清晰。', 'muted')
+        help_text.setWordWrap(True)
+        row(box, help_text, self.reset_effects).setStretch(0, 1)
+
+    @property
+    def settings(self):
+        base = self.slide.settings if self.slide else Settings()
+        return replace(base, brightness=self.brightness.value(),
+                       mask=self.mask.value(), blur=self.blur.value())
+
+    def update_effects(self):
+        settings = self.settings
+        if self.slide is not None:
+            self.slide = replace(self.slide, settings=settings)
+        for field, text in zip(self.readouts, (str(settings.brightness), f'{settings.mask}%',
+                                              str(settings.blur))):
+            field.setText(text)
+        self.reset_effects.setEnabled(any((settings.brightness, settings.mask, settings.blur)))
+        if not self.loader.busy:
+            self.preview.set_background(self.slide.image if self.slide else None, settings)
+
+    def restore_effects(self):
+        for slider in (self.brightness, self.mask, self.blur):
+            with QSignalBlocker(slider):
+                slider.setValue(0)
+        self.update_effects()
 
     def choose_folder(self):
         folder = QFileDialog.getExistingDirectory(
@@ -160,7 +232,7 @@ class AppearanceDialog(QDialog):
 
     def loaded(self, slide):
         self.slide = slide
-        self.preview.set_background(slide.image if slide else None)
+        self.update_effects()
         self.apply_btn.setEnabled(slide is not None)
         if slide is None:
             self.update_rotation()
@@ -187,7 +259,7 @@ class AppearanceDialog(QDialog):
         self.interval.setCurrentIndex(0)
         self.update_rotation()
         self.set_picker('')
-        self.preview.set_background(None)
+        self.update_effects()
         self.state.setText('固定彩羽')
         self.message.setText('点「应用」后使用固定彩羽，保留本机图片。')
         self.apply_btn.setEnabled(True)
@@ -195,7 +267,7 @@ class AppearanceDialog(QDialog):
     def apply(self):
         if not self.apply_btn.isEnabled() or self.loader.busy:
             return
-        if self.controller.apply(self.slide):
+        if self.controller.apply(self.slide, self.settings):
             self.accept()
         else:
             self.message.setText('无法应用，原设置已保留。请重新选图或稍后重试。')

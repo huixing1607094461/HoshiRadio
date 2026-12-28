@@ -29,6 +29,9 @@ class Settings:
     shuffle: bool = False
     startup: bool = False
     minutes: int = 0
+    brightness: int = 0
+    mask: int = 0
+    blur: int = 0
 
 
 @dataclass(frozen=True)
@@ -77,12 +80,18 @@ def _check(settings, *, preview=False):
     if (not isinstance(settings, Settings) or not isinstance(settings.folder, str)
             or not isinstance(settings.name, str) or type(settings.shuffle) is not bool
             or type(settings.startup) is not bool or type(settings.minutes) is not int
-            or settings.minutes not in MINUTES):
+            or settings.minutes not in MINUTES or type(settings.brightness) is not int
+            or not -50 <= settings.brightness <= 50 or type(settings.mask) is not int
+            or not 0 <= settings.mask <= 80 or type(settings.blur) is not int
+            or not 0 <= settings.blur <= 20):
         raise ValueError(_INVALID)
-    if preview or settings != Settings():
-        _local(Path(settings.folder))
-        if (settings.name or not preview) and not _supported(settings.name):
+    if not settings.folder:
+        if preview or settings.name or settings.shuffle or settings.startup or settings.minutes:
             raise ValueError(_INVALID)
+        return
+    _local(Path(settings.folder))
+    if (settings.name or not preview) and not _supported(settings.name):
+        raise ValueError(_INVALID)
 
 
 def _info(path):
@@ -157,8 +166,9 @@ def load(home):
             return Settings()
         version = obj.pop('v', None)
         original = {'folder', 'name'}
+        rotation = original | {'shuffle', 'startup', 'minutes'}
         if (type(version) is not int or version != 1
-                or set(obj) not in (original, original | {'shuffle', 'startup', 'minutes'})):
+                or set(obj) not in (original, rotation, rotation | {'brightness', 'mask', 'blur'})):
             return Settings()
         settings = Settings(**obj)
         _check(settings)

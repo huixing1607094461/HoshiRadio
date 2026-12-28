@@ -261,20 +261,80 @@ def draw_background(p, image, w, h):
     p.fillRect(bounds,shade)
 
 
+def _title_shade(w, left, right):
+    shade = QLinearGradient(w * .65, 0, w, 0)
+    shade.setColorAt(0, left)
+    shade.setColorAt(1, right)
+    return shade
+
+
 class Landscape(QLabel):
     def __init__(self, palette=0, wide=False):
         super().__init__()
         self.palette=palette
         self.wide=wide
         self.background=None
+        self.effects=(0, 0, 0)
         self.pix=None
         self.setMinimumWidth(0)
 
-    def set_background(self, image):
+    def set_background(self, image, settings=None):
         if self.wide:
             self.background = image
+            self.effects = ((settings.brightness, settings.mask, settings.blur)
+                            if settings is not None else (0, 0, 0))
             self.pix = None
             self.update()
+
+    def _art(self, p, w, h):
+        image = self.background
+        if image is not None:
+            # Crop at the source to keep even a one-pixel panorama within the banner.
+            scale = min(image.width() / w, image.height() / h)
+            a, b = max(1, w * scale), max(1, h * scale)
+            source = QRectF((image.width() - a) / 2, (image.height() - b) / 2, a, b)
+            bounds = QRectF(0, 0, w, h)
+            p.fillRect(bounds, QColor('#191938'))
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(bounds, image, source)
+        elif not feather_background().isNull():
+            draw_background(p, feather_background(), w, h)
+        else:
+            p.save()
+            p.scale(w / 1200, h / 280)
+            scene(p, self.palette, True)
+            p.restore()
+
+    def _banner(self, p, w, h):
+        brightness, mask, blur = self.effects
+        bounds = QRectF(0, 0, w, h)
+        if blur:
+            # Soften only the visible artwork, at most 16 MiB before downsampling.
+            layer = QImage(min(w, 2048), min(h, 2048), QImage.Format_RGB32)
+            layer.fill(QColor('#191938'))
+            with QPainter(layer) as painter:
+                painter.setRenderHint(QPainter.Antialiasing)
+                painter.scale(layer.width() / w, layer.height() / h)
+                self._art(painter, w, h)
+            small = layer.scaled(max(1, layer.width() // (blur + 1)),
+                                 max(1, layer.height() // (blur + 1)),
+                                 Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(bounds, small)
+        else:
+            self._art(p, w, h)
+        if brightness:
+            alpha = round(abs(brightness) * 255 / 100)
+            tone = 255 if brightness > 0 else 0
+            color = QColor(tone, tone, tone, alpha)
+            if brightness > 0 and self.background is None:
+                p.fillRect(bounds, _title_shade(w, QColor(255, 255, 255, alpha // 4), color))
+            else:
+                p.fillRect(bounds, color)
+        if self.background is not None:
+            p.fillRect(bounds, _title_shade(w, QColor(12, 14, 42, 186), QColor(12, 14, 42, 144)))
+        if mask:
+            p.fillRect(bounds, QColor(0, 0, 0, round(mask * 255 / 100)))
 
     def paintEvent(self, event):
         ratio=self.devicePixelRatioF()
@@ -295,19 +355,8 @@ class Landscape(QLabel):
                 factor=max(w/photo.width(),h/photo.height())
                 a,b=photo.width()*factor,photo.height()*factor
                 p.drawImage(QRectF((w-a)/2,(h-b)/2,a,b),photo)
-            elif self.wide and self.background is not None:
-                image = self.background
-                p.setRenderHint(QPainter.SmoothPixmapTransform)
-                factor = max(w/image.width(), h/image.height())
-                a, b = image.width()*factor, image.height()*factor
-                p.fillRect(QRectF(0,0,w,h), QColor('#191938'))
-                p.drawImage(QRectF((w-a)/2,(h-b)/2,a,b), image)
-                p.fillRect(QRectF(0,0,w,h), QColor(12, 14, 42, 144))
-            elif self.wide and not feather_background().isNull():
-                draw_background(p,feather_background(),w,h)
             elif self.wide:
-                p.scale(w/1200,h/280)
-                scene(p,self.palette,True)
+                self._banner(p, w, h)
             else:
                 scale=h/280
                 p.translate(w/2-280*scale,0)

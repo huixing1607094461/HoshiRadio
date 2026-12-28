@@ -72,6 +72,8 @@ class Appearance(QObject):
         if self.settings.folder:
             w.appearance_btn.setEnabled(False)
             self.loader.request(self.settings, advance=self.settings.startup)
+        else:
+            self._render(None)
 
     def _current(self):
         return not self.closed and not self.host.retired and self.home == self.host.study_home
@@ -120,13 +122,16 @@ class Appearance(QObject):
     def _render(self, slide):
         self.slide = slide
         for banner in self.banners:
-            banner.set_background(slide.image if slide else None)
+            banner.set_background(slide.image if slide else None, self.settings)
 
-    def apply(self, slide):
+    def apply(self, slide, settings=None):
         if (not self._current() or self.host.account_page.frozen or self.host.archiving
                 or self.loader.busy or slide is not None and not files.valid(slide)):
             return False
-        settings = slide.settings if slide else files.Settings()
+        if settings is None:
+            settings = slide.settings if slide else files.Settings()
+        if (slide and slide.settings != settings) or (slide is None and settings.folder):
+            return False
         try:
             files.save(self.home, settings)
         except (OSError, ValueError):
