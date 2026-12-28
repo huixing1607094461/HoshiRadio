@@ -19,6 +19,7 @@ from design import panel, label, button, row, Choice, Check, Percent
 from twilight import Landscape, icon, IRIS
 from examples352 import STATES, learning_state, lines
 from word_forms import forms
+import difficult415 as difficult
 import review354 as review
 import rounds413 as rounds
 import sentences
@@ -70,6 +71,8 @@ class ReviewPage(QWidget):
         self.host = host
         self.db = self.card = None
         self.focus_group = None
+        self.difficult_practice = None
+        self.difficult_words = {}
         self.selected_id = None
         self.tokenizer = None
         self.rows = self.ids = []
@@ -217,7 +220,12 @@ class ReviewPage(QWidget):
         self.words_only = Check('只练单词')
         self.words_only.setToolTip('只看已到期的单词和表达，按日语词面回忆意思')
         self.words_only.toggled.connect(self.filter_rows)
-        row(v,self.heading,self.search,self.words_only).setStretch(1,1)
+        self.difficult_only = Check('只看常忘词')
+        self.difficult_only.setToolTip('同一原形最近 5 次评分中至少 2 次低分，且最近 2 次仍有低分')
+        self.difficult_only.toggled.connect(self.filter_rows)
+        self.back_to_book = button('返回生词本',lambda:self.choose_mode(1),'ghost')
+        self.back_to_book.setToolTip('返回后不能再撤销本次评分')
+        row(v,self.heading,self.search,self.words_only,self.difficult_only,self.back_to_book).setStretch(1,1)
         self.list = QListWidget()
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
@@ -270,9 +278,11 @@ class ReviewPage(QWidget):
         prompt.addStretch()
         v.addWidget(self.reveal,1)
         self.examples = button('查真实例句',self.find_examples,'ghost')
+        self.practice_button = button('练这一句',self.practice_current,'go')
+        self.practice_button.setToolTip('单独复练这张收藏卡，评分会更新这张卡的原有排期')
         self.enqueue = button('加入今日复习',self.add_today,'ghost')
         self.delete = button('移除',self.remove,'ghost')
-        row(v,self.examples,self.enqueue,None,self.delete,gap=3)
+        row(v,self.practice_button,self.examples,self.enqueue,None,self.delete,gap=3)
         self.assess = label('本句记得怎么样？','head')
         v.addWidget(self.assess)
         self.grades = [None]*len(review.GRADES)
@@ -297,6 +307,7 @@ class ReviewPage(QWidget):
 
     def enter(self):
         self.focus_group = None
+        self.difficult_practice = None
         self.mode = review.STUDY
         self.search.clear()
         if self.db is None:
@@ -350,6 +361,8 @@ class ReviewPage(QWidget):
     def refresh(self, preferred=None):
         self.rows = review.entries(self.db)
         self.groups = review.groups(self.rows)
+        self.difficult_words = difficult.select(self.db,self.rows)
+        self.difficult_only.setText(f'只看常忘词 {len(self.difficult_words)}')
         self.by_id = {r['id']:r for r in self.rows}
         now = int(time.time())
         self.due_count = sum(r['due']<=now for r in self.rows)
@@ -391,13 +404,26 @@ class ReviewPage(QWidget):
                     self.round_error()
                 self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
 
-    def practice_group(self, title, ids):
+    def practice_current(self):
+        if self.mode!=1 or self.db is None or not self.card or difficult.key(self.card) not in self.difficult_words:
+            return
+        self.practice_group('常忘词复练',{self.selected_id},difficult_id=self.selected_id)
+        self.setFocus()
+        self.host.status.setText('回车揭晓，按 1–4 为这张原卡评分')
+
+    def practice_group(self, title, ids, *, difficult_id=None):
         self.clear_undo()
+        self.difficult_practice = difficult_id
         self.focus_group = (title,ids)
         self.mode = 0
-        self.filter_rows()
+        if self.search.text():
+            self.search.clear()  # textChanged rebuilds the list in the new scope.
+        else:
+            self.filter_rows()
 
     def choose_mode(self, mode):
+        preferred = self.difficult_practice if mode==1 else None
+        self.difficult_practice = None
         if self.mode!=mode or self.focus_group:
             self.clear_undo()
         self.focus_group = None
@@ -408,7 +434,7 @@ class ReviewPage(QWidget):
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
-        self.filter_rows()
+        self.filter_rows(preferred=preferred)
         if mode==review.STUDY:
             self.setFocus()
             self.host.status.setText(self.study_shortcuts())
@@ -603,6 +629,10 @@ class ReviewPage(QWidget):
     def filter_rows(self, *_, preferred=None):
         if self.db is None:
             return
+        self.difficult_only.setVisible(self.mode==1)
+        self.back_to_book.setVisible(self.difficult_practice is not None)
+        self.search.setVisible(self.difficult_practice is None)
+        only_difficult = self.mode==1 and self.difficult_only.isChecked()
         self.words_only.setVisible(self.mode==3)
         only_words = self.mode==3 and self.words_only.isChecked()
         for i,(btn,count) in enumerate(self.filters):
@@ -630,9 +660,13 @@ class ReviewPage(QWidget):
         if self.mode in (0,1) and not self.focus_group:
             if query:
                 rows = list(review.matches(rows,0,query,now))
-            self.scenes = review.groups(rows) if query else self.groups
+            if only_difficult:
+                matches = review.groups(r for r in rows if difficult.key(r) in self.difficult_words)
+                self.scenes = {key:matches[key] for key in self.difficult_words if key in matches}
+            else:
+                self.scenes = review.groups(rows) if query else self.groups
             if self.mode==1:
-                rows = (preferred_row if preferred_row in group else group[0] for group in self.scenes.values())
+                rows = (self.book_choice(key,group,preferred_row) for key,group in self.scenes.items())
         else:
             rows = review.matches(rows,self.mode,query,now,only_words)
         for i,r in enumerate(rows):
@@ -666,10 +700,17 @@ class ReviewPage(QWidget):
             self.list.setCurrentRow(index)
         else:
             text = '没有匹配的收藏' if self.search.text().strip() else '暂时没有这一类卡片'
-            if self.focus_group and not self.focus_group[1]:
+            if self.difficult_practice is not None:
+                text = '本句复练已结束。'
+                text += f'还有 {len(self.difficult_words)} 个常忘词。' if self.difficult_words else '暂无常忘词。'
+                if self.undo_receipt:
+                    text += '可撤销评分后重练，或返回生词本。'
+            elif self.focus_group and not self.focus_group[1]:
                 text = '本轮已完成，回首页查看今日小结'
             elif not self.rows:
                 text = '在精听室收藏单词或句子，回到这里复习。'
+            elif only_difficult:
+                text = '没有匹配的常忘词' if query.strip() else '暂无常忘词。'+self.difficult_only.toolTip()+'时会列在这里。'
             elif self.mode==review.HARD and not self.search.text().strip():
                 text = '可在精听室选中单句或选段，点「标难」加入。'
             elif self.mode==3 and not self.search.text().strip():
@@ -682,9 +723,22 @@ class ReviewPage(QWidget):
             self.selected_id = self.card = None
             self.display()
 
+    def book_choice(self, key, group, preferred):
+        if preferred in group:
+            return preferred
+        info = self.difficult_words.get(key)
+        if info:
+            for card in info.low_cards:
+                if self.by_id.get(card) in group:
+                    return self.by_id[card]
+        return group[0]
+
     def book_item(self, index, r):
         count = len(self.scenes[review.key(r)])
         text = f"{r['base'] or r['word']}    ·    {count} 句"
+        info = self.difficult_words.get(difficult.key(r))
+        if info:
+            text += f'    ·    低分 {info.lows}/{info.attempts}'
         if r['meaning']:
             text += '    ·    '+r['meaning']
         item = self.list.item(index)
@@ -751,6 +805,7 @@ class ReviewPage(QWidget):
                      or self.mode in (3,review.STUDY) or r['id']==self.undone_card))
         self.hard_button.hide()
         self.memo_button.hide()
+        self.practice_button.hide()
         self.answer.clear()
         self.answer.setVisible(not blind)
         for action in (self.examples,self.enqueue,self.delete):
@@ -911,9 +966,36 @@ class ReviewPage(QWidget):
             if kind!=1:
                 body += paragraph(meaning)
             if self.mode==1:
-                phrase = review.collocation(r,self.tokenizer or self.host.tokenizer)
-                if phrase:
-                    body += heading('句中搭配')+paragraph(phrase)
+                tokenizer = self.tokenizer or self.host.tokenizer
+                problem = self.difficult_words.get(difficult.key(r))
+                if problem:
+                    self.practice_button.show()
+                    notes = difficult.detail(r,self.rows,tokenizer)
+                    body += heading(f'常忘词  ·  最近 {problem.attempts} 次，低分 {problem.lows} 次')
+                    body += paragraph('最近 2 次仍有「忘记了」或「有点难」','#6b718f',13)
+                    body += heading('句中搭配')+paragraph(notes.phrase or '暂无可靠搭配')
+                    body += heading('记忆提示')+paragraph(notes.hint)
+                    body += heading('易混对照')+paragraph(notes.reason)
+                    other = notes.other
+                    if other is not None:
+                        body += paragraph('  ·  '.join(other[k] for k in ('word','kana','meaning') if other[k]))
+                        source = self.program(other)
+                        if other['lesson']!='manual':
+                            at = int(other['a'])
+                            source += f'  ·  {at//60:02d}:{at%60:02d}'
+                        line = other['line'] or ''
+                        if line.strip():
+                            start = max(0,min(line.find(other['word'])-24,len(line)-72))
+                            excerpt = ('…' if start else '')+line[start:start+72]
+                            if start+72<len(line):
+                                excerpt += '…'
+                            body += paragraph('对照原句  ·  '+source,'#6b718f',13)+paragraph(excerpt)
+                        else:
+                            body += paragraph(source,'#6b718f',13)
+                else:
+                    phrase = review.collocation(r,tokenizer)
+                    if phrase:
+                        body += heading('句中搭配')+paragraph(phrase)
                 body += heading('收藏原句  ·  '+self.source.text())
             else:
                 body += heading('收藏原句')
