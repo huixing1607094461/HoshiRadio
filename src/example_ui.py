@@ -17,6 +17,7 @@ from design import button, label, panel, row, Choice, Check
 from examples352 import SCOPES, search, clip, norm, validate
 from knowledge430 import Index
 from knowledge433 import Catalog
+import knowledge434
 from twilight import icon, IRIS
 
 
@@ -110,6 +111,35 @@ def snippet(hit):
     return detail or hit.zh or hit.extra or '暂无中文'
 
 
+def hit_html(hit):
+    source = origin(hit)
+    tags = [hit.category]
+    if hit.relation and not hit.reason.startswith(hit.relation):
+        tags.append(hit.relation)
+    if hit.category in ANNOTATIONS:
+        tags.append(hit.extra)
+    elif not hit.card and not hit.relation.startswith(hit.kind):
+        tags.append(hit.kind)
+    tags.append(source)
+    chunks = [f'<b style="color:#6455bf">{escape(hit.entry["display_title"])}</b>',
+              '<p style="color:#6055b2">' + escape('  ·  '.join(dict.fromkeys(filter(None, tags)))) + '</p>']
+    if hit.reason:
+        chunks.append('<p style="color:#6055b2;white-space:pre-wrap">'+marked(hit.reason, hit.match)+'</p>')
+    if hit.extra and hit.extra != hit.reason and hit.category not in ANNOTATIONS:
+        chunks.append('<p style="color:#6055b2">'+marked(hit.extra, hit.match)+'</p>')
+    if hit.before:
+        chunks.append('<p style="color:#787e9d">前句　'+escape(hit.before)+'</p>')
+    chunks.append('<p style="font-size:20px;color:#242442;font-weight:600">'+marked(hit.text, hit.match)+'</p>')
+    if hit.zh:
+        chunks.append('<p style="font-size:16px;color:#555d7d">'+marked(hit.zh, hit.match)+'</p>')
+    if hit.after:
+        chunks.append('<p style="color:#787e9d">后句　'+escape(hit.after)+'</p>')
+    if hit.note:
+        title = hit.category if hit.category in ANNOTATIONS else '已保存的讲解'
+        chunks.append(f'<p><b>{title}</b></p>'+marked(hit.note, hit.match))
+    return ''.join(chunks)
+
+
 class ExampleDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index):
         return QSize(180, 94)
@@ -146,6 +176,9 @@ class ExampleDelegate(QStyledItemDelegate):
 class ExampleRoom:
     def build_search(self):
         self.search_index = Index(self.home)
+        self.indexed.connect(self.index_update)
+        self.rebuilding = False
+        self.comparison = None
         self.search_db = None
         self.term_rows = self.catalog = None
         self.search_page = QWidget()
@@ -159,8 +192,15 @@ class ExampleRoom:
         self.message.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.stop_btn = button('停止搜索', lambda: self.stopped_search(keep=True), 'ghost')
         self.stop_btn.hide()
+        self.compare_btn = button('跨节目对照', self.compare, 'ghost')
+        self.compare_btn.setToolTip('在全部节目中查同一个表达，选择左侧台词，再对照另一期节目。')
+        self.clear_index_btn = button('清除索引', self.clear_index, 'ghost')
+        self.clear_index_btn.setToolTip('只清除本窗口的内存索引。下次检索自动按需建立，学习资料不变。')
+        self.rebuild_btn = button('重建索引', self.rebuild_index, 'ghost')
+        self.rebuild_btn.setToolTip('重新读取本学习库所有节目的台词和校正，完成后可重新搜索。')
         row(box, label('搜台词', 'title'), label('本地搜索', 'tag'),
-            self.message, self.stop_btn).setStretch(2, 1)
+            self.message, self.stop_btn, self.compare_btn, self.clear_index_btn,
+            self.rebuild_btn).setStretch(2, 1)
         self.text = QLineEdit()
         self.text.setClearButtonEnabled(True)
         self.text.addAction(icon('search', IRIS), QLineEdit.LeadingPosition)
@@ -310,11 +350,17 @@ class ExampleRoom:
 
     def stopped_search(self, *, keep=False, keep_entity=False):
         # Queued result batches may already be on the GUI thread's event queue.
+        if self.comparison is not None:
+            self.comparison.reject()
         running = not self.stop_btn.isHidden()
+        rebuilding = self.rebuilding
         self.run_id += 1
         self.stopped.set()
         self.stop_preview()
         self.stop_btn.hide()
+        self.stop_btn.setText('停止搜索')
+        self.rebuilding = False
+        self.rebuild_btn.setEnabled(True)
         if not keep:
             if not keep_entity:
                 self.set_entities()
@@ -325,9 +371,78 @@ class ExampleRoom:
             self.detail(-1)
             self.empty_hits.setText('还没有搜索结果')
             self.message.setText('按回车或点击「搜索」查看当前条件的结果。')
+        elif rebuilding:
+            self.message.setText('已停止重建，原索引仍可用。')
+            self.empty_hits.setText('可按回车重新检索')
         elif running:
             self.message.setText(f'已停止搜索，保留 {len(self.result_set)} 条结果。')
             self.empty_hits.setText('已停止搜索')
+
+    def search_active(self):
+        w = self.host
+        return (not w.retired and not w.archiving and not w.account_page.frozen
+                and w.current_page() == 'search' and w.study_home == self.home)
+
+    def clear_index(self):
+        if not self.search_active():
+            return
+        self.stopped_search(keep_entity=True)
+        self.term_rows = self.catalog = None
+        self.search_index.clear()
+        self.message.setText('已清除内存索引，学习资料不变。再次搜索时会自动建立。')
+
+    def rebuild_index(self):
+        if self.rebuilding or not self.search_active():
+            return
+        self.stopped_search(keep_entity=True)
+        self.stopped = threading.Event()
+        self.search_db = self.host.db_path
+        self.rebuilding = True
+        self.rebuild_btn.setEnabled(False)
+        self.stop_btn.setText('停止重建')
+        self.stop_btn.show()
+        self.empty_hits.setText('正在整理本库全部节目…')
+        self.message.setText('正在扫描本地课程…')
+        args = (self.run_id, self.search_index, self.stopped)
+        try:
+            threading.Thread(target=self.build_index, args=args, daemon=True).start()
+        except RuntimeError:
+            self.index_update(self.run_id, self.search_index, -1, 0, None)
+
+    def build_index(self, seq, old, stop):
+        def send(done, total, report=None):
+            if not stop.is_set():
+                try:
+                    self.indexed.emit(seq, old, done, total, report)
+                except RuntimeError:
+                    if not stop.is_set():
+                        raise
+        try:
+            report = knowledge434.rebuild(old.home, stop, send)
+        except Exception:
+            report = None
+        send(-1, 0, report)
+
+    def index_update(self, seq, old, done, total, report):
+        if (not self.rebuilding or seq != self.run_id or self.stopped.is_set()
+                or old is not self.search_index or not self.search_active()
+                or self.host.db_path != self.search_db):
+            return
+        if done >= 0:
+            self.message.setText(f'正在重建索引　{done} / {total}')
+            return
+        self.stopped_search(keep_entity=True)
+        if not report or report.index.home != self.home or (report.skipped and not report.count):
+            self.message.setText('未能重建，已保留原索引。请检查课程缓存后再试。')
+            return
+        self.search_index = report.index
+        self.term_rows = self.catalog = None
+        old.clear()
+        summary = f'已重建 {report.count} 份课程索引，共 {report.lines} 句。'
+        if report.skipped:
+            summary += f'跳过 {report.skipped} 份异常缓存。'
+        self.message.setText(summary)
+        self.empty_hits.setText('索引已更新，按回车重新搜索。')
 
     def search(self):
         if self.host.retired or self.host.archiving or self.host.current_page() != 'search':
@@ -462,31 +577,7 @@ class ExampleRoom:
         at = stamp(hit.start) if hit.end > hit.start else ''
         self.location.setText('   ·   '.join(filter(None, (at, sentence_range(hit)))))
         source = origin(hit)
-        tags = [hit.category]
-        if hit.relation and not hit.reason.startswith(hit.relation):
-            tags.append(hit.relation)
-        if hit.category in ANNOTATIONS:
-            tags.append(hit.extra)
-        elif not hit.card and not hit.relation.startswith(hit.kind):
-            tags.append(hit.kind)
-        tags.append(source)
-        chunks = [f'<b style="color:#6455bf">{escape(hit.entry["display_title"])}</b>',
-                  '<p style="color:#6055b2">' + escape('  ·  '.join(dict.fromkeys(filter(None, tags)))) + '</p>']
-        if hit.reason:
-            chunks.append('<p style="color:#6055b2;white-space:pre-wrap">'+marked(hit.reason, hit.match)+'</p>')
-        if hit.extra and hit.extra != hit.reason and hit.category not in ANNOTATIONS:
-            chunks.append('<p style="color:#6055b2">'+marked(hit.extra, hit.match)+'</p>')
-        if hit.before:
-            chunks.append('<p style="color:#787e9d">前句　'+escape(hit.before)+'</p>')
-        chunks.append('<p style="font-size:20px;color:#242442;font-weight:600">'+marked(hit.text, hit.match)+'</p>')
-        if hit.zh:
-            chunks.append('<p style="font-size:16px;color:#555d7d">'+marked(hit.zh, hit.match)+'</p>')
-        if hit.after:
-            chunks.append('<p style="color:#787e9d">后句　'+escape(hit.after)+'</p>')
-        if hit.note:
-            title = hit.category if hit.category in ANNOTATIONS else '已保存的讲解'
-            chunks.append(f'<p><b>{title}</b></p>'+marked(hit.note, hit.match))
-        self.context_view.setHtml(''.join(chunks))
+        self.context_view.setHtml(hit_html(hit))
         if hit.category in ANNOTATIONS and hit.index < 0:
             self.preview_status.setText(f'{source}  ·  需复核，原文或范围已变化，暂时无法定位。')
         else:
@@ -510,6 +601,34 @@ class ExampleRoom:
             self.hits.setCurrentRow(i)
             self.preview()
 
+    def compare(self):
+        from compare_ui import Compare
+        if self.comparison is not None or not self.search_active() or self.rebuilding:
+            return
+        left = self.selected_hit()
+        if not left or not self.text.text().strip():
+            self.message.setText('先在全部节目里搜索一个表达，选中一条结果。')
+            return
+        choices = knowledge434.alternatives(left, self.result_set)
+        if not choices:
+            self.message.setText('需要两期可定位的结果。请选「全部节目」，换个关键词或选择其他台词。')
+            return
+        self.stop_preview()
+        dialog = self.comparison = Compare(self, left, choices)
+
+        def finished():
+            if self.comparison is dialog:
+                self.comparison = None
+                self.stop_preview()
+            dialog.deleteLater()
+
+        dialog.finished.connect(finished)
+        dialog.open()
+
+    def current_result(self, hit):
+        return (self.search_active() and self.search_db == self.host.db_path
+                and any(hit is item for item in self.result_set))
+
     def preview(self):
         hit = self.selected_hit()
         if not hit or not hit.sound:
@@ -517,8 +636,15 @@ class ExampleRoom:
         if self.sample.isPlaying():
             self.stop_preview()
             return
+        self.preview_hit(hit)
+
+    def preview_hit(self, hit):
+        if not hit.sound or not self.current_result(hit):
+            return False
         self.stop_preview()
         try:
+            if self.comparison is not None:
+                validate(hit, self.host.db_path, location=True)
             self.buffer.setData(clip(hit, self.host.db_path))
             if not self.buffer.open(QIODevice.ReadOnly):
                 raise ValueError()
@@ -526,9 +652,11 @@ class ExampleRoom:
             self.speaker.setMuted(self.host.audio.isMuted())
             self.sample.setSourceDevice(self.buffer, QUrl('sample.wav'))
             self.sample.play()
-        except (OSError, EOFError, wave.Error, sqlite3.Error, ValueError):
+            return True
+        except (OSError, EOFError, wave.Error, sqlite3.Error, ValueError, TypeError, AttributeError):
             self.stop_preview()
             self.preview_status.setText('无法试听，资料或音频可能已变化，请重新搜索。')
+            return False
 
     def preview_error(self, *_):
         if not self.sample.source().isEmpty() and self.sample.error() != QMediaPlayer.NoError:
@@ -542,10 +670,19 @@ class ExampleRoom:
         if hit.index < 0:
             self.preview()
             return
+        self.open_hit(hit)
+
+    def open_hit(self, hit):
+        if hit.index < 0 or not self.current_result(hit):
+            return False
         self.stop_preview()
         try:
             validate(hit, self.host.db_path, location=True)
         except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
             self.preview_status.setText('台词或记录已变化，请重新搜索。')
-            return
+            return False
         self.host.open_entry(hit.entry, hit if hit.category in ANNOTATIONS else hit.index)
+        if self.host.current_page() != 'studio':
+            self.preview_status.setText('未切换节目。请检查当前任务或未保存的文字。')
+            return False
+        return True

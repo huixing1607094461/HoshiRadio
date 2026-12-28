@@ -26,6 +26,7 @@ class Library(ExampleRoom, QWidget):
     resolved = Signal(object, str)
     images = Signal(int, object, QImage)
     results = Signal(int, object, str)
+    indexed = Signal(int, object, int, int, object)
 
     def __init__(self, host, home):
         super().__init__()
