@@ -277,7 +277,7 @@ class Workspace(StudioLayout):
         if dialog is not None and dialog.background and state==QMediaPlayer.PlayingState:
             dialog.stop()
 
-    def switch(self,page):
+    def switch(self,page,*,review_card=None):
         if self.retired or self.account_page.frozen:
             return
         if (self.downloading or self.processing or self.analyzing) and page not in ('studio','review'):
@@ -315,8 +315,9 @@ class Workspace(StudioLayout):
                 self.status.setText('拖入本地文件，或在上方粘贴视频链接')
         if page=='review':
             try:
-                self.collection.enter()
-                self.status.setText(self.collection.study_shortcuts())
+                self.collection.enter(review_card)
+                self.status.setText(self.collection.study_shortcuts() if review_card is None
+                                    else '已定位到原卡，双击回听或按空格播放。')
             except (sqlite3.Error,OSError,ValueError):
                 self.collection.leave()
                 self.nav['review'].setChecked(False)

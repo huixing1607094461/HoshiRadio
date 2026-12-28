@@ -313,10 +313,11 @@ class ReviewPage(QWidget):
             column.addWidget(delay)
             self.grades[i] = (b,delay)
 
-    def enter(self):
+    def enter(self, review_card=None):
         self.focus_group = None
         self.difficult_practice = None
-        self.mode = review.STUDY
+        # Opening a single statistic should not prepare or modify a study round.
+        self.mode = review.STUDY if review_card is None else 0
         self.search.clear()
         if self.db is None:
             self.db = self.host.connect_cards()
@@ -351,7 +352,7 @@ class ReviewPage(QWidget):
         if active:
             self.lessons[active.name] = dict(self.host.info,folder=active)
         self.learned.setText(f'已学台词  {learned} 句')
-        self.refresh(self.selected_id)
+        self.refresh(self.selected_id if review_card is None else review_card)
         self.timer.start()
         self.setFocus()
 

@@ -1,10 +1,14 @@
 """Study days and monthly activity in the current learning library."""
 import sqlite3
+import threading
 
-from PySide6.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import QDateEdit, QDialog, QHBoxLayout, QTabWidget, QVBoxLayout
 
 import today
+import listening423
+import trends442
+from trends_ui import Trends
 from heat441 import month_bounds
 from heat_ui import HeatCalendar
 from design import Arrows, button, label, panel, row
@@ -41,6 +45,8 @@ class _StudyDate(Arrows, QDateEdit):
 
 
 class StudyStats(QDialog):
+    loaded = Signal(object, object)
+
     def __init__(self, w):
         super().__init__(w)
         self.setAttribute(Qt.WA_DontShowOnScreen, w.testAttribute(Qt.WA_DontShowOnScreen))
@@ -94,6 +100,11 @@ class StudyStats(QDialog):
         self.heat = HeatCalendar()
         self.heat.chosen.connect(lambda day: self.day.setDate(QDate(day.year, day.month, day.day)))
         box.addWidget(self.heat, 1)
+        self.trends = Trends()
+        self.tabs.addTab(self.trends, '趋势与弱项')
+        self.trends.jump.connect(self.open_target)
+        self.task = None
+        self.loaded.connect(self.show_result, Qt.QueuedConnection)
         info, body = panel(16, 9)
         self.tabs.addTab(info, '统计说明')
         body.addWidget(label('这些数字怎么算？', 'head'))
@@ -122,7 +133,77 @@ class StudyStats(QDialog):
         self.timer.timeout.connect(self.check_date)
         self.timer.start(1000)
         self.finished.connect(self.timer.stop)
+        self.finished.connect(self.stop_load)
+        self.tabs.currentChanged.connect(self.refresh)
         self.refresh()
+
+    def stop_load(self):
+        if self.task is not None:
+            self.task.set()
+            self.task = None
+
+    def start_load(self, day):
+        self.trends.clear('正在读取近七天的练习…')
+        self.task = cancel = threading.Event()
+        home, path, signal = self.home, self.db_path, self.loaded
+        def load():
+            try:
+                result = trends442.summary(home, day, db_path=path, cancel=cancel)
+            except Exception:
+                result = None
+            if not cancel.is_set():
+                try:
+                    signal.emit(cancel, result)
+                except RuntimeError:
+                    pass  # The dialog closed after the cancellation check.
+        try:
+            threading.Thread(target=load, daemon=True).start()
+        except RuntimeError:
+            self.show_result(cancel, None)
+
+    def active(self):
+        w = self.parent()
+        return (not w.retired and not w.archiving and not w.account_page.frozen
+                and self.home == w.study_home and self.db_path == w.db_path
+                and w.current_page() == 'home')
+
+    def show_result(self, cancel, result):
+        if self.task is not cancel:
+            return
+        self.task = None
+        if not self.active():
+            self.reject()
+        elif result is None:
+            self.trends.clear('暂时无法读取趋势，请稍后点「刷新」重试。')
+        else:
+            self.trends.display(result)
+
+    def open_target(self, target):
+        w = self.parent()
+        report = self.trends.report
+        if (not self.active() or self.tabs.currentWidget() != self.trends or not report
+                or not any(target is t for rows in (report.words, report.sentences) for t in rows)):
+            return
+        warning = '记录或来源已变化，请刷新后再选。'
+        if target.card:
+            if not trends442.valid_card(self.db_path, target):
+                self.trends.clear(warning)
+                return
+            self.accept()
+            w.switch('review', review_card=target.card)
+            page = w.collection
+            if (w.current_page() != 'review' or w.study_home != self.home or w.db_path != self.db_path
+                    or target.card != page.selected_id or not trends442.valid_card(self.db_path, target)):
+                if w.current_page() == 'review':
+                    w.switch('home')
+                w.status.setText('收藏已变化或暂时无法读取，请重新打开学习统计。')
+                return
+        elif (target.item is not None and listening423.valid(w, target.item)
+              and not w.processing and not w.downloading and not w.analyzing):
+            self.accept()
+            w.open_listening(focus=target.item)
+        else:
+            self.trends.clear(warning)
 
     def shift_month(self, months):
         self.day.setDate(min(self.day.date().addMonths(months), self.day.maximumDate()))
@@ -132,6 +213,8 @@ class StudyStats(QDialog):
             self.refresh()
 
     def refresh(self):
+        self.stop_load()
+        self.trends.clear('')
         if self.home != self.parent().study_home or self.db_path != self.parent().db_path:
             self.reject()
             return
@@ -159,6 +242,7 @@ class StudyStats(QDialog):
             data = report.days[day]
             elapsed = '—' if data.seconds is None else stamp(data.seconds*1000)
         except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError):
+            self.trends.clear('学习库暂时无法读取，请稍后刷新。')
             self.heat.clear()
             self.streak.clear()
             for value in self.values:
@@ -182,3 +266,5 @@ class StudyStats(QDialog):
         else:
             message = '按本机日期汇总，跨午夜的学习时间分别计入两天。'
         self.message.setText('按已保存记录统计，最新操作可稍后刷新查看。' + message)
+        if self.tabs.currentWidget() == self.trends:
+            self.start_load(day)

@@ -311,18 +311,20 @@ class StudioLayout:
         from dictation_ui import DictationDialog
         self.open_exercise('dictation_dialog', DictationDialog, '听写')
 
-    def open_listening(self, retry=False):
+    def open_listening(self, retry=False, *, focus=None):
         from listening_ui import ListeningDialog
-        self.open_exercise('listening_dialog', lambda w: ListeningDialog(w, retry), '听懂自评', retry)
+        self.open_exercise('listening_dialog', lambda w: ListeningDialog(w, retry, focus=focus),
+                           '听懂自评', retry, from_stats=focus is not None)
 
-    def open_exercise(self, field, factory, action, retry=False):
+    def open_exercise(self, field, factory, action, retry=False, *, from_stats=False):
         popup_widget = self.dictation_button.window()
         if isinstance(popup_widget, QMenu) and popup_widget.isVisible():
             popup_widget.close()
         if self.dictation_dialog is not None or self.listening_dialog is not None:
             return
         studio = self.current_page()=='studio'
-        if not studio and not (retry and self.current_page()=='review'):
+        if not studio and not (retry and self.current_page()=='review'
+                               or from_stats and self.current_page()=='home'):
             return
         if (self.downloading or self.processing or self.analyzing
                 or (studio and (not self.wav or self.lines.currentRow() not in self.cues))):

@@ -30,7 +30,7 @@ def key(row):
     return ''
 
 
-def select(db, rows):
+def select(db, rows, *, before=None):
     """Group the last five valid ratings by surviving lemma, newest low rating first."""
     if not review.log_exists(db):
         return {}
@@ -41,8 +41,8 @@ def select(db, rows):
     for card, grade in db.execute("""
             SELECT card,grade FROM reviews354
             WHERE card IS NOT NULL AND grade IN (0,1,2,3) AND typeof(grade)='integer'
-              AND typeof(at) IN ('integer','real') AND at>=0
-            ORDER BY at DESC,rowid DESC"""):
+              AND typeof(at) IN ('integer','real') AND at>=0 AND (:before IS NULL OR at < :before)
+            ORDER BY at DESC,rowid DESC""", {'before': before}):
         lemma = words.get(card)
         if not lemma:
             continue

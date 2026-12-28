@@ -31,7 +31,7 @@ def program_names(items):
 
 
 class ListeningDialog(QDialog):
-    def __init__(self, w, retry=False):
+    def __init__(self, w, retry=False, *, focus=None):
         parent = w.full_surface or w
         super().__init__(parent)
         self.setAttribute(Qt.WA_DontShowOnScreen, parent.testAttribute(Qt.WA_DontShowOnScreen))
@@ -52,7 +52,10 @@ class ListeningDialog(QDialog):
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
         self.retry = Check('集中再练  ·  各期低分句和手动标难句')
-        self.retry.setChecked(retry or w.current_page() != 'studio')
+        self.focused = focus is not None
+        if self.focused:
+            self.retry.hide()
+        self.retry.setChecked(not self.focused and (retry or w.current_page() != 'studio'))
         self.retry.setEnabled(w.current_page() == 'studio')
         self.retry.setToolTip('最近一次自评为「没听懂」或「听懂一点」，或已手动标难的句子')
         row(layout, label('听懂自评', 'title'), None, self.retry)
@@ -115,7 +118,12 @@ class ListeningDialog(QDialog):
         self.retry.toggled.connect(self.load)
         self.list.currentRowChanged.connect(self.select)
         self.list.itemDoubleClicked.connect(self.play)
-        self.load()
+        if self.focused:
+            self.items = (focus,)
+            self.names = program_names(self.items)
+            self.populate(0)
+        else:
+            self.load()
         self.list.setFocus()
 
     def scope(self):
@@ -164,7 +172,7 @@ class ListeningDialog(QDialog):
 
     def populate(self, index):
         retry = self.retry.isChecked()
-        title = '集中再练' if retry else '本期台词'
+        title = '统计回听' if self.focused else ('集中再练' if retry else '本期台词')
         self.count.setText(f'{title}  ·  {len(self.items)} 句')
         self.list.blockSignals(True)
         self.list.clear()
