@@ -130,7 +130,7 @@ faster-whisper 1.2.1 的 `assets/silero_vad_v6.onnx` 也随包存在，独立于
 
 ## 另行获取的模型
 
-当前 [资源脚本](../scripts/resources.py)支持从既有资源目录复制或联网获取。打包配置直接引用下方 3 个 ONNX 文件，转写模型由资源步骤补齐。三组文件都已进入所查测试包。若决定改成用户自行获取，需要同步调整打包配置、资源脚本、功能不可用提示和测试。
+3.6.5.2 测试包曾包含下表三组资源。[开发资源脚本](../scripts/resources.py)可从本地或网络补齐。4.0.1 [打包配置](../HoshiRadio.spec)只直接引用两份 OCR 权重。转写模型用[独立资源准备器](../src/resource_setup.py)从[固定修订](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/tree/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf)下载或本地导入。Kim 和可选 GPU 组件仅从已有目录导入。检查内部包时仍发现 CTranslate2 自带的 cuDNN，构建时还需限定 DLL 搜索路径，核实 VC 和 UCRT 来源。内部验收不代表已具备对外分发条件。
 
 | 文件 | 证据与待办 |
 | --- | --- |
