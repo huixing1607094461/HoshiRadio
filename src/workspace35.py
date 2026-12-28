@@ -16,6 +16,7 @@ from shelf import Library
 from interaction import Navigation
 from review_ui import ReviewPage
 from courses import read, write, content, update_info
+from examples352 import Hit, validate
 from archive35 import backup, restore
 from teaching_settings import TeachingSettings
 from notes355 import DEPTHS, valid_record, remember
@@ -497,13 +498,23 @@ class Workspace(StudioLayout):
                 raise ValueError('音频缓存已移动，请重新导入节目')
             if not self.allow_switch():
                 return
+            if isinstance(target, Hit):
+                # A draft confirmation can run a nested event loop and save changes.
+                try:
+                    if self.retired or self.account_page.frozen or target.entry['folder'] != folder:
+                        return
+                    validate(target, self.db_path, location=True)
+                except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
+                    self.status.setText('来源有变化，请重新搜索并核对原文。')
+                    return
             self.source.setText(path)
             self.processing=True
             self.resume_at=None
             self.open_video(video)
             self.load(wav,lines,'节目库',video,zh,entry.get('clean',False),path,
                       opening=entry,target=target)
-            if path and not video and not Path(path).is_file():
+            if (path and not video and not Path(path).is_file()
+                    and (not isinstance(target, Hit) or self.matches_range(target))):
                 self.status.setText('原片已移动，正在使用音频缓存。可在节目卡片菜单中重新关联。')
         except (OSError, ValueError, TypeError, IndexError) as e:
             self.processing=False
@@ -552,13 +563,24 @@ class Workspace(StudioLayout):
             self.book={}
             QMessageBox.warning(self,'学习记录','节目资料读取异常。已暂停本期自动保存，原文件未改动。')
 
+    def matches_range(self, hit):
+        rows = hit.rows
+        return (self.lesson_dir == hit.entry['folder'] and bool(rows) and rows[0] == hit.index
+                and not self.passage.problem(rows)
+                and tuple((self.key_at(j), self.rows[j][1]) for j in rows) == hit.anchor)
+
     def started(self,target,auto):
         self.processing=False
+        review = isinstance(target, Hit) and not self.matches_range(target)
+        if review:
+            target = None
         if self.current_page()!='review' or not self.analyzing:
             self.switch('studio')
         if self.current_page()!='studio':
             self.sentences.reload()
-        i=int(self.info.get('row',0)) if target is None else target
+        i = target.index if isinstance(target, Hit) else target
+        if i is None:
+            i = int(self.info.get('row',0))
         i=max(0,min(i,len(self.rows)-1))
         self.syncing=True
         self.lines.setCurrentRow(i)
@@ -567,6 +589,14 @@ class Workspace(StudioLayout):
         self.program_name.setText(title)
         self.program_name.setToolTip(title)
         self.showrow(i)
+        if isinstance(target, Hit):
+            if target.category == '选段讲解':
+                self.passage.depth.setCurrentText(target.depth)
+            if not self.sentences.select(target.rows):
+                review = True
+                target = None
+        if review:
+            self.status.setText('台词有变化，无法还原选区。请重新搜索并核对原文。')
         self.lines.scrollToItem(self.lines.item(i),QAbstractItemView.PositionAtCenter)
         self.resume_at=(int(self.info.get('position',0)),target)
         self.media_ready(self.player.mediaStatus())
@@ -581,8 +611,17 @@ class Workspace(StudioLayout):
         if target is not None:
             course=self.course
             def replay():
-                if (not self.retired and not self.account_page.frozen and self.course==course and self.lines.currentRow()==target
-                        and self.current_page()=='studio' and not self.archiving):
+                if (self.retired or self.account_page.frozen or self.course != course
+                        or self.current_page() != 'studio' or self.archiving):
+                    return
+                if isinstance(target, Hit):
+                    if (self.passage.selected() != target.rows or not self.matches_range(target)
+                            or self.edit.text() != self.rows[target.index][1]):
+                        return
+                    row = target.index
+                else:
+                    row = target
+                if self.lines.currentRow() == row:
                     self.play()
             QTimer.singleShot(0,self,replay)
         elif position:

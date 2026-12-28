@@ -19,20 +19,37 @@ from knowledge430 import Index
 from twilight import icon, IRIS
 
 
+ANNOTATIONS = SCOPES[10:13]
+
+
 def stamp(seconds):
     t = int(seconds)
     return (f'{t//3600}:' if t >= 3600 else '')+f'{t//60%60:02d}:{t%60:02d}'
 
 
-def marked(text, term):
+def match_span(text, term):
+    if not term:
+        return None
+    start = text.find(term)
+    if start >= 0:
+        return start, start+len(term)
     key = norm(term)
     start = norm(text).find(key)
     stop = start+len(key)
     # Kana normalization and whitespace trimming can change character offsets.
-    if not key or start < 0 or norm(text[start:stop]) != key:
-        return escape(text)
-    return (escape(text[:start])+'<span style="background:#ffedaf;color:#503314">'
-            +escape(text[start:stop])+'</span>'+escape(text[stop:]))
+    if key and start >= 0 and norm(text[start:stop]) == key:
+        return start, stop
+
+
+def marked(text, term):
+    span = match_span(text, term)
+    if span:
+        start, stop = span
+        html = (escape(text[:start])+'<span style="background:#ffedaf;color:#503314">'
+                +escape(text[start:stop])+'</span>'+escape(text[stop:]))
+    else:
+        html = escape(text)
+    return html.replace('\n', '<br>')
 
 
 def named_programs(entries):
@@ -54,17 +71,40 @@ def named_programs(entries):
 def origin(hit):
     if hit.card:
         return '收藏存档' if hit.sound else '收藏 · 无关联音频'
+    if not hit.sound:
+        return '本地记录'
     return '分离人声' if hit.entry.get('clean') else '本地音轨'
+
+
+def sentence_range(hit):
+    if hit.index < 0:
+        return '需复核' if hit.category in ANNOTATIONS else ''
+    if hit.category in ANNOTATIONS and len(hit.rows) > 1:
+        return f'第 {hit.rows[0]+1}–{hit.rows[-1]+1} 句'
+    return f'第 {hit.index+1} 句'
 
 
 def hit_title(hit):
     parts = [hit.category]
-    if hit.card and hit.category != '收藏句子':
+    if hit.category in ANNOTATIONS:
+        parts.append(sentence_range(hit))
+        if hit.depth:
+            parts.append(hit.depth)
+    elif hit.card and hit.category != '收藏句子':
         parts.append('收藏')
     if hit.end > hit.start:
         parts.append(stamp(hit.start))
     parts.append(hit.entry['display_title'])
     return '  ·  '.join(parts)
+
+
+def snippet(hit):
+    if hit.category in ANNOTATIONS:
+        span = match_span(hit.note, hit.match)
+        start = max(0, span[0]-8) if span else 0
+        return ('…' if start else '') + hit.note[start:start+100]
+    detail = hit.extra if hit.card or hit.category != '台词' else hit.zh
+    return detail or hit.zh or hit.extra or '暂无中文'
 
 
 class ExampleDelegate(QStyledItemDelegate):
@@ -96,8 +136,7 @@ class ExampleDelegate(QStyledItemDelegate):
 
         line(hit_title(hit), 21, 12, '#635bb1', True)
         line(hit.text, 49, 16, '#252945', True)
-        detail = hit.extra if hit.card or hit.category != '台词' else hit.zh
-        line(detail or hit.zh or hit.extra or '暂无中文', 73, 13, '#747994')
+        line(index.data(Qt.UserRole+1), 73, 13, '#747994')
         painter.restore()
 
 
@@ -111,7 +150,8 @@ class ExampleRoom:
         page.setSpacing(13)
         header, box = panel(18, 12)
         page.addWidget(header)
-        self.message = label('联查台词、生词、语法和表达，按回车搜索。', 'muted')
+        self.message = label('联查台词、生词、语法、表达、讲解和笔记，按回车搜索。', 'muted')
+        self.message.setWordWrap(True)
         self.message.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.stop_btn = button('停止搜索', lambda: self.stopped_search(keep=True), 'ghost')
         self.stop_btn.hide()
@@ -120,10 +160,11 @@ class ExampleRoom:
         self.text = QLineEdit()
         self.text.setClearButtonEnabled(True)
         self.text.addAction(icon('search', IRIS), QLineEdit.LeadingPosition)
-        self.text.setPlaceholderText('搜索日语、中文、生词、语法或人名')
+        self.text.setPlaceholderText('搜索台词、生词、语法、人名、讲解或笔记')
         self.text.returnPressed.connect(self.search)
         self.scope, self.program = Choice(), Choice()
         self.scope.addItems(SCOPES)
+        self.scope.setMaxVisibleItems(len(SCOPES))
         self.program.addItem('全部节目', '')
         self.program.setMinimumContentsLength(8)
         self.program.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -146,7 +187,7 @@ class ExampleRoom:
         left, column = panel(14, 8)
         body.addWidget(left, 11)
         self.count_hits = label('0', 'tag')
-        row(column, label('搜索结果', 'head'), self.count_hits, None, label('双击定位原句或试听存档', 'hint'))
+        row(column, label('搜索结果', 'head'), self.count_hits, None, label('双击定位原句、选段或试听存档', 'hint'))
         self.hits = QListWidget()
         self.hits.setItemDelegate(ExampleDelegate(self.hits))
         self.hits.setUniformItemSizes(True)
@@ -191,7 +232,7 @@ class ExampleRoom:
 
     def scope_changed(self, scope):
         self.forms.setEnabled(scope not in (2, 3, 4))
-        hints = ('搜索日语、中文、生词、语法或人名', '例如 食べた、楽しい',
+        hints = ('搜索台词、生词、语法、人名、讲解或笔记', '例如 食べた、楽しい',
                  '输入中文字幕中的词语', '例如 ～てみる、～てしまう', '输入姓名、译名或昵称')
         self.text.setPlaceholderText(hints[scope] if scope < 5 else f'可留空，浏览「{SCOPES[scope]}」')
         self.query_changed()
@@ -254,7 +295,7 @@ class ExampleRoom:
         scope = self.scope.currentIndex()
         self.stopped_search()
         if not phrase and scope < 5:
-            self.message.setText('请输入关键词，或选择「我的收藏」「生词」「语法」「表达」「台词」浏览。')
+            self.message.setText('请输入关键词，或选择「我的收藏」及其下方的分类直接浏览。')
             self.text.setFocus()
             return
         self.stopped = threading.Event()
@@ -291,7 +332,7 @@ class ExampleRoom:
                     self.results.emit(seq, chunk, '')
                     chunk = []
             if warnings:
-                msg = '收藏暂时无法读取，仍显示可查的台词。可稍后重试。' if total else '收藏暂时无法读取，请稍后重试。'
+                msg = '收藏暂时无法读取，仍显示可查的资料。可稍后重试。' if total else '收藏暂时无法读取，请稍后重试。'
             else:
                 msg = '显示前 300 条，请缩小范围' if total == 300 else '搜索完成'
             if skipped:
@@ -314,8 +355,10 @@ class ExampleRoom:
         for hit in chunk:
             item = QListWidgetItem(hit.text)
             item.setData(Qt.UserRole, hit)
-            item.setData(Qt.AccessibleTextRole, hit_title(hit) + '  ' + hit.text)
-            item.setToolTip('<p>' + escape(hit_title(hit)) + '<br>' + escape(hit.text) + '</p>')
+            summary = snippet(hit)
+            item.setData(Qt.UserRole+1, summary)
+            item.setData(Qt.AccessibleTextRole, '  '.join((hit_title(hit), hit.text, summary)))
+            item.setToolTip('<p>' + '<br>'.join(map(escape, (hit_title(hit), hit.text, summary))) + '</p>')
             self.hits.addItem(item)
         if self.hits.currentRow() < 0 and self.result_set:
             self.hits.setCurrentRow(0)
@@ -346,7 +389,7 @@ class ExampleRoom:
         self.next_hit.setEnabled(bool(hit and i+1 < len(self.result_set)))
         self.listen.setEnabled(bool(hit and hit.sound))
         self.enter.setEnabled(bool(hit and hit.index >= 0))
-        self.save_example.setVisible(bool(hit and not hit.card))
+        self.save_example.setVisible(bool(hit and not hit.card and hit.category not in ANNOTATIONS))
         self.location.setText('')
         self.preview_status.clear()
         if not hit:
@@ -356,16 +399,19 @@ class ExampleRoom:
                 '<p>用日语或中文联查台词、生词、语法和表达。也可以选择一期节目缩小范围。</p>'
                 '<h3>食べる</h3><p>勾选「含变形」，查找不同活用。</p>'
                 '<h3>～てみる</h3><p>选择「语法表达」，对照前后文。</p>'
-                '<h3>我的收藏</h3><p>不输入关键词直接搜索，浏览收藏和已保存的原声。</p>')
+                '<h3>讲解与笔记</h3><p>选「单句讲解」「选段讲解」或「个人笔记」可留空浏览，双击回到原句或完整选段。</p>')
             return
         self.kind.setText(hit.category)
         at = stamp(hit.start) if hit.end > hit.start else ''
-        self.location.setText(at+(f'   ·   第 {hit.index+1} 句' if hit.index >= 0 else ''))
+        self.location.setText('   ·   '.join(filter(None, (at, sentence_range(hit)))))
         source = origin(hit)
-        tags = [hit.category, source] if hit.card else list(dict.fromkeys([hit.category, hit.kind, source]))
+        if hit.category in ANNOTATIONS:
+            tags = [hit.category, hit.extra, source]
+        else:
+            tags = [hit.category, source] if hit.card else [hit.category, hit.kind, source]
         chunks = [f'<b style="color:#6455bf">{escape(hit.entry["display_title"])}</b>',
-                  '<p style="color:#6055b2">' + escape('  ·  '.join(tags)) + '</p>']
-        if hit.extra:
+                  '<p style="color:#6055b2">' + escape('  ·  '.join(dict.fromkeys(filter(None, tags)))) + '</p>']
+        if hit.extra and hit.category not in ANNOTATIONS:
             chunks.append('<p style="color:#6055b2">'+marked(hit.extra, hit.match)+'</p>')
         if hit.before:
             chunks.append('<p style="color:#787e9d">前句　'+escape(hit.before)+'</p>')
@@ -375,13 +421,17 @@ class ExampleRoom:
         if hit.after:
             chunks.append('<p style="color:#787e9d">后句　'+escape(hit.after)+'</p>')
         if hit.note:
-            chunks.append('<p><b>已保存的讲解</b></p>'+escape(hit.note).replace('\n', '<br>'))
+            title = hit.category if hit.category in ANNOTATIONS else '已保存的讲解'
+            chunks.append(f'<p><b>{title}</b></p>'+marked(hit.note, hit.match))
         self.context_view.setHtml(''.join(chunks))
-        self.preview_status.setText(source + ('  ·  暂无可定位的原句' if hit.index < 0 else ''))
+        if hit.category in ANNOTATIONS and hit.index < 0:
+            self.preview_status.setText(f'{source}  ·  需复核，原文或范围已变化，暂时无法定位。')
+        else:
+            self.preview_status.setText(source + ('  ·  暂无可定位的原句' if hit.index < 0 else ''))
 
     def collect_example(self):
         hit = self.selected_hit()
-        if not hit or hit.card:
+        if not hit or hit.card or hit.category in ANNOTATIONS:
             return
         try:
             saved = self.host.save_card(hit.entry['folder'].name, hit.entry.get('source', ''),
@@ -433,6 +483,6 @@ class ExampleRoom:
         try:
             validate(hit, self.host.db_path, location=True)
         except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
-            self.preview_status.setText('本期台词已变化，请重新搜索。')
+            self.preview_status.setText('台词或记录已变化，请重新搜索。')
             return
-        self.host.open_entry(hit.entry, hit.index)
+        self.host.open_entry(hit.entry, hit if hit.category in ANNOTATIONS else hit.index)

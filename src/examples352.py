@@ -7,10 +7,12 @@ import sqlite3
 import wave
 
 from knowledge430 import CHANGED, Index, lines, norm, owner, source
+import knowledge431 as notes
 from language import RULES, patterns
+import sentences
 
 SCOPES = ('全部内容', '日语台词', '中文字幕', '语法表达', '声优与角色', '我的收藏',
-          '生词', '语法', '表达', '台词')
+          '生词', '语法', '表达', '台词', notes.SINGLE, notes.PASSAGE, notes.MEMO)
 STATES = {
     '已收藏': '#ffedaf', '学习中': '#d8eaff', '待加强': '#ffdbde', '已掌握': '#cdf2de'
 }
@@ -91,6 +93,9 @@ class Hit:
     category: str = '台词'
     key: str = ''
     identity: tuple = field(default=(), repr=False)
+    rows: tuple[int, ...] = ()
+    anchor: tuple[tuple[str, str], ...] = ()
+    depth: str = ''
 
 
 def grammar_key(s):
@@ -120,7 +125,7 @@ class Matcher:
                         or key and (key in [grammar_key(t) for t in title.split('／')]
                                     or scope in (3, 7) and (key in norm(hint) or key in norm(title)))):
                     self.grammar.add(title)
-        forms = forms and scope in (0, 1, 5, 6, 7, 8, 9) and self.needle
+        forms = forms and scope not in (2, 3, 4) and self.needle
         if self.grammar or forms:
             try:
                 from sudachipy import Dictionary
@@ -147,7 +152,7 @@ class Matcher:
             return None
         if self.scope != 2 and self.needle in text and not (self.scope == 3 and self.grammar):
             return '日语', self.query, ''
-        if self.scope in (0, 2, 4, 5, 6, 7, 8, 9) and self.needle in chinese:
+        if self.scope not in (1, 3) and self.needle in chinese:
             return '中文', self.query, ''
         for alias, name in self.aliases:
             if alias in text or alias in chinese:
@@ -183,9 +188,12 @@ class Matcher:
 _FIELDS = 'id,lesson,a,b,line,zh,word,kana,base,pos,meaning,note,length(sound) AS size,source'
 
 
-def cards(path):
+def cards(path, *, memos=None):
     if path and path.is_file():
         with read_db(path) as db:
+            if memos is not None:
+                db.execute('BEGIN')
+                memos.update(notes.memos(db))
             return db.execute(f'SELECT {_FIELDS} FROM cards ORDER BY id DESC').fetchall()
     return []
 
@@ -238,13 +246,46 @@ def _transcripts(entries, track, matcher, stop):
                           extra, note=note, category=category, key=key, identity=(data.stamp,))
 
 
-def _saved(records, entries, track, matcher, stop, database):
+def _explanations(category, entries, track, notebook, positions, matcher, stop):
+    for lesson, entry in entries.items():
+        if stop.is_set():
+            return
+        for key, record in notebook(lesson).items():
+            if stop.is_set():
+                return
+            for item in notes.explanations(key, record, category):
+                if stop.is_set():
+                    return
+                data = track(lesson)
+                rows = positions(lesson).locate(item.anchor) if key == item.anchor[0][0] else ()
+                i = rows[0] if rows else -1
+                jp = notes.original(item.anchor)
+                zh = data.rows[i][3] if rows and category == notes.SINGLE else item.translation
+                kind, term = '讲解', matcher.query
+                if matcher.needle and matcher.needle not in norm(item.note):
+                    matched = matcher.match(jp, zh)
+                    if not matched:
+                        continue
+                    kind, term, _ = matched
+                a, b = (data.rows[i][0], data.rows[rows[-1]][1]) if rows else (0, 0)
+                version = ''
+                if category == notes.SINGLE:
+                    version = '当前' if item.active and rows else '历史'
+                extra = '  ·  '.join(filter(None, (version, item.depth, item.at)))
+                yield Hit(entry, i, a, b, jp, zh, kind, term, extra=extra, sound=bool(rows),
+                          category=category, key=key, rows=rows, anchor=item.anchor,
+                          note=item.note, depth=item.depth, identity=(data.stamp, item))
+
+
+def _saved(records, entries, track, matcher, stop, database, positions, memos=None):
     for card in records:
         if stop.is_set():
             return
         lesson = card['lesson']
         a, b, jp, zh = card['a'], card['b'], card['line'], card['zh'] or ''
         fields = [card[k] or '' for k in ('word', 'kana', 'base', 'meaning', 'note')]
+        if memos is not None:
+            fields[-1] = memos[card['id']][1]
         if not (isinstance(a, (int, float)) and isinstance(b, (int, float)) and 0 <= a <= b < 1e9
                 and isinstance(card['id'], int) and card['id'] > 0
                 and all(isinstance(x, str) for x in (jp, zh, *fields))):
@@ -256,6 +297,18 @@ def _saved(records, entries, track, matcher, stop, database):
         i = data.locations.get((a, b, jp), -1) if data else -1
         if not entry:
             entry = dict(display_title='手动讲解' if lesson == 'manual' else '收藏存档', program_id=0)
+        if memos is not None:
+            raw, memo = memos[card['id']]
+            anchor = notes.memo_anchor(raw, data, a, b, jp)
+            rows = positions(lesson).locate(anchor) if data and notes.original(anchor) == jp else ()
+            i = rows[0] if rows else -1
+            if rows:
+                a, b = data.rows[i][0], data.rows[rows[-1]][1]
+            yield Hit(entry, i, a, b, jp, zh, '笔记', matcher.query, card=card['id'],
+                      sound=bool(card['size']), note=memo, category=notes.MEMO,
+                      key=anchor[0][0] if anchor else '', rows=rows, anchor=anchor,
+                      identity=(data.stamp if rows else None, database, tuple(card), (raw, memo)))
+            continue
         yield Hit(entry, i, a, b, jp, zh, '收藏', matcher.query,
                   extra='  ·  '.join(dict.fromkeys(x for x in fields[:4] if x)),
                   card=card['id'], sound=bool(card['size']), note=fields[-1],
@@ -284,14 +337,29 @@ def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=30
     def track(lesson):
         return index.track(entries[lesson], stop)
 
+    @lru_cache(maxsize=None)
+    def positions(lesson):
+        return notes.Positions(track(lesson).rows)
+
+    @lru_cache(maxsize=None)
+    def notebook(lesson):
+        entry = entries[lesson]
+        try:
+            if (entry['folder'] / 'notebook35.json').is_file() and (data := track(lesson)):
+                return notes.notebook(entry, data.stamp)
+        except (OSError, ValueError, RecursionError):
+            pass
+        return {}
+
     matcher = Matcher(query, forms, scope, terms)
     streams = []
     if scope in (0, 1, 2, 3, 4, 7, 9):
         streams.append(_transcripts(entries, track, matcher, stop))
-    if scope in (0, 5, 6, 7, 8) and db_path:
+    if scope in (0, 5, 6, 7, 8, 12) and db_path:
+        memos = {} if scope in (0, 12) else None
         try:
             database = owner(db_path) if db_path.is_file() else None
-            records = cards(db_path) if database else []
+            records = cards(db_path, memos=memos) if database else []
             if database and database != owner(db_path):
                 raise ValueError(CHANGED)
         except (sqlite3.Error, OSError, ValueError):
@@ -305,11 +373,17 @@ def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=30
             if restricted and card['lesson'] not in entries:
                 continue
             category = _category(card)
+            if memos and category == '收藏句子' and card['id'] in memos:
+                buckets.setdefault(notes.MEMO, []).append(card)
             if scope >= 6 and category != SCOPES[scope]:
                 continue
             buckets.setdefault(category if scope == 0 else '', []).append(card)
-        for records in buckets.values():
-            streams.append(_saved(records, entries, track, matcher, stop, database))
+        for category, records in buckets.items():
+            streams.append(_saved(records, entries, track, matcher, stop, database, positions,
+                                  memos if category == notes.MEMO else None))
+    for kind in (10, 11):
+        if scope in (0, kind):
+            streams.append(_explanations(SCOPES[kind], entries, track, notebook, positions, matcher, stop))
 
     while streams and not stop.is_set():
         for stream in streams.copy():
@@ -332,6 +406,10 @@ def validate(hit, path, *, location=False, sound=False):
             raise ValueError(CHANGED)
         columns = _FIELDS + (',sound' if sound else '')
         with read_db(path) as db:
+            if hit.category == notes.MEMO:
+                db.execute('BEGIN')
+                if sentences.details(db, hit.card)[:2] != hit.identity[3]:
+                    raise ValueError(CHANGED)
             row = db.execute(f'SELECT {columns} FROM cards WHERE id=?', (hit.card,)).fetchone()
         if not row or (row[:-1] if sound else tuple(row)) != hit.identity[2] or owner(path) != hit.identity[1]:
             raise ValueError(CHANGED)
@@ -341,6 +419,9 @@ def validate(hit, path, *, location=False, sound=False):
             or source(hit.entry) != hit.identity[0]):
         raise ValueError(CHANGED)
     rows = lines(hit.entry, with_keys=True)
+    if hit.category in SCOPES[10:]:
+        notes.validate(hit, rows)
+        return
     if hit.index >= len(rows):
         raise ValueError(CHANGED)
     a, b, jp, _, _, key = rows[hit.index]
