@@ -358,10 +358,10 @@ class ReviewPage(QWidget):
         self.stop()
         dialog = self.host.playlist_dialog
         if dialog is not None:
-            if switching:
-                dialog.reject()
-            else:
+            if not switching:
                 dialog.reset()
+            elif not dialog.background:
+                dialog.reject()
         self.clear_undo()
         if self.db is not None:
             self.db.close()
@@ -650,6 +650,9 @@ class ReviewPage(QWidget):
         self.stop()
         if w.playlist_dialog is None:
             w.playlist_dialog = PlaylistDialog(w)
+            w.playlist_bar.bind(w.playlist_dialog)
+            w.audio.volumeChanged.connect(w.playlist_dialog.clip.sound.setVolume)
+            w.audio.mutedChanged.connect(w.playlist_dialog.clip.sound.setMuted)
             player = w.playlist_dialog.player
             player.playbackStateChanged.connect(w.today.play_state)
             player.mediaStatusChanged.connect(w.today.play_state)

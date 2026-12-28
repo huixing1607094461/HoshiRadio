@@ -214,6 +214,8 @@ class AccountFlow:
             return False
         if w.checkpoint() is False or not w.allow_switch() or getattr(w, 'book_dirty', False):
             return False
+        if w.playlist_dialog is not None:
+            w.playlist_dialog.stop()
         w.today.activity.tick(leave=True)
         return w.today.save()
 
@@ -309,6 +311,8 @@ class AccountFlow:
             fresh.deleteLater()
             self.failed_switch(EXPIRED)
             return
+        if old.playlist_dialog is not None:
+            old.playlist_dialog.reset()
         page = fresh.account_page
         page.service = self.service
         page.resend_at = self.resend_at

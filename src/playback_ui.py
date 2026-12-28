@@ -48,6 +48,8 @@ class PlaybackKeys(QObject):
         # Only handle the first delivery, never its propagated copies.
         if not escape_full and obj is not host.focusWidget() and not (obj is host and host.focusWidget() is None):
             return False
+        if w.playlist_bar.isAncestorOf(obj):
+            return False
         if not escape_full and isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit)):
             return False
         if isinstance(obj,QTextEdit) and (page!='review' or not obj.isReadOnly()):

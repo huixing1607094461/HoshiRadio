@@ -142,6 +142,11 @@ class Workspace(StudioLayout):
         foot=QHBoxLayout(self.footer)
         foot.setContentsMargins(26,0,26,0)
         foot.addWidget(self.status,1)
+        from playlist425 import BackgroundBar
+        self.playlist_bar = BackgroundBar(self)
+        foot.addWidget(self.playlist_bar)
+        for player in self.today.players:
+            player.playbackStateChanged.connect(self.claim_audio)
         foot.addWidget(self.pending)
         foot.addWidget(self.task_bar,2)
         foot.addWidget(self.end)
@@ -265,6 +270,12 @@ class Workspace(StudioLayout):
     def current_page(self):
         return self.pages.currentWidget().property('pageName')
 
+    def claim_audio(self, state=QMediaPlayer.PlayingState):
+        # Browsing only changes pages. Starting another audio source takes priority.
+        dialog = self.playlist_dialog
+        if dialog is not None and dialog.background and state==QMediaPlayer.PlayingState:
+            dialog.stop()
+
     def switch(self,page):
         if self.retired or self.account_page.frozen:
             return
@@ -287,6 +298,8 @@ class Workspace(StudioLayout):
         if page!='search':self.shelf.stop_preview()
         if page!=self.current_page():
             self.today.activity.tick(leave=True)
+            if self.playlist_dialog is not None and self.playlist_dialog.background:
+                self.today.play_state()
             self.today.save()
         if page in ('home','library'):
             self.shelf.refresh()
@@ -423,6 +436,7 @@ class Workspace(StudioLayout):
             path=QFileDialog.getSaveFileName(self,'备份课程、讲解、收藏及词库，不含原片和密钥',str(default),'学习备份 (*.zip)')[0]
             if not path:
                 return
+        self.claim_audio()
         if not self.today.save() and not restoring:
             return
         if restoring:

@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.2.4'
+APP_VERSION = '4.2.5'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -202,6 +202,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.silence()
         i=self.lines.currentRow()
         if i not in self.cues:return
+        self.claim_audio()  # Also covers local practice via winsound.
         a,b=self.bounds(i)
         rows=self.passage.rows
         if rows and not self.passage.problem(rows):

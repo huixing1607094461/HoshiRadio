@@ -328,6 +328,7 @@ class StudioLayout:
                 or (studio and (not self.wav or self.lines.currentRow() not in self.cues))):
             self.status.setText('请先打开已完成的节目，选择一句台词再'+action)
             return
+        self.claim_audio()
         self.silence()
         self.collection.stop()
         self.dismiss_hints()
