@@ -16,6 +16,16 @@
 - 打开前检查当前库、来源和文字。程序载入课程与媒体后再次核对，避免旧回调播放新选区。不可定位的旧记录仍能读，个人笔记可回听独立的收藏音频。没有新建用户文件或写回旧讲解。
 - [回归用例](../../tests/test_knowledge431.py)包括重复句、不同讲解深度、原文和存档分离、同名课程、换库及完整回放。设计前查阅 [Readium Kotlin Toolkit 3.4.0 的位置和摘录](https://github.com/readium/kotlin-toolkit/blob/1b1f6b308a7b6f968b2bf1e66c84912879466f75/readium/shared/src/main/java/org/readium/r2/shared/publication/Locator.kt#L117-L137)（BSD-3-Clause）、[Hypothesis Client 的逐字核对](https://github.com/hypothesis/client/blob/1c9d82c8beed244d42cb2f685ae17fdf4824ad70/src/annotator/anchoring/html.ts#L65-L94)（BSD-2-Clause）和 [Zotero Reader 2.0.0 的批注检索](https://github.com/zotero/reader/blob/bd8fdb86dc88fbce38fc4496195f0b67a6643470/src/common/annotation-manager.js#L481-L511)（AGPL-3.0）。只参考行为，复用项目已有讲解格式、台词键、整句存档和播放器。
 
+## 词形与口语关联
+
+[含变形与口语](../使用说明.md#432-词形与口语关联)默认开启。专门查「てしまう／ちゃう」「でしまう／じゃう」时分别处理清音和浊音。每一侧支持以「う」「った」「って」「います」「いました」收尾的形式。输入动词时同时核对词干，不扩大到这个动词的所有用法。
+
+1. 内存索引先取两侧的候选。原文优先，日文中的关联要经现有 Sudachi 分词、动词连用形、清浊音与连续词边界核对。没有可靠分词时只作文字匹配。
+2. 关联词面来自对应日文，适用于台词、收藏、讲解和笔记。正文与中文仍可按字面搜索。取消勾选后普通范围停止自动语法、别名、词形和缩略扩展。语法和人名专门范围保留原规则。
+3. [回归](../../tests/test_knowledge432.py)覆盖双向、同词干、禁止式和方言、半角、精确检索和跳转。只在存在实际字面时显示「それはちゃうよ」这类句子，不据此推断口语缩略。
+
+开发前核对 [Yomitan 26.12.17.0 的动词变形](https://github.com/yomidevs/yomitan/blob/93f66dd291bf3ed82a8841ed3cc8bc12c7141f0b/ext/js/language/ja/japanese-transforms.js#L329-L357)和 [10ten 1.29.0 的清浊分支](https://github.com/birchill/10ten-ja-reader/blob/89b2f2420033f35cdd5063f646c91a8322851c34/src/background/deinflect.ts#L221-L234)（均为 GPL-3.0-or-later），另参考 [PDF.js 5.4.296 的查找开关](https://github.com/mozilla/pdf.js/blob/f56dc86014bb00c5a239680df53d2010e9aad0f8/web/pdf_find_bar.js#L49-L108)和 [Lucene 10.3.2 的双向映射测试](https://github.com/apache/lucene/blob/dadfd90b4401947f4d0387669dc94999fbb2c830/lucene/analysis/common/src/test/org/apache/lucene/analysis/synonym/TestSolrSynonymParser.java#L214-L246)（均为 Apache-2.0）。仅借鉴行为和测试思路，不引入上游代码或规则表。
+
 ## 核对方法
 
 [检索回归](../../tests/test_knowledge430.py)以两期同名节目、同一句的多类卡片和两个库的同号卡为例，覆盖文字与语法、节目范围、改稿、去重、坏存档、旧回调和 300 条上限。[例句回归](../../tests/test_examples.py)验证首次打开窄窗口、独占锁期间保留台词以及解除后重试。
