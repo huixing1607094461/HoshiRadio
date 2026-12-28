@@ -39,6 +39,8 @@
 
 - **分轮**　[rounds413.prepare](../src/rounds413.py) 在当前收藏库协调队列和额度。轮次与评分由同一事务推进。[备份校验](../src/archive35.py)兼容无轮次的旧库。状态、恢复和例外见[分轮与续学](specs/rounds.md)。
 
+- **评分撤销**　[ReviewPage.undo_grade](../src/review_ui.py) 调用 [review354.undo_grade](../src/review354.py) 恢复最近一次评分前的队列、排期和统计依据。仅内存中的当前操作可撤销，详见[撤销边界](specs/rounds.md#撤销上次评分)。
+
 ## 数据边界
 
 [Terms](../src/study.py) 从程序目录读取共享的 [assets/terms.json](../assets/terms.json)，再将当前学习库的 `自定义词库.tsv` 条目插到内存列表开头。[精听室](../src/studio.py)从第一列建立范围下拉框，[搜台词](../src/examples352.py)读取同一列表展开人名。五列格式和两种筛选的区别见[企划词库规范](specs/terms.md)。个人词库随学习资料备份，内置词库随程序分发。
