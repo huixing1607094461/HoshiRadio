@@ -33,6 +33,14 @@
 - 先按节目和对象过滤再取前 300 条。切换对象重新查询。输入词语、范围或扩展开关变化时重置对象。词库重载后若原对象消失，先要求重新选择。普通联查仍可按原形检索，关闭扩展后可查原文。检索不改写字幕或个人词库。
 - [测试](../../tests/test_knowledge433.py)涵盖候选去重、两人共名、多语言写法、对象与节目交集、失效选项、改稿跳转和第 300 条以后的匹配。开发前核对 [Wikibase REL1_45 对象与命中写法](https://github.com/wikimedia/mediawiki-extensions-Wikibase/blob/66cc5760a791f5d2b26ad0c49cfae3e80787ebe7/repo/includes/Api/SearchEntities.php#L240-L278)及 [MusicBrainz 的别名提示](https://github.com/metabrainz/musicbrainz-server/blob/4ce1fbd44e5c35a605a66fb9063833d5cff817b7/root/static/scripts/common/components/EntityLink.js#L240-L260)（均为 GPL-2.0-or-later）、[spaCy 3.8.7 的多候选测试](https://github.com/explosion/spaCy/blob/4b65aa79eeee18003be04d59ed7004ac5770f02d/spacy/tests/pipeline/test_entity_linker.py#L436-L465)（MIT）。仅参考候选与展示方法，离线实现，不引入上游词库或代码。
 
+## 跨节目对照与索引维护
+
+[对照入口](../使用说明.md#434-跨节目对照与索引维护)要求关键词及可定位的原句。同一批搜索里按节目组区分不同期，同组字幕版本不互配。右侧同一节目、时段、原文优先保留台词，按实际课程版本分别回听和跳转。两侧共用独立播放器，切边和关闭停原声。失配时提示核对，另一侧仍可用。
+
+清除只针对当前库的内存缓存。后台重建扫描全部课程版本，不受检索范围和结果上限影响。扫描期间取消先令任务失效，正在读取的文件可能稍后才返回。按批次、旧索引对象、学习库与页面核对后再替换。异常缓存跳过并报告数量，全坏或重建失败保留原索引。重新构建时同时保留新旧索引，会短时占用更多内存。
+
+[回归](../../tests/test_knowledge434.py)核对两期同名、同一期异稿、改稿后的失效侧、两侧播放字节与定位、选段、取消、账号切换以及笔记、排期和收藏快照内容。设计前参考 [Subtitle Edit 双侧控件](https://github.com/SubtitleEdit/subtitleedit/blob/aaddf57a9278bcd8b3bbdd10013ada816adc6e6e/src/ui/Features/Sync/VisualSync/VisualSyncWindow.cs#L76-L103)、[VS Code 1.100.0 的搜索取消](https://github.com/microsoft/vscode/blob/19e0f9e681ecb8e5c09d8784acaa601316ca4571/src/vs/workbench/services/search/browser/searchService.ts#L93-L119)（均为 MIT）、[Joplin 3.3.13 的索引重建](https://github.com/laurent22/joplin/blob/144ed593ccfd3ed4bb92e4e22046bb486cffc5b9/packages/lib/services/search/SearchEngine.ts#L136-L201)（AGPL-3.0-or-later）及 [calibre 8.5.0 的多来源重建测试](https://github.com/kovidgoyal/calibre/blob/f8deedd4c84d9dc34880aac80f131f11c9ceabdd/src/calibre/db/tests/fts_api.py#L133-L159)（GPLv3）。未引入外部代码或服务。
+
 ## 核对方法
 
 [检索回归](../../tests/test_knowledge430.py)以两期同名节目、同一句的多类卡片和两个库的同号卡为例，覆盖文字与语法、节目范围、改稿、去重、坏存档、旧回调和 300 条上限。[例句回归](../../tests/test_examples.py)验证首次打开窄窗口、独占锁期间保留台词以及解除后重试。
