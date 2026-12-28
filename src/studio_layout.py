@@ -1,8 +1,9 @@
 """Resizable studio panes and playback-only fullscreen."""
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QGridLayout, QLineEdit, QMenu, QSizePolicy, QSplitter,
-    QStackedWidget, QStyledItemDelegate, QVBoxLayout, QWidget, QWidgetAction,
+    QAbstractItemView, QGridLayout, QLineEdit, QMenu, QScrollArea, QSizePolicy, QSplitter,
+    QStackedWidget, QVBoxLayout, QWidget, QWidgetAction,
 )
 from design import Choice, button, label, panel, row
 from notes355 import DEPTHS
@@ -34,16 +35,28 @@ def popup(host, title, widgets):
     host.clicked.connect(lambda: menu.popup(host.mapToGlobal(host.rect().topRight())))
 
 
-class NearbyDelegate(QStyledItemDelegate):
-    def sizeHint(self, option, index):
-        size = super().sizeHint(option, index)
-        size.setHeight(max(30, self.parent().viewport().height() // 5))
-        return size
+class PlaybackSurface(QWidget):
+    """Keep the maximized HWND intact while the same player occupies the monitor."""
+    def __init__(self, studio):
+        super().__init__(studio, Qt.Window | Qt.FramelessWindowHint)
+        self.setWindowTitle(studio.windowTitle())
+        self.setScreen(studio.screen())
+        self.setAttribute(Qt.WA_DontShowOnScreen, studio.testAttribute(Qt.WA_DontShowOnScreen))
+        self.setWindowModality(Qt.WindowModal)
+        QVBoxLayout(self).setContentsMargins(0, 0, 0, 0)
+        QShortcut(QKeySequence('F8'), self, activated=studio.blind.toggle)
+
+    def closeEvent(self, event):
+        studio = self.parentWidget()
+        if studio.full_surface is self:
+            studio.toggle_fullscreen()
+        event.accept()
 
 
 class StudioLayout:
     def studio_widgets(self, utilities):
         self.playback_full = False
+        self.full_surface = None
         self.show_left = button('', None, 'icon', 'leftPanel')
         self.show_right = button('', None, 'icon', 'rightPanel')
         for b, title in [(self.show_left, '台词与分词精读'), (self.show_right, 'AI 助教')]:
@@ -95,9 +108,8 @@ class StudioLayout:
         search.setToolTip('查找台词')
         row(box, self.near_title, None, self.expand_lines, search, gap=3)
         box.addWidget(self.search_line)
-        self.nearby = NearbyDelegate(self.lines)
-        self.normal_delegate = self.lines.itemDelegate()
-        self.lines.setItemDelegate(self.nearby)
+        # A taller viewport shows more lines, without changing the line metrics.
+        self.lines.setUniformItemSizes(True)
         self.lines.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.lines.setTextElideMode(Qt.ElideRight)
         box.addWidget(self.lines, 1)
@@ -115,8 +127,6 @@ class StudioLayout:
         self.expand_lines.setText('收起' if on else '全部台词')
         self.near_title.setText('节目台词' if on else '附近台词')
         self.word_frame.setVisible(not on)
-        self.lines.setItemDelegate(self.normal_delegate if on else self.nearby)
-        self.lines.doItemsLayout()
         if self.lines.currentItem():
             self.lines.scrollToItem(self.lines.currentItem(), QAbstractItemView.PositionAtCenter)
 
@@ -165,12 +175,24 @@ class StudioLayout:
               button('听分离人声', self.clean_play), button('收藏本句', lambda: self.bookmark())])
         row(box, label('本句精读', 'head'), self.read_index, None, s.smart,
             button('笔记', lambda: s.save('memo'), 'ghost', 'notes'), more)
-        row(box, label('原文', 'muted'), self.edit).setStretch(1, 1)
-        row(box, label('跟读', 'muted'), self.guide).setStretch(1, 1)
-        row(box, label('译文', 'muted'), self.ocrline).setStretch(1, 1)
-        info = row(box, self.raw, self.termslabel)
+        self.read_scroll = QScrollArea()
+        self.read_scroll.setWidgetResizable(True)
+        self.read_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.read_scroll.setMinimumHeight(48)
+        body = QWidget()
+        content = QVBoxLayout(body)
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(5)
+        row(content, label('原文', 'muted'), self.edit).setStretch(1, 1)
+        row(content, label('跟读', 'muted'), self.guide).setStretch(1, 1)
+        row(content, label('译文', 'muted'), self.ocrline).setStretch(1, 1)
+        info = row(content, self.raw, self.termslabel)
         info.setStretch(0, 2)
         info.setStretch(1, 1)
+        content.addStretch(1)
+        self.read_scroll.setWidget(body)
+        box.addWidget(self.read_scroll, 1)
+        self.lines.currentRowChanged.connect(lambda _: self.read_scroll.verticalScrollBar().setValue(0))
         self.explain = button('讲解此句', self.manual, 'go')
         row(box, self.learned, s.star, s.hard, None, button('保存校正', self.correct), self.explain, gap=4)
         self.lines.itemDoubleClicked.connect(lambda _: self.play())
@@ -343,7 +365,7 @@ class StudioLayout:
             self.context_dialog.set_question((field.toPlainText()+'\n「'+text+'」在这里是什么意思？').strip())
 
     def update_columns(self, *_):
-        visible = not self.playback_full and not self.hidden_answers
+        visible = (not self.playback_full or self.full_surface is not None) and not self.hidden_answers
         sides = visible and not self.focus_mode.isChecked()
         self.left_column.setVisible(sides and self.show_left.isChecked())
         self.right_column.setVisible(sides and self.show_right.isChecked())
@@ -353,18 +375,33 @@ class StudioLayout:
     def toggle_fullscreen(self):
         self.track.dismiss()
         self.playback_full = not self.playback_full
-        if self.playback_full:
-            self.before_full = self.isMaximized()
-            self.saved_sizes = self.base_split.sizes(), self.middle_column.sizes()
-        self.nav_frame.setVisible(not self.playback_full)
-        self.footer.setVisible(not self.playback_full)
-        self.update_columns()
         self.full_button.setAccessibleName('退出全屏' if self.playback_full else '全屏播放')
-        if self.playback_full:
-            self.showFullScreen()
+        # Qt on Windows performs a restore to normal geometry before maximizing
+        # a fullscreen window. Do not change that window's state in this case.
+        if self.playback_full and self.isMaximized():
+            self.full_surface = PlaybackSurface(self)
+            self.focus_mode.hide()
+            self.full_surface.layout().addWidget(self.screen_frame)
+            self.screen_frame.show()
+            self.full_surface.showFullScreen()
+        elif self.full_surface is not None:
+            surface, self.full_surface = self.full_surface, None
+            self.screen_slot.addWidget(self.screen_frame)
+            self.screen_frame.show()
+            self.update_columns()
+            surface.hide()
+            surface.deleteLater()
         else:
-            self.showMaximized() if self.before_full else self.showNormal()
-            for splitter, sizes in zip((self.base_split,self.middle_column), self.saved_sizes):
-                if all(sizes):
-                    splitter.setSizes(sizes)
+            if self.playback_full:
+                self.saved_sizes = self.base_split.sizes(), self.middle_column.sizes()
+            self.nav_frame.setVisible(not self.playback_full)
+            self.footer.setVisible(not self.playback_full)
+            self.update_columns()
+            if self.playback_full:
+                self.showFullScreen()
+            else:
+                self.showNormal()
+                for splitter, sizes in zip((self.base_split,self.middle_column), self.saved_sizes):
+                    if all(sizes):
+                        splitter.setSizes(sizes)
         self.full_button.setFocus()

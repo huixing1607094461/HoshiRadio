@@ -52,7 +52,8 @@ class Words(QWidget):
         self.hover=self.anchor=-1
         self.setToolTip('点一个词查释义，拖过多个词查表达。金色下划线表示有语法提示。')
     def resizeEvent(self,e):
-        self.reflow()
+        if e.size().width()!=e.oldSize().width():
+            self.reflow()
     def reflow(self):
         self.cells=[];self.runs=[];self.anchor=-1
         x=y=3
@@ -66,7 +67,7 @@ class Words(QWidget):
             if x>3 and x+width>self.width():x=3;y+=h+4
             self.cells.append(QRectF(x,y,width,h));self.runs.append(run)
             x+=width+4
-        self.setMinimumHeight(y+h+4);self.update()
+        self.setFixedHeight(y+h+4);self.update()
     def paintEvent(self,e):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
         for i,(rect,run) in enumerate(zip(self.cells,self.runs)):

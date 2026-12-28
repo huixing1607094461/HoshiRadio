@@ -57,6 +57,75 @@ class StudioLayoutTests(library.Fixtures):
         w.blind.setChecked(False)
         self.assertTrue(w.left_column.isHidden() and w.right_column.isVisible())
 
+    def test_vertical_drag_changes_viewports_only(self):
+        w = self.w
+        w.resize(1400, 1000)
+        self.app.processEvents()
+
+        def measure(height):
+            w.left_column.setSizes([height, 800-height])
+            w.middle_column.setSizes([800-height, height])
+            self.app.processEvents()
+            return (
+                (w.lines.viewport().height(), w.word_scroll.viewport().height(),
+                 w.read_scroll.viewport().height()),
+                (w.lines.visualItemRect(w.lines.item(0)).height(), w.words.height(),
+                 w.grammar.height(), w.edit.height(), w.guide.height(), w.ocrline.height(),
+                 w.raw.height(), w.raw.y()-w.edit.y()),
+            )
+
+        small, before = measure(240)
+        large, after = measure(530)
+        self.assertLess(small[0], large[0])
+        self.assertGreater(small[1], large[1])
+        self.assertLess(small[2], large[2])
+        self.assertEqual(before, after)
+        tokens = w.words.data
+        w.words.data = tokens * 80
+        w.words.reflow()
+        self.app.processEvents()
+        self.assertGreater(w.word_scroll.verticalScrollBar().maximum(), 0)
+        w.words.data = tokens
+        w.words.reflow()
+        self.app.processEvents()
+        self.assertEqual(w.word_scroll.verticalScrollBar().maximum(), 0)
+
+    def test_maximized_player_keeps_window_and_draft(self):
+        from PySide6.QtCore import Qt, QEvent, QObject
+        from PySide6.QtTest import QTest
+        w = self.w
+        w.seek(1200)
+        w.showMaximized()
+        self.app.processEvents()
+        w.context_dialog.set_question('还没发出的问题')
+        sizes = w.base_split.sizes(), w.middle_column.sizes()
+        changes = []
+
+        class Monitor(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() in (QEvent.WindowStateChange, QEvent.Resize):
+                    changes.append((obj.windowState(), obj.size()))
+                return False
+
+        monitor = Monitor()
+        w.installEventFilter(monitor)
+        for key in (Qt.Key_Escape, Qt.Key_F11, None):
+            w.full_button.click()
+            self.app.processEvents()
+            self.assertTrue(w.isMaximized() and w.full_surface.isFullScreen())
+            self.assertIs(w.screen_frame.window(), w.full_surface)
+            if key:
+                QTest.keyClick(w.full_button, key)
+            else:
+                w.full_surface.close()
+            self.app.processEvents()
+            self.assertIsNone(w.full_surface)
+            self.assertIs(w.screen_frame.window(), w)
+            self.assertEqual(changes, [])
+            self.assertEqual((w.base_split.sizes(), w.middle_column.sizes()), sizes)
+            self.assertGreaterEqual(w.player.position(), 1100)
+            self.assertEqual(w.context_dialog.question.toPlainText(), '还没发出的问题')
+
     def test_scope_drafts_and_late_reply(self):
         w = self.w
         d = w.context_dialog

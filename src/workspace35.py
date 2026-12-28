@@ -70,7 +70,7 @@ class Workspace(StudioLayout):
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('3.6.2.1','tag')
+        version=label('3.6.2.2','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)

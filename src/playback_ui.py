@@ -25,7 +25,7 @@ class PlaybackKeys(QObject):
                   and key in (Qt.Key_Up,Qt.Key_Down))
         special = page=='studio' and event.modifiers()==Qt.NoModifier and key in (
             Qt.Key_R,Qt.Key_A,Qt.Key_D,Qt.Key_E,Qt.Key_F11,Qt.Key_Escape)
-        escape_full = key==Qt.Key_Escape and w.isFullScreen() and event.modifiers()==Qt.NoModifier
+        escape_full = key in (Qt.Key_Escape, Qt.Key_F11) and w.playback_full and event.modifiers()==Qt.NoModifier
         if escape_full:
             special = True
         elif page == 'review':
@@ -36,12 +36,14 @@ class PlaybackKeys(QObject):
         elif not (expand or special) and (page != 'studio' or event.modifiers() != Qt.NoModifier or key not in
               (Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right)):
             return False
-        if (not isinstance(obj, QWidget) or obj.window() is not w
-                or QApplication.activeModalWidget() or QApplication.activePopupWidget()):
+        host = w.full_surface or w
+        modal = QApplication.activeModalWidget()
+        if (not isinstance(obj, QWidget) or obj.window() not in (host, w)
+                or (modal and modal is not host) or QApplication.activePopupWidget()):
             return False
         # An editor can ignore an arrow and propagate it to its parents.
         # Only handle the first delivery, never its propagated copies.
-        if not escape_full and obj is not w.focusWidget() and not (obj is w and w.focusWidget() is None):
+        if not escape_full and obj is not host.focusWidget() and not (obj is host and host.focusWidget() is None):
             return False
         if not escape_full and isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit)):
             return False
@@ -67,7 +69,7 @@ class PlaybackKeys(QObject):
         elif special:
             if event.isAutoRepeat():
                 return True
-            if key==Qt.Key_F11 or key==Qt.Key_Escape and w.isFullScreen():
+            if key==Qt.Key_F11 or escape_full:
                 w.toggle_fullscreen()
             elif not w.hidden_answers and not w.downloading:
                 if key==Qt.Key_R:w.play()

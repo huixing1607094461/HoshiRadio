@@ -26,7 +26,12 @@ class Studio(Timing):
         split.addWidget(self.left_column)
         split.addWidget(self.middle_column)
         self.screen_frame,col=panel(10,4)
-        self.middle_column.addWidget(self.screen_frame)
+        # The splitter keeps its slot when the player moves to a fullscreen surface.
+        slot=QWidget()
+        self.screen_slot=QVBoxLayout(slot)
+        self.screen_slot.setContentsMargins(0,0,0,0)
+        self.screen_slot.addWidget(self.screen_frame)
+        self.middle_column.addWidget(slot)
         self.player_layout=col
         self.video=Screen();self.video.setMinimumSize(270,140)
         self.video.setStyleSheet('background:#111a29')
