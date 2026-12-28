@@ -41,9 +41,9 @@ class PlaybackKeys(QObject):
             return False
         # An editor can ignore an arrow and propagate it to its parents.
         # Only handle the first delivery, never its propagated copies.
-        if obj is not w.focusWidget() and not (obj is w and w.focusWidget() is None):
+        if not escape_full and obj is not w.focusWidget() and not (obj is w and w.focusWidget() is None):
             return False
-        if isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit)):
+        if not escape_full and isinstance(obj, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit)):
             return False
         if isinstance(obj,QTextEdit) and (page!='review' or not obj.isReadOnly()):
             return False
@@ -68,11 +68,7 @@ class PlaybackKeys(QObject):
             if event.isAutoRepeat():
                 return True
             if key==Qt.Key_F11 or key==Qt.Key_Escape and w.isFullScreen():
-                if w.isFullScreen():
-                    w.showMaximized() if getattr(w,'before_full',False) else w.showNormal()
-                else:
-                    w.before_full = w.isMaximized()
-                    w.showFullScreen()
+                w.toggle_fullscreen()
             elif not w.hidden_answers and not w.downloading:
                 if key==Qt.Key_R:w.play()
                 elif key==Qt.Key_A:w.sentences.save('save')

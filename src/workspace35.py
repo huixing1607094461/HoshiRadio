@@ -21,11 +21,11 @@ from teaching_settings import TeachingSettings
 from notes355 import DEPTHS, valid_record, remember
 from recording import HOME
 from passage import Passage, TranscriptList
-from context362 import ContextDialog
+from studio_layout import StudioLayout
 from usage_ui362 import UsageDialog
 
 
-class Workspace:
+class Workspace(StudioLayout):
     def layout35(self,reader_type,completion):
         if QApplication.style().objectName().lower()!='fusion':
             QApplication.setStyle('Fusion')
@@ -70,7 +70,7 @@ class Workspace:
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
         self.navigation=Navigation(list(self.nav.values()))
-        version=label('3.6.2','tag')
+        version=label('3.6.2.1','tag')
         version.setFixedHeight(24)
         header=QHBoxLayout()
         top.addLayout(header)
@@ -121,54 +121,8 @@ class Workspace:
         v.addWidget(sp,1)
         self.lines=TranscriptList()
         self.init_studio(sp,button)
-        side=QStackedWidget()
-        single,box=panel(16,9)
-        side.addWidget(single)
-        self.ocrline=QLineEdit()
-        self.ocrline.setPlaceholderText('可补充中文，修改自动保存')
-        self.ocrline.textEdited.connect(self.save_zh)
-        self.termslabel=label('','muted')
-        self.termslabel.setMaximumHeight(24)
-        self.termslabel.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
-        self.edit=QLineEdit()
-        self.edit.setObjectName('jp')
-        self.edit.setPlaceholderText('选中一句台词，或输入日语')
-        self.edit.textChanged.connect(self.note_visibility)
-        self.learned=button('标为已学',self.mark)
-        self.learned.setCheckable(True)
-        self.learned.setEnabled(False)
-        row(box,label('本句精读','title'),None,self.learned,button('收藏本句',lambda:self.bookmark(),'ghost','save'))
-        box.addWidget(self.edit)
-        self.raw=label('编辑日文后，请点「保存校正」','hint')
-        self.raw.setTextFormat(Qt.PlainText)
-        self.raw.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
-        box.addWidget(self.raw)
-        box.addWidget(self.ocrline)
-        box.addWidget(self.termslabel)
-        self.init_practice(self.practice_bar,box,side,button)
-        row(box,button('回听',self.play),button('循环',lambda:self.play(True)),button('停止',self.silence),
-            button('重识别',self.retry),button('保存校正',self.correct))
-        self.lines.itemDoubleClicked.connect(lambda _:self.play())
-        self.explain=button('讲解此句',self.manual,'go')
-        self.ask_sentence=button('继续追问',lambda:self.open_context(),'ghost')
-        self.depth=Choice()
-        self.depth.addItems(DEPTHS)
-        self.depth.setCurrentIndex(1)
-        self.depth.setToolTip('讲解深度，适用于本次运行的单句、批量和自动讲解。切换后不会自动请求。')
-        row(box,label('句子讲解','head'),self.depth,None,self.reader.action,button('AI 校对',self.proof),self.explain,self.ask_sentence,gap=5)
-        from word_popup import Explanation
-        self.notes=Explanation(self)
-        self.notes.setMinimumHeight(70)
-        self.notes.setPlaceholderText('选择台词，点击「讲解此句」。生成的讲解会保存在本机。\n\n使用云端服务会发送台词、上下文、字幕及匹配词条，可能计费。')
-        box.addWidget(self.notes,1)
-        self.manage_notes=button('批量与历史',lambda:self.desk.show_desk())
-        self.manage_notes.setToolTip('按范围讲解、查看用量、对比和恢复旧讲解')
-        row(box,self.manage_notes,button('讲解设置',self.options_dialog,'ghost'),button('复制提问词',self.copy,'ghost'),
-            button('听分离人声',self.clean_play,'ghost'),gap=3)
-        self.passage=Passage(self)
-        sp.addWidget(side)
-        sp.setSizes([785,500])
-        sp.setChildrenCollapsible(False)
+        self.nav_frame=nav
+        self.studio_widgets(utilities)
         self.collection=ReviewPage(self)
         from today_ui import Today
         self.today=Today(self,HOME)
@@ -177,18 +131,15 @@ class Workspace:
         for name in self.sections:
             views[name].setProperty('pageName',name)
             self.pages.addWidget(views[name])
-        foot=QHBoxLayout()
+        self.footer=QWidget()
+        foot=QHBoxLayout(self.footer)
         foot.setContentsMargins(26,0,26,0)
         foot.addWidget(self.status,1)
         foot.addWidget(self.pending)
         foot.addWidget(self.task_bar,2)
         foot.addWidget(self.end)
         foot.addWidget(self.task_button)
-        outer.addLayout(foot)
-        self.focus_mode=button('专注',None,'ghost','focus')
-        self.focus_mode.setCheckable(True)
-        self.focus_mode.toggled.connect(self.focus_layout)
-        self.practice_bar.addWidget(self.focus_mode)
+        outer.addWidget(self.footer)
         self.player.mediaStatusChanged.connect(self.media_ready)
         self.pulse=QTimer(self)
         self.pulse.timeout.connect(self.checkpoint)
@@ -270,25 +221,14 @@ class Workspace:
         self.tasks.put(request)
 
     def open_context(self, rows=None):
-        if not self.lesson_dir or not self.cues:
-            self.status.setText('请先打开已分析的本地节目。')
+        self.silence()
+        self.bind_context(rows)
+        if self.context_dialog is None:
+            self.status.setText('请选择有效的本地课程台词。')
             return
-        if rows is None:
-            i=self.lines.currentRow()
-            rows=(i,) if i in self.cues else ()
-            mode='single'
-        else:
-            rows=tuple(rows)
-            mode='passage'
-        if not rows or any(i not in self.cues for i in rows):
-            self.status.setText('请选择有效的节目台词。')
-            return
-        if self.context_dialog is not None:
-            self.context_dialog.close()
-        self.context_dialog=ContextDialog(self,rows,mode)
-        self.context_dialog.show()
-        self.context_dialog.raise_()
-        self.context_dialog.activateWindow()
+        self.focus_mode.setChecked(False)
+        self.show_right.setChecked(True)
+        self.context_dialog.question.setFocus()
 
     def current_page(self):
         return self.pages.currentWidget().property('pageName')
@@ -305,6 +245,7 @@ class Workspace:
                 return
             self.collection.leave()
         if page!='studio':
+            if self.playback_full:self.toggle_fullscreen()
             self.checkpoint()
             self.silence()
         if page!='search':self.shelf.stop_preview()
@@ -328,6 +269,8 @@ class Workspace:
                 return
         index=list(self.sections).index(page)
         self.pages.setCurrentIndex(index)
+        for toggle in (self.show_left,self.show_right):
+            toggle.setVisible(page=='studio')
         self.navigation.select(index)
         for j,b in self.nav.items():
             b.setChecked(j==page)
@@ -357,7 +300,7 @@ class Workspace:
         self.source.selectAll()
 
     def focus_layout(self,on):
-        self.script_frame.setVisible(not on and not self.hidden_answers)
+        self.update_columns()
         self.focus_mode.setText('退出专注' if on else '专注')
 
     def captions(self,*_):
@@ -598,6 +541,9 @@ class Workspace:
             if not self.note_for(i) and self.book.get(self.key_at(i),{}).get('notes'):
                 original='原文已修改  ·  旧讲解见「批量与历史」  ·  '+original
         self.raw.setText(original)
+        self.raw.setToolTip(original)
+        self.read_index.setText(f'第 {i+1} 句' if i>=0 else '')
+        self.bind_context()
         self.captions()
 
     def save_zh(self,value):

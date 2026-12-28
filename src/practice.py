@@ -43,6 +43,7 @@ from language import patterns,ruby_parts
 class Words(QWidget):
     clicked=Signal(int)
     selected=Signal(int,int)
+    pointing=Signal(int,int)
     def __init__(self):
         super().__init__()
         self.data=[];self.cells=[];self.marked=set();self.states={}
@@ -89,13 +90,16 @@ class Words(QWidget):
     def mouseMoveEvent(self,e):
         i=self.hit(e)
         if i>=0 or self.anchor<0:self.hover=i
+        self.pointing.emit(self.anchor if self.anchor>=0 else i,i)
         self.setCursor(Qt.PointingHandCursor if self.hover>=0 else Qt.ArrowCursor)
         if self.anchor>=0:
             scroll=self.parentWidget().parentWidget()
             scroll.ensureVisible(int(e.position().x()),int(e.position().y()),0,14)
         self.update()
     def leaveEvent(self,e):
-        if self.anchor<0:self.hover=-1
+        if self.anchor<0:
+            self.hover=-1
+            self.pointing.emit(-1,-1)
         self.update()
     def mousePressEvent(self,e):
         if e.button()==Qt.LeftButton:
@@ -130,7 +134,7 @@ def tokenize(tokenizer,line,gloss,normalized=None,morphemes=None):
     return result
 
 class Practice:
-    def init_practice(self,outer,box,side,btn):
+    def init_practice(self,box,side,btn):
         self.side=side
         self.tokenizer=None
         self.gloss={}
@@ -149,20 +153,23 @@ class Practice:
         self.fine.setToolTip('关闭时整词注音。若读音无法可靠拆分，保留整词读音。')
         self.fine.toggled.connect(self.annotate)
         self.word_scroll=scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(self.words)
-        scroll.setMinimumHeight(65);scroll.setMaximumHeight(122)
+        scroll.setMinimumHeight(65);scroll.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setStyleSheet('QScrollArea{border:1px solid #d4e4e5;border-radius:7px} QWidget{background:white}')
         self.ruby=Check('假名');self.ruby.setChecked(True)
         self.ruby.toggled.connect(self.annotate)
-        head=QHBoxLayout()
-        head.addWidget(QLabel('点词 / 拖选'),1);head.addWidget(self.grammar);head.addWidget(self.colors);head.addWidget(self.ruby);head.addWidget(self.fine)
-        box.addLayout(head);box.addWidget(scroll)
+        from design import row,label
+        row(box,label('分词精读','head'),None,label('点词 / 拖选','hint'))
+        row(box,self.colors,self.ruby,self.fine,None,gap=5)
+        box.addWidget(scroll,1)
+        self.grammar.setStyleSheet('background:#fff4d8;color:#905712;text-align:left')
+        box.addWidget(self.grammar)
+        self.words.pointing.connect(self.highlight_words)
         self.edit.textChanged.connect(self.annotate)
         self.blind=Check('盲听  F8')
         self.mask=Check('遮字幕')
         self.top=Percent();self.top.setRange(0,99);self.top.setValue(72);self.top.setSuffix('%')
         self.height_pct=Percent();self.height_pct.setRange(1,100);self.height_pct.setValue(28);self.height_pct.setSuffix('%')
-        bar=outer
         self.reveal=btn('按住看答案',lambda:None)
         self.reveal.setEnabled(False)
         self.reveal.pressed.connect(lambda:self.blind_view(False))
@@ -170,15 +177,6 @@ class Practice:
         self.blind.toggled.connect(self.switch_blind)
         for w in [self.mask,self.top,self.height_pct]:
             (w.toggled if w==self.mask else w.valueChanged).connect(self.update_band)
-        for w in [self.blind,self.reveal,self.mask]:
-            bar.addWidget(w)
-        config=QHBoxLayout()
-        for w in [QLabel('遮罩上沿'),self.top,QLabel('高度'),self.height_pct]:
-            config.addWidget(w)
-        self.settings.layout().insertLayout(4,config)
-        bar.addStretch()
-        for s,fn in [('上一句',lambda:self.step(-1)),('重听',lambda:self.play()),('下一句',lambda:self.step(1))]:
-            bar.addWidget(btn(s,fn))
         QShortcut(QKeySequence('F8'),self,activated=lambda:self.blind.toggle() if self.current_page()=='studio' else None)
         self.hidden_answers=False
         self.db_path=ROOT/'收藏.sqlite3'
@@ -188,11 +186,11 @@ class Practice:
         if i in self.cues:
             self.lines.setCurrentRow(i);self.play()
     def switch_blind(self,on):
-        self.reveal.setEnabled(on);self.blind_view(on)
+        self.reveal.setEnabled(on);self.reveal.setVisible(on);self.blind_view(on)
     def blind_view(self,on):
         self.track.dismiss()
         self.hidden_answers=on
-        self.side.setVisible(not on);self.script_frame.setVisible(not on and not self.focus_mode.isChecked())
+        self.update_columns()
         self.captions()
         self.mask.setEnabled(not self.blind.isChecked())
         self.update_band()
@@ -228,7 +226,16 @@ class Practice:
             self.words.data=[]
             self.status.setText('注音失败 '+str(e))
         self.hits=patterns(self.words.data)
-        self.grammar.setText('语法 · '+str(len(self.hits)))
+        self.grammar.setText('语法提示 · '+str(len(self.hits))+('   '+self.hits[0][2][:12] if self.hits else ''))
+        groups=[]
+        for word,k,_,pos,*_ in self.words.data:
+            if groups and pos.startswith(('助词','助动词','标点','符号')):
+                groups[-1]+=k or word
+            else:
+                groups.append(k or word)
+        reading=' / '.join(groups)
+        self.guide.setText(reading)
+        self.guide.setToolTip(reading)
         self.grammar.setToolTip('\n'.join(h[2]+'  '+h[4] for h in self.hits) or '查看整句逐词参考')
         self.words.marked={i for a,b,*_ in self.hits for i in range(a,b+1)}
         self.words.ruby=self.ruby.isChecked()
@@ -286,6 +293,8 @@ class Practice:
             self.shelf.find_examples(phrase)
         find.clicked.connect(elsewhere);v.addWidget(find)
         play=QPushButton('回听原句');play.clicked.connect(lambda:self.play());row.addWidget(play)
+        ask=QPushButton('问 AI 助教');row.addWidget(ask)
+        ask.clicked.connect(lambda:(d.accept(),self.ask_word(phrase)))
         save=QPushButton('收藏所选与原句');save.setObjectName('go');row.addWidget(save)
         save.clicked.connect(lambda:d.accept() if self.bookmark(save_options[select.currentIndex()]) else None)
         d.exec()
@@ -323,9 +332,9 @@ class Practice:
         if word[3] in ('标点','符号'):
             return
         key=self.normalized[i]
-        self.show_word(word,self.morphemes[i].part_of_speech(),*self.definitions(word,key))
+        self.show_word(word,self.morphemes[i].part_of_speech(),*self.definitions(word,key),index=i)
 
-    def show_word(self,saved_word,parts,items,error):
+    def show_word(self,saved_word,parts,items,error,index=None):
         self.today.read()
         from word_popup import forms_panel
         self.silence()
@@ -360,7 +369,14 @@ class Practice:
         else:
             label('点选符合原句的义项再收藏。未选时优先保存简释，否则保存首义。')
             label('JMdict © EDRDG  ·  中文 © Y1Z  ·  CC BY-SA 4.0','color:#56717a;font-size:9pt')
-        if parts:v.addWidget(forms_panel(b,*forms(b,parts)))
+        if parts:
+            detail,pairs=forms(b,parts)
+            if index is not None and parts[0]=='動詞':
+                te=dict(pairs).get('て形')
+                phrase=''.join(w[0] for w in self.words.data[index:index+4])
+                if te and phrase.startswith(te+'た'):
+                    label(f'本句口语缩略　{b} → {te} → {te}いた → {te}た','color:#5344c3;font-weight:600')
+            v.addWidget(forms_panel(b,detail,pairs))
         def save_word():
             n=choices.currentRow()
             gloss=senses[n] if n>=0 else meaning or (senses[0] if senses else '')
@@ -376,7 +392,9 @@ class Practice:
         play.clicked.connect(lambda:self.play())
         play.setEnabled(self.lines.currentRow() in self.cues)
         from design import row
-        row(v,play,find,None,save)
+        ask=QPushButton('问 AI 助教')
+        ask.clicked.connect(lambda:(d.accept(),self.ask_word(s)))
+        row(v,play,find,ask,None,save)
         d.exec()
     def connect_cards(self):
         db=sqlite3.connect(self.db_path)

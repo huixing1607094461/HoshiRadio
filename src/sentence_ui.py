@@ -16,7 +16,7 @@ import sentences as model
 
 
 class SentenceTools:
-    def __init__(self,w,layout):
+    def __init__(self,w):
         self.w = w
         self.job = None
         self.saved = {}
@@ -34,7 +34,6 @@ class SentenceTools:
         self.hard.setToolTip('标记或取消手动难句 (D)，标记后可在首页巩固')
         self.listing = button('已存 0',lambda:self.list_saved(),'ghost')
         self.more = button('更多',self.menu,'ghost')
-        row(layout,self.filter,self.smart,self.star,self.hard,self.listing,None,self.more,gap=3)
         w.lines.restore_range = self.click_range
         w.lines.itemSelectionChanged.connect(self.selection_changed)
 

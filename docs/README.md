@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 桌面升级、视频迁移与续学验收 | [启动与升级](使用说明.md#启动与升级) · [更新和回归](构建与资源.md#更新和回归) | [课程扫描](../src/courses.py) · [学习备份](../src/archive35.py) · [续学测试](../tests/test_library.py) |
 | 接手旧任务、判断能否发布 | [维护指令](../AGENTS.md) · [进度](progress.md) · [开发约束](rules.md) | [变更记录](../CHANGELOG.md) · [构建与资源](构建与资源.md) |
+| 三栏精听室、全屏播放与分词 | [操作手册](使用说明.md#3621-三栏精听室) | [布局](../src/studio_layout.py) · [回归](../tests/test_studio_layout.py) |
 | 整句定位、手动标难和巩固 | [智能整句与难句本](specs/sentences.md) | [整句数据](../src/sentences.py) · [精听室工具](../src/sentence_ui.py) · [测试](../tests/test_sentences.py) |
 | 上下文追问、AI 用量与预算 | [3.6.2 规范](specs/context362.md) · [操作手册](使用说明.md#362-上下文追问与-ai-用量) | [追问](../src/context362.py) · [用量账本](../src/ai_usage362.py) · [专项测试](../tests/test_ai_usage362.py) |
 | 首页、有效时长和每日目标 | [今日学习](specs/today.md) | [计时与统计](../src/today.py) · [桌面入口](../src/today_ui.py) · [首页测试](../tests/test_today.py) |

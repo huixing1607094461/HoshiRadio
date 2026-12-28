@@ -1,0 +1,370 @@
+"""Resizable studio panes and playback-only fullscreen."""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView, QGridLayout, QLineEdit, QMenu, QSizePolicy, QSplitter,
+    QStackedWidget, QStyledItemDelegate, QVBoxLayout, QWidget, QWidgetAction,
+)
+from design import Choice, button, label, panel, row
+from notes355 import DEPTHS
+from passage import Passage
+from context362 import ContextPanel, FILE, _identity
+from word_popup import Explanation
+
+
+def flexible(widget):
+    widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    return widget
+
+
+def popup(host, title, widgets):
+    """Keep live controls in one menu, including their original signal connections."""
+    menu = QMenu(host)
+    action = QWidgetAction(menu)
+    page = QWidget()
+    box = QVBoxLayout(page)
+    box.addWidget(label(title, 'head'))
+    for item in widgets:
+        if isinstance(item, tuple):
+            row(box, *item)
+        else:
+            box.addWidget(item)
+    action.setDefaultWidget(page)
+    menu.addAction(action)
+    host.setToolTip(title)
+    host.clicked.connect(lambda: menu.popup(host.mapToGlobal(host.rect().topRight())))
+
+
+class NearbyDelegate(QStyledItemDelegate):
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        size.setHeight(max(30, self.parent().viewport().height() // 5))
+        return size
+
+
+class StudioLayout:
+    def studio_widgets(self, utilities):
+        self.playback_full = False
+        self.show_left = button('', None, 'icon', 'leftPanel')
+        self.show_right = button('', None, 'icon', 'rightPanel')
+        for b, title in [(self.show_left, '台词与分词精读'), (self.show_right, 'AI 助教')]:
+            b.setToolTip('展开 / 收起' + title)
+            b.setAccessibleName(title)
+            b.setCheckable(True)
+            b.setChecked(True)
+            b.toggled.connect(self.update_columns)
+            utilities.addWidget(b)
+        self.focus_mode = button('专注', None, 'ghost')
+        self.focus_mode.setCheckable(True)
+        self.focus_mode.toggled.connect(self.focus_layout)
+        self.base_split.setObjectName('studioSplit')
+        self.base_split.setStyleSheet("""
+            QSplitter::handle:hover {background:#cec9fa;border-radius:4px}
+            QSplitter#studioSplit QPushButton {font-size:13px;padding:6px 7px}
+            QSplitter#studioSplit QLineEdit {padding:4px 7px}
+            QSplitter#studioSplit QComboBox {padding:4px 5px}
+        """)
+        self.transcript_pane()
+        self.reading_pane()
+        self.controls()
+        self.assistant_pane()
+        self.passage = Passage(self)
+        self.lines.itemSelectionChanged.connect(self.bind_context)
+        for split, sizes in [(self.base_split, [310, 646, 340]),
+                             (self.left_column, [370, 340]),
+                             (self.middle_column, [490, 220]),
+                             (self.assistant, [310, 380])]:
+            split.setChildrenCollapsible(False)
+            split.setHandleWidth(10)
+            split.setSizes(sizes)
+        self._pending_panels = {}
+        self._drafts = {}
+
+    def transcript_pane(self):
+        self.script_frame, box = panel(10, 5)
+        self.left_column.addWidget(self.script_frame)
+        self.program_name = flexible(label('', 'muted'))
+        self.near_title = label('附近台词', 'head')
+        self.expand_lines = button('全部台词', self.all_lines, 'ghost')
+        self.expand_lines.setCheckable(True)
+        self.search_line = QLineEdit()
+        self.search_line.setPlaceholderText('查找日文或中文，回车找下一句')
+        self.search_line.setClearButtonEnabled(True)
+        self.search_line.returnPressed.connect(self.find_line)
+        self.search_line.hide()
+        search = button('', self.toggle_search, 'ghost', 'search')
+        search.setToolTip('查找台词')
+        row(box, self.near_title, None, self.expand_lines, search, gap=3)
+        box.addWidget(self.search_line)
+        self.nearby = NearbyDelegate(self.lines)
+        self.normal_delegate = self.lines.itemDelegate()
+        self.lines.setItemDelegate(self.nearby)
+        self.lines.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.lines.setTextElideMode(Qt.ElideRight)
+        box.addWidget(self.lines, 1)
+        s = self.sentences
+        row(box, s.filter, s.listing, None, self.review, gap=3)
+        row(box, self.follow, None, button('字幕工具', self.subtitle_menu, 'ghost'), s.more, gap=3)
+        self.lines.currentRowChanged.connect(self.center_line)
+        self.lines.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+
+    def center_line(self, *_):
+        if not self.expand_lines.isChecked() and self.lines.currentItem() and self.syncing:
+            self.lines.scrollToItem(self.lines.currentItem(), QAbstractItemView.PositionAtCenter)
+
+    def all_lines(self, on):
+        self.expand_lines.setText('收起' if on else '全部台词')
+        self.near_title.setText('节目台词' if on else '附近台词')
+        self.word_frame.setVisible(not on)
+        self.lines.setItemDelegate(self.normal_delegate if on else self.nearby)
+        self.lines.doItemsLayout()
+        if self.lines.currentItem():
+            self.lines.scrollToItem(self.lines.currentItem(), QAbstractItemView.PositionAtCenter)
+
+    def toggle_search(self):
+        self.search_line.setVisible(self.search_line.isHidden())
+        if self.search_line.isVisible():
+            self.search_line.setFocus()
+
+    def find_line(self):
+        key = self.search_line.text().strip().casefold()
+        for n in range(len(self.rows)):
+            i = (self.lines.currentRow()+1+n) % len(self.rows)
+            if not self.lines.item(i).isHidden() and key in (self.rows[i][1]+self.zh[i]).casefold():
+                self.lines.setCurrentRow(i)
+                self.pick(self.lines.item(i))
+                return
+        self.status.setText('当前筛选中没有找到台词')
+
+    def reading_pane(self):
+        self.side = QStackedWidget()
+        self.middle_column.addWidget(self.side)
+        single, box = panel(11, 5)
+        self.side.addWidget(single)
+        self.read_index = label('', 'muted')
+        self.learned = button('标为已学', self.mark)
+        self.learned.setCheckable(True)
+        self.learned.setEnabled(False)
+        self.edit = QLineEdit()
+        self.edit.setObjectName('jp')
+        self.edit.setPlaceholderText('选中一句台词，或输入日语')
+        self.edit.textChanged.connect(self.note_visibility)
+        self.ocrline = QLineEdit()
+        self.ocrline.setPlaceholderText('可补充中文，修改自动保存')
+        self.ocrline.textEdited.connect(self.save_zh)
+        self.raw = flexible(label('', 'hint'))
+        self.termslabel = flexible(label('', 'hint'))
+        self.guide = flexible(label('', 'muted'))
+        self.guide.setStyleSheet('color:#6655b9;font:15px "Yu Gothic UI"')
+        self.guide.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.word_frame, words = panel(11, 7)
+        self.left_column.addWidget(self.word_frame)
+        self.init_practice(words, self.side, button)
+        s = self.sentences
+        more = button('⋯', None, 'ghost')
+        popup(more, '校正与回听', [button('重识别', self.retry), button('AI 校对', self.proof),
+              button('听分离人声', self.clean_play), button('收藏本句', lambda: self.bookmark())])
+        row(box, label('本句精读', 'head'), self.read_index, None, s.smart,
+            button('笔记', lambda: s.save('memo'), 'ghost', 'notes'), more)
+        row(box, label('原文', 'muted'), self.edit).setStretch(1, 1)
+        row(box, label('跟读', 'muted'), self.guide).setStretch(1, 1)
+        row(box, label('译文', 'muted'), self.ocrline).setStretch(1, 1)
+        info = row(box, self.raw, self.termslabel)
+        info.setStretch(0, 2)
+        info.setStretch(1, 1)
+        self.explain = button('讲解此句', self.manual, 'go')
+        row(box, self.learned, s.star, s.hard, None, button('保存校正', self.correct), self.explain, gap=4)
+        self.lines.itemDoubleClicked.connect(lambda _: self.play())
+
+    def highlight_words(self, a, b):
+        if self.edit.hasFocus() or self.passage.rows or max(a,b)>=len(self.words.data):
+            return
+        if min(a,b)<0:
+            self.edit.deselect()
+            return
+        start, stop = sorted((a,b))
+        text = self.edit.text()
+        pos = 0
+        for i, (word,*_) in enumerate(self.words.data[:stop+1]):
+            offset = text.find(word, pos)
+            if offset < 0:
+                return
+            if i == start:
+                first = offset
+            pos = offset+len(word)
+        self.edit.setSelection(len(text[:first].encode('utf-16-le'))//2,
+                               len(text[first:pos].encode('utf-16-le'))//2)
+
+    def controls(self):
+        self.pause.setFixedSize(34, 34)
+        self.pause.setAccessibleName('播放')
+        self.pause.setStyleSheet('border-radius:17px;padding:0')
+        self.reveal.hide()
+        self.blind.setText('盲听')
+        self.blind.setToolTip('盲听 F8')
+        self.reveal.setText('看答案')
+        self.reveal.setToolTip('按住看答案')
+        self.speed.setFixedWidth(68)
+        self.subtitle_mode.setFixedWidth(98)
+        volume = button('', None, 'ghost', 'sound')
+        popup(volume, '音量', [(self.volume_text, self.vol)])
+        self.ab_menu = button('A–B', None, 'ghost')
+        popup(self.ab_menu, '区间循环', [(self.set_a, self.set_b),
+              (self.ab_toggle, button('清除', self.clear_ab))])
+        self.ab_toggle.toggled.connect(lambda on: self.ab_menu.setText('A–B ✓' if on else 'A–B'))
+        self.full_button = button('', self.toggle_fullscreen, 'ghost', 'focus')
+        self.full_button.setToolTip('全屏播放 / 退出全屏  F11')
+        self.full_button.setAccessibleName('全屏播放')
+        self.player_more = button('⋯', None, 'ghost')
+        popup(self.player_more, '字幕偏移与遮罩', [
+            (label('整期偏移'), self.offset, button('重置', lambda: self.offset.setValue(0))),
+            label('负数提前，正数推迟。', 'hint'), self.mask,
+            (label('上沿'), self.top, label('高度'), self.height_pct),
+            (button('后退 5 秒', lambda: self.seek(self.player.position()-5000)),
+             button('前进 5 秒', lambda: self.seek(self.player.position()+5000))),
+            (button('上一句', lambda: self.step(-1)), button('下一句', lambda: self.step(1))),
+            button('停止回听', self.silence)])
+        self.loop_button = button('单句循环', self.loop_sentence, 'ghost')
+        self.replay = button('重听', lambda: self.play(), 'ghost')
+        self.controls_row = row(self.player_layout, self.pause, self.replay,
+            self.loop_button, self.pause_each, self.blind, self.reveal, self.ab_menu,
+            None, self.speed, volume, self.subtitle_mode, self.full_button, self.player_more, gap=2)
+        self.player_layout.removeWidget(self.stack)
+        stage = QGridLayout()
+        stage.setContentsMargins(0,0,0,0)
+        stage.setSpacing(0)
+        stage.addWidget(self.stack, 0, 0)
+        heading = QWidget()
+        heading.setStyleSheet('background:transparent')
+        head = QGridLayout(heading)
+        self.program_name.setStyleSheet('color:white;background:#770e1230;border-radius:6px;padding:5px')
+        self.focus_mode.setStyleSheet('color:white;background:#990e1230')
+        head.addWidget(self.program_name, 0, 0)
+        head.addWidget(self.focus_mode, 0, 1)
+        head.setColumnStretch(0, 1)
+        stage.addWidget(heading, 0, 0, Qt.AlignTop)
+        strip = QWidget()
+        captions = QVBoxLayout(strip)
+        captions.setSpacing(0)
+        captions.setContentsMargins(0,0,0,0)
+        for caption in (self.jp_caption, self.zh_caption):
+            self.player_layout.removeWidget(caption)
+            caption.setStyleSheet(caption.styleSheet()+';background:#eaf9f9ff;padding:3px')
+            captions.addWidget(caption)
+        stage.addWidget(strip, 0, 0, Qt.AlignBottom)
+        self.player_layout.insertLayout(0, stage, 1)
+        self.stack.currentChanged.connect(lambda i: heading.setVisible(i!=2))
+        self.screen_frame.setMinimumWidth(max(490, self.controls_row.minimumSize().width()+28))
+
+    def loop_sentence(self):
+        if self.segment and self.segment[2]:
+            self.silence()
+        else:
+            self.play(True)
+
+    def assistant_pane(self):
+        frame, box = panel(12, 6)
+        self.right_column = frame
+        self.base_split.addWidget(frame)
+        self.assistant = QSplitter(Qt.Vertical)
+        self.manage_notes = button('批量与历史', lambda: self.desk.show_desk())
+        more = button('⋯', None, 'ghost')
+        popup(more, '讲解与用量', [self.reader.action, self.manage_notes,
+              button('讲解设置', self.options_dialog), button('AI 用量', self.show_usage),
+              button('复制提问词', self.copy)])
+        row(box, label('✦ AI 助教', 'head'), None, more,
+            button('›', lambda: self.show_right.setChecked(False), 'ghost'))
+        self.lessons = QStackedWidget()
+        self.assistant.addWidget(self.lessons)
+        single = QWidget()
+        top = QVBoxLayout(single)
+        top.setContentsMargins(0,0,0,0)
+        self.lessons.addWidget(single)
+        self.depth = Choice()
+        self.depth.addItems(DEPTHS)
+        self.depth.setCurrentIndex(1)
+        self.depth.setToolTip('应用于单句、批量与自动讲解。切换不会自动请求。')
+        row(top, label('本句讲解', 'head'), None, self.depth)
+        self.notes = Explanation(self)
+        self.notes.setMinimumHeight(70)
+        self.notes.setPlaceholderText('选择台词，点击「讲解此句」。讲解保存在本机。云端请求可能计费。')
+        top.addWidget(self.notes, 1)
+        self.questions = QStackedWidget()
+        self.questions.addWidget(label('继续追问 · 请先选择本地课程台词', 'muted'))
+        self.assistant.addWidget(self.questions)
+        box.addWidget(self.assistant, 1)
+
+    def bind_context(self, rows=None):
+        if not hasattr(self, 'passage'):
+            return
+        if rows is None:
+            rows = self.passage.rows or (self.lines.currentRow(),)
+        rows = tuple(rows)
+        valid = self.lesson_dir and rows and all(i in self.cues and i<len(self.rows) for i in rows)
+        key = (self.lesson_dir / FILE, _identity(self, rows)) if valid else None
+        previous = self.context_dialog
+        if previous:
+            if key == (previous.path, previous.key) and rows == previous.rows:
+                return
+            self.questions.removeWidget(previous)
+            self.context_dialog = None
+            self.release_context(previous)
+        if not valid:
+            self.questions.setCurrentIndex(0)
+            return
+        panel = self._pending_panels.pop(key, None)
+        if panel is None:
+            panel = ContextPanel(self, rows, 'passage' if len(rows)>1 else 'single')
+            panel.question.setPlainText(self._drafts.pop(key, ''))
+            panel.question.textChanged.connect(self.pause_for_question)
+        self.context_dialog = panel
+        self.questions.addWidget(panel)
+        self.questions.setCurrentWidget(panel)
+
+    def pause_for_question(self):
+        if self.context_dialog and self.context_dialog.question.hasFocus():
+            self.silence()
+
+    def release_context(self, panel):
+        if panel is self.context_dialog:
+            return
+        key = panel.path, panel.key
+        if panel.busy:
+            self._pending_panels[key] = panel
+            return
+        self._pending_panels.pop(key, None)
+        if panel.question.toPlainText():
+            self._drafts[key] = panel.question.toPlainText()
+        panel.deleteLater()
+
+    def ask_word(self, text):
+        self.open_context(self.passage.rows or None)
+        if self.context_dialog and not self.context_dialog.busy:
+            field = self.context_dialog.question
+            self.context_dialog.set_question((field.toPlainText()+'\n「'+text+'」在这里是什么意思？').strip())
+
+    def update_columns(self, *_):
+        visible = not self.playback_full and not self.hidden_answers
+        sides = visible and not self.focus_mode.isChecked()
+        self.left_column.setVisible(sides and self.show_left.isChecked())
+        self.right_column.setVisible(sides and self.show_right.isChecked())
+        self.side.setVisible(visible)
+        self.focus_mode.setVisible(not self.playback_full)
+
+    def toggle_fullscreen(self):
+        self.track.dismiss()
+        self.playback_full = not self.playback_full
+        if self.playback_full:
+            self.before_full = self.isMaximized()
+            self.saved_sizes = self.base_split.sizes(), self.middle_column.sizes()
+        self.nav_frame.setVisible(not self.playback_full)
+        self.footer.setVisible(not self.playback_full)
+        self.update_columns()
+        self.full_button.setAccessibleName('退出全屏' if self.playback_full else '全屏播放')
+        if self.playback_full:
+            self.showFullScreen()
+        else:
+            self.showMaximized() if self.before_full else self.showNormal()
+            for splitter, sizes in zip((self.base_split,self.middle_column), self.saved_sizes):
+                if all(sizes):
+                    splitter.setSizes(sizes)
+        self.full_button.setFocus()

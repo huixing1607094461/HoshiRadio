@@ -17,7 +17,8 @@
 | [VideoImport](../src/import_video.py) 与 [TaskCenter](../src/tasks353.py) | 选择导入模式、启停后台任务、接收阶段结果 | [recording.run](../src/recording.py) 处理识别，[断点模块](../src/resume353.py) 处理可恢复阶段 |
 | [Studio](../src/studio.py)、[Timing](../src/timing.py) 与 [字幕编辑](../src/subtitle_ui.py) | 播放器位置、台词时间、偏移、选句与回听 | `Studio.advance` 从毫秒换算为秒，`Timing.bounds` 应用偏移。查错时区分原时间、偏移和播放位置 |
 | [Practice](../src/practice.py)、[ReviewPage](../src/review_ui.py) 与 [review354](../src/review354.py) | 建卡与原声快照、显示和输入、排期与事务 | 同一个词的不同例句有独立卡片，查阅分组与评分粒度不同 |
-| [ContextDialog](../src/context362.py) 与 [UsageDialog](../src/usage_ui362.py) | 从单句或选段发起带上下文的追问，按学习水平生成本机对话记录，查看日/月、节目和功能用量 | `questions362.json` 按台词键和原文保存回答。`ai_usage362.sqlite3` 只保存时间、标签、状态、token 与本机估算，不保存请求内容或凭据 |
+| [StudioLayout](../src/studio_layout.py) | 左侧台词与分词，中间播放器与单句或选段，右侧讲解与追问 | 拖动 QSplitter 改变布局。全屏隐藏外围控件，沿用现有媒体对象与时间轴 |
+| [ContextPanel](../src/context362.py) 与 [UsageDialog](../src/usage_ui362.py) | 从单句或选段发起带上下文的追问，按学习水平生成本机对话记录，查看日/月、节目和功能用量 | `questions362.json` 按台词键和原文保存回答。`ai_usage362.sqlite3` 只保存时间、标签、状态、token 与本机估算，不保存请求内容或凭据 |
 
 ## 追踪一条本地导入与续学路径
 
@@ -32,7 +33,7 @@
 ## 另两条写入路径
 
 - **选段精读**　[Passage.start](../src/passage.py) 将 `PassageRequest` 放入 `tasks`，`Window.worker` 调用讲解接口，结果通过 `events` 回到 `Window.tick` 和 `Passage.finish`。先核对课程和原文，再经 `save_book` 存入 `notebook35.json`。[通读摘要](../src/reading.py) 是上下文来源。[选段规范](specs/passage.md)解释如何处理旧回复。
-- **上下文追问**　`Workspace.open_context` 根据当前单句或连续选段创建 `ContextDialog`，发送前确认范围和学习水平。`ContextRequest` 在后台线程调用接口，回答按台词键和原文保存到 `questions362.json`。`ai_usage362.track` 在所有 AI 请求外层记录成功、失败和服务返回 token，追问继续复用同一 key，切句或改稿自然分离。
+- **上下文追问**　`StudioLayout.bind_context` 按课程文件和台词原文绑定内嵌 `ContextPanel`，保留未完成请求对应的面板和本次运行的草稿，发送前确认范围和学习水平。`ContextRequest` 在后台线程调用接口，回答按台词键和原文保存到 `questions362.json`。`ai_usage362.track` 在所有 AI 请求外层记录成功、失败和服务返回 token，追问继续复用同一 key，切句或改稿自然分离。
 - **复习**　`Practice.bookmark` → `save_card` 写入 `cards`。`ReviewPage.enter` → `refresh` → `study_card` 读取到期卡。`ReviewPage.grade` → `review354.grade_card` 在一次事务内追加 `reviews354` 并更新 `cards`。详见[复习规范](specs/review.md)。
 
 ## 数据边界

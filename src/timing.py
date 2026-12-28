@@ -10,7 +10,7 @@ def display(ms):
     return f'{ms//60000:02d}:{ms//1000%60:02d}.{ms//100%10}'
 
 class Timing:
-    def init_timing(self,col,btn):
+    def init_timing(self,btn):
         self.ab_a=self.ab_b=None
         self.paused_at=None;self.last_pos=None
         self.offset=Offset()
@@ -26,9 +26,6 @@ class Timing:
         self.ab_toggle.toggled.connect(self.toggle_ab)
         self.ab_toggle.setStyleSheet('QPushButton:checked{background:#126d66;color:white}')
         self.ab_toggle.setEnabled(False)
-        bar=QHBoxLayout()
-        for w in [self.pause_each,self.set_a,self.set_b,self.ab_toggle,btn('清除',self.clear_ab),QLabel('字幕±'),self.offset]:bar.addWidget(w)
-        col.addLayout(bar)
         self.player.mediaStatusChanged.connect(self.playback_end)
     def reset_step(self,*_):
         self.paused_at=None;self.last_pos=self.player.position()

@@ -66,7 +66,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '3.6.2'
+APP_VERSION = '3.6.2.1'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -377,6 +377,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
                 task,answer,tokens,error=v
                 if task.dialog is not None:
                     task.dialog.finish(task,answer,tokens,error)
+                    self.release_context(task.dialog)
                 if error:self.status.setText(error)
                 continue
             if k=='read_progress':
@@ -479,7 +480,7 @@ if __name__=='__main__':
                 assert flags==[False]
                 reopened.cleanup()
                 assert SavedProfile.load(root) is None
-            result='3.6.2 OK · isolated Edge reopen, guest check and cleanup'
+            result='3.6.2.1 OK · isolated Edge reopen, guest check and cleanup'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-remember.txt').write_text(result,encoding='utf8')
     elif '--test-portal' in sys.argv:
@@ -490,7 +491,7 @@ if __name__=='__main__':
                     page.goto(PORTAL,wait_until='domcontentloaded',timeout=35000)
                     page.wait_for_function("()=>['扫码','密码登录'].every(t=>document.body.innerText.includes(t))",timeout=20000)
                     assert login_flag(page) is False
-                    result='3.6.2 OK · official QR and password login controls, guest status'
+                    result='3.6.2.1 OK · official QR and password login controls, guest status'
         except Exception as exc:result='failed '+type(exc).__name__
         (HOME/'qa-portal.txt').write_text(result,encoding='utf8')
     elif '--test-download' in sys.argv:
@@ -504,7 +505,7 @@ if __name__=='__main__':
                         app.processEvents();time.sleep(.025)
                         if win.player.position()>300:break
                     assert win.player.hasVideo() and win.player.hasAudio() and win.player.position()>0
-                    result=f'3.6.2 OK {path.stat().st_size} bytes {win.player.duration()} ms'
+                    result=f'3.6.2.1 OK {path.stat().st_size} bytes {win.player.duration()} ms'
                 finally:win.close();app.processEvents()
         except Exception as e:result='failed '+type(e).__name__
         (HOME/'qa-download.txt').write_text(result,encoding='utf8')
@@ -600,7 +601,7 @@ if __name__=='__main__':
             win.desk.target=0
             win.desk.refresh()
             assert win.desk.preview_text.text() and win.desk.heading.text()=='第 1 句'
-            result=str(('3.6.2 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
+            result=str(('3.6.2.1 OK',len(win.gloss),win.words.data,win.status.text(),win.zh[:5],len(win.terms.rows),win.segment,win.player.duration()))
         except Exception:result=traceback.format_exc()
         (HOME/'qa3.txt').write_text(result,encoding='utf8')
     elif '--test' in sys.argv:
