@@ -198,12 +198,14 @@ def hard_cards(db):
     return result
 
 
-def grade_card(db, card_id, grade, now):
+def grade_card(db, card_id, grade, now, *, round_state=None):
+    import rounds413
     with db:
         db.execute('BEGIN IMMEDIATE')
-        row = db.execute('SELECT days FROM cards WHERE id=?', (card_id,)).fetchone()
-        if row is None:
+        row = db.execute('SELECT days,due FROM cards WHERE id=?', (card_id,)).fetchone()
+        if row is None or round_state is not None and row[1] > now:
             raise ValueError('收藏已变更，请刷新')
+        rounds413.on_grade(db, card_id, round_state)
         days, delay = schedule(row[0], grade)
         due = now+delay
         if days:
@@ -221,6 +223,7 @@ def grade_card(db, card_id, grade, now):
 
 
 def remove_card(db, card_id):
+    import rounds413
     with db:
         if log_exists(db):
             # Keep anonymous activity counts. A reused SQLite id must not inherit old reviews.
@@ -229,6 +232,7 @@ def remove_card(db, card_id):
             db.execute('DELETE FROM ranges361 WHERE card=?',(card_id,))
             db.execute('DELETE FROM drills361 WHERE card=?',(card_id,))
         db.execute('DELETE FROM cards WHERE id=?', (card_id,))
+        rounds413.on_remove(db, card_id)
 
 
 def history(db, card_id):

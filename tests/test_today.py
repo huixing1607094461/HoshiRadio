@@ -10,6 +10,7 @@ import test_library as library
 from archive35 import backup, restore
 from today import Activity, FILE, DEFAULTS, cards, midnight
 import review354
+import rounds413
 
 
 class Ledger(library.Fixtures):
@@ -88,6 +89,35 @@ class Ledger(library.Fixtures):
         with self.assertRaises(ValueError):
             restore(self.home,bad)
         self.assertEqual(self.clock.summary(self.day),expected)
+
+    def test_round_quota_tracks_the_homepage_after_manual_ratings_and_deletion(self):
+        path = self.home/'cards.sqlite3'
+        now = int(self.now) + 15
+        with closing(sqlite3.connect(path)) as db:
+            db.execute('CREATE TABLE cards(id INTEGER PRIMARY KEY,word,base,pos,days,due)')
+            db.executemany('INSERT INTO cards VALUES(?,?,?,?,?,0)', [
+                (1, '食べて', '食べる', '动词', 0), (2, '食べた', '食べる', '动词', 0),
+                (3, '駅', '駅', '名词', 0), (4, '行ってきます', '', '表达', 0),
+                (5, '朝', '朝', '名词', 7)])
+            db.commit()
+
+            def check(expected):
+                state = rounds413.prepare(db, now, daily=1)
+                self.assertEqual((state.learned, cards(path, now)['new']), (expected, expected))
+                return set(state.ids)
+
+            # Manual study counts too. An old interval, an expression and a
+            # second example of an already learned word consume no extra slots.
+            for card in (5, 4, 1):
+                review354.grade_card(db, card, 2, now)
+            self.assertEqual(check(1), {2})
+            review354.grade_card(db, 2, 0, now)
+            self.assertEqual(check(1), set())
+            review354.remove_card(db, 1)
+            self.assertEqual(check(1), set())
+            review354.remove_card(db, 2)
+            self.assertEqual(check(0), {3})
+            self.assertEqual(cards(path, now)['attempts'], 4)
 
     def test_word_and_card_counts(self):
         path = self.home/'cards.sqlite3'

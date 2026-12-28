@@ -7,20 +7,21 @@ from random import choice
 import sqlite3
 import time
 
-from PySide6.QtCore import Qt, QTimer, QUrl, QBuffer, QIODevice, QRectF
+from PySide6.QtCore import Qt, QTimer, QUrl, QBuffer, QIODevice, QRectF, QSignalBlocker
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
                                QStackedWidget, QListWidget, QTextBrowser, QSizePolicy,
-                               QMessageBox, QApplication, QComboBox, QProgressBar)
-from design import panel, label, button, row, Choice, Check
+                               QMessageBox, QApplication, QComboBox, QProgressBar,
+                               QDialog, QDialogButtonBox, QFormLayout, QInputDialog)
+from design import panel, label, button, row, Choice, Check, Percent
 from twilight import Landscape, icon, IRIS
 from examples352 import STATES, learning_state, lines
 from word_forms import forms
 import review354 as review
+import rounds413 as rounds
 import sentences
-from PySide6.QtWidgets import QInputDialog
 
 
 class Week(QWidget):
@@ -75,6 +76,7 @@ class ReviewPage(QWidget):
         self.mode = review.STUDY
         self.question = None
         self.mixed_choice = None
+        self.round_state = None
         self.completed = 0
         self.setFocusPolicy(Qt.StrongFocus)
         self.due_count = 0
@@ -127,6 +129,7 @@ class ReviewPage(QWidget):
             b.setText('  '+name)
             self.filters.append((b,count))
             if i==review.STUDY:
+                b.setToolTip('全部到期卡片，包含因每日新词额度暂缓的卡片。可练数量见本轮进度。')
                 v.insertWidget(1,b)
             else:
                 v.addWidget(b)
@@ -171,7 +174,7 @@ class ReviewPage(QWidget):
         self.toggle.setToolTip('空格键暂停或继续')
         self.stop_button = button('停止',self.stop)
         row(v,self.original,self.audio,self.toggle,self.stop_button)
-        self.study_box, study = panel(18,8)
+        self.study_box, study = panel(14,6)
         self.study_box.hide()
         middle.addWidget(self.study_box, 4)
         self.question_type = Choice()
@@ -186,13 +189,16 @@ class ReviewPage(QWidget):
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(5)
         study.addWidget(self.progress)
+        self.round_counts = label('','muted')
+        self.round_settings = button('分轮设置',self.open_round_settings,'ghost')
+        self.next_round = button('下一轮',lambda:self.change_round(next_round=True),'go')
+        self.next_round.hide()
+        row(study,self.round_counts,None,self.round_settings,self.next_round,gap=6)
         self.prompt = QTextBrowser()
         self.prompt.setStyleSheet('QTextBrowser{background:transparent;border:none}')
         self.prompt.setMinimumHeight(56)
         self.prompt.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
-        study.addStretch(1)
-        study.addWidget(self.prompt,3)
-        study.addStretch(1)
+        study.addWidget(self.prompt,1)
         self.study_hint = label('','muted')
         self.study_hint.setAlignment(Qt.AlignCenter)
         self.study_hint.setWordWrap(True)
@@ -288,8 +294,6 @@ class ReviewPage(QWidget):
     def enter(self):
         self.focus_group = None
         self.mode = review.STUDY
-        self.ids = []
-        self.completed = 0
         self.search.clear()
         if self.db is None:
             self.db = self.host.connect_cards()
@@ -335,6 +339,8 @@ class ReviewPage(QWidget):
             self.db.close()
             self.db = None
         self.card = None
+        # A restored backup may replace the collection before the next enter().
+        self.round_state = None
 
     def refresh(self, preferred=None):
         self.rows = review.entries(self.db)
@@ -373,7 +379,9 @@ class ReviewPage(QWidget):
                 if (revealed and current is not None and self.selected_id==current
                         and self.question==question and self.reveal.isVisible()):
                     self.show_answer()
-            except sqlite3.Error:
+            except (sqlite3.Error,ValueError):
+                if self.mode==review.STUDY:
+                    self.round_error()
                 self.host.status.setText('复习记录暂不可用，请重新进入收藏页')
 
     def practice_group(self, title, ids):
@@ -383,12 +391,9 @@ class ReviewPage(QWidget):
 
     def choose_mode(self, mode):
         self.focus_group = None
-        if mode==review.STUDY:
-            if self.mode==mode:
-                self.filters[mode][0].setChecked(True)
-                return
-            self.ids = []
-            self.completed = 0
+        if mode==review.STUDY and self.mode==mode:
+            self.filters[mode][0].setChecked(True)
+            return
         self.mode = mode
         self.search.blockSignals(True)
         self.search.clear()
@@ -405,6 +410,8 @@ class ReviewPage(QWidget):
             self.host.status.setText('双击回听  ·  空格播放或暂停  ·  1–4 评分')
 
     def study_shortcuts(self):
+        if self.round_state is None or not self.ids:
+            return self.study_hint.text()
         if self.question and self.question.kind==review.LISTENING:
             return '空格播放或暂停存档  ·  回车揭晓  ·  1–4 评分'
         if self.question_type.currentIndex():
@@ -412,22 +419,104 @@ class ReviewPage(QWidget):
         return '回车揭晓  ·  1–4 评分  ·  空格播放或暂停'
 
     def change_question_type(self, index):
-        if self.mode!=review.STUDY or self.db is None:
+        if self.mode!=review.STUDY or self.db is None or self.round_state is None:
             return
         # Redraw only the current card. Changing direction never reorders the queue.
         self.stop()
-        self.display()
+        try:
+            if self.card is None:
+                self.round_state = rounds.remember(self.db,self.round_state,index)
+            self.display()
+        except (sqlite3.Error,ValueError):
+            self.round_error()
+            return
         self.setFocus()
         self.host.status.setText(self.study_shortcuts())
 
-    def study_card(self, now):
-        self.ids = review.study_order(self.rows,now,self.ids)
+    def open_round_settings(self):
+        state = self.round_state
+        if self.mode!=review.STUDY or self.db is None or state is None:
+            return
+        self.stop()
+        dialog = QDialog(self)
+        dialog.setWindowTitle('分轮设置')
+        layout = QVBoxLayout(dialog)
+        form = QFormLayout()
+        layout.addLayout(form)
+        daily = Percent()
+        daily.setObjectName('daily_new')
+        daily.setRange(0,999)
+        daily.setSpecialValueText('暂停新词')
+        daily.setValue(state.daily)
+        size = Percent()
+        size.setObjectName('round_size')
+        size.setRange(1,999)
+        size.setValue(state.size)
+        form.addRow('每日新词',daily)
+        form.addRow('每轮题数',size)
+        layout.addWidget(label(f'今日已学 {state.learned} 个新词，同一原形只占一个名额。','muted'))
+        layout.addWidget(label('每日新词设为 0 可暂停新词。本轮已评进度保留。','muted'))
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText('确定')
+        buttons.button(QDialogButtonBox.Cancel).setText('取消')
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec()==QDialog.Accepted and state is self.round_state:
+            self.change_round(daily=daily.value(),size=size.value())
+        dialog.deleteLater()
+        self.setFocus()
+
+    def change_round(self, **changes):
+        if self.mode!=review.STUDY or self.db is None or self.round_state is None:
+            return
+        self.study_card(int(time.time()),expected=self.round_state,**changes)
+        if self.round_state is not None:
+            self.setFocus()
+            self.host.status.setText(self.study_shortcuts() if changes.get('next_round') else '设置已生效，保留本轮已评进度')
+
+    def round_error(self):
+        # No stale answer or enabled grade buttons after a concurrent edit or I/O error.
+        self.stop()
+        self.round_state = self.card = self.selected_id = self.mixed_choice = None
+        self.ids = []
+        self.completed = 0
+        self.progress.reset()
+        self.progress_text.clear()
+        self.round_counts.clear()
+        self.question_type.setEnabled(False)
+        self.round_settings.setEnabled(False)
+        self.next_round.hide()
+        self.display()
+        self.host.status.setText(self.study_hint.text())
+
+    def study_card(self, now, **changes):
+        try:
+            state = rounds.prepare(self.db,now,**changes)
+        except (sqlite3.Error,ValueError):
+            self.round_error()
+            return
+        self.question_type.setEnabled(True)
+        self.round_settings.setEnabled(True)
+        # The first grade makes the direction resumable. Within this window the
+        # current selection survives a trip to another page, even before grading.
+        if self.round_state is None and state.completed:
+            with QSignalBlocker(self.question_type):
+                self.question_type.setCurrentIndex(state.kind)
+            self.mixed_choice = (state.ids[0],state.mixed) if state.mixed and state.ids else None
+        self.round_state = state
+        self.ids = list(state.ids)
+        self.completed = state.completed
         self.progress_text.setText(f'本轮已学 {self.completed}   ·   剩余 {len(self.ids)}')
         self.progress.setRange(0,max(1,self.completed+len(self.ids)))
         self.progress.setValue(self.completed)
+        self.round_counts.setText(f'新学 {state.new}   ·   到期 {state.due}   ·   短时重练 {state.retry}')
+        self.round_counts.setToolTip(f'每轮 {state.size} 题   ·   今日新词 {state.learned}/{state.daily} 个')
+        self.next_round.setVisible(state.full and state.waiting>0)
         if self.ids:
             self.load_card(self.ids[0])
         else:
+            self.stop()
             self.mixed_choice = None
             self.selected_id = self.card = None
             self.display()
@@ -451,13 +540,32 @@ class ReviewPage(QWidget):
         return review.question(r,self.mixed_choice[1],tokenizer)
 
     def study_prompt(self, r):
-        if not r:
+        state = self.round_state
+        if state is None:
+            kind,title = '学习','轮次暂不可用'
+            hint = '请重新进入收藏页，若仍无法读取，可在「我的」中恢复备份'
+        elif not r:
             kind = '学习完成' if self.completed else '学习'
             title = '本轮已完成' if self.completed else '暂无到期卡片'
-            hint = '下次复习  '+review.when(self.future,time.time()) if self.future else '在精听室收藏单词或句子后，就可以开始学习'
+            if state.full and state.waiting:
+                hint = f'还有 {state.waiting} 题可练，点击「下一轮」继续'
+            elif state.blocked:
+                title = '今日新词额度已用完' if state.daily else '已暂停新词'
+                hint = f'暂缓 {state.blocked} 个新词，可在「分轮设置」调整'
+            else:
+                hint = '在精听室收藏单词或句子后，就可以开始学习'
+            if state.future and not state.waiting:
+                when = '下次复习  '+review.when(state.future,time.time())
+                if state.short:
+                    when += '（短时重练）'
+                hint = hint+'  ·  '+when if state.blocked else when
         else:
-            kind = ('单词' if r['word'] else '句子') + ('  ·  复习' if r['days'] or r['due'] else '  ·  新学')
+            category = {'new':'新学','due':'到期','retry':'短时重练'}[state.current]
+            kind = ('单词' if r['word'] else '句子') + '  ·  ' + category
             self.question = self.study_question(r)
+            selected = self.question_type.currentIndex()
+            mixed = self.question.kind if selected==review.MIXED else 0
+            self.round_state = rounds.remember(self.db,state,selected,mixed)
             if self.question.kind:
                 title,hint = self.question.prompt,self.question.hint
             elif self.question_type.currentIndex():
@@ -473,7 +581,7 @@ class ReviewPage(QWidget):
         self.kind.setText(kind)
         self.study_hint.setText(hint)
         size = 32 if len(title)<12 else 21
-        self.prompt.setHtml(f'<p align="center" style="margin-top:15px;font-size:{size}px;'
+        self.prompt.setHtml(f'<p align="center" style="margin-top:8px;font-size:{size}px;'
                             f'font-weight:600;color:#282547">{escape(title)}</p>')
         self.prompt.verticalScrollBar().setValue(0)
 
@@ -583,6 +691,8 @@ class ReviewPage(QWidget):
         self.stop()
         try:
             self.card = self.db.execute('SELECT * FROM cards WHERE id=?',(card_id,)).fetchone()
+            if self.mode==review.STUDY and self.card is None:
+                raise ValueError('当前题已移除')
             if self.mode==1 and self.card:
                 index = self.list.currentRow()
                 if self.ids[index]!=card_id:
@@ -590,7 +700,10 @@ class ReviewPage(QWidget):
                     self.book_item(index,self.card)
             self.selected_id = card_id
             self.display()
-        except (OSError,sqlite3.Error):
+        except (OSError,sqlite3.Error,ValueError):
+            if self.mode==review.STUDY:
+                self.round_error()
+                return
             self.host.status.setText('无法读取这张卡片，请重新进入收藏页')
 
     def choose_example(self, index):
@@ -898,13 +1011,20 @@ class ReviewPage(QWidget):
         studying = self.mode==review.STUDY
         following = None if studying else self.ids[(self.list.currentRow()+1)%len(self.ids)]
         try:
-            delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()))
+            delay = review.grade_card(self.db,self.selected_id,grade,int(time.time()),
+                                      round_state=self.round_state if studying else None)
+        except (sqlite3.Error,ValueError):
+            if studying:
+                self.round_error()
+            self.host.status.setText('复习进度保存失败，请重新进入收藏页')
+            return
+        try:
+            for button,_ in self.grades:
+                button.setEnabled(False)
             self.mixed_choice = None
             self.host.today.activity.tick(reading=True)
             if self.focus_group:
                 self.focus_group[1].discard(self.selected_id)
-            if studying:
-                self.completed += 1
             self.host.refresh_vocabulary()
             self.refresh(following)
             if studying:
@@ -913,7 +1033,9 @@ class ReviewPage(QWidget):
                 self.list.setFocus()
             self.host.status.setText(f'{review.GRADES[grade]}    ·    下次复习间隔  {delay}')
         except (sqlite3.Error, ValueError):
-            self.host.status.setText('复习进度保存失败，请检查收藏库')
+            if studying:
+                self.round_error()
+            self.host.status.setText('评分已保存，刷新失败，请重新进入收藏页')
 
     def add_today(self):
         if not self.card or self.db is None:
@@ -937,7 +1059,7 @@ class ReviewPage(QWidget):
             review.remove_card(self.db,card_id)
             self.host.refresh_vocabulary()
             self.refresh()
-        except sqlite3.Error:
+        except (sqlite3.Error,ValueError):
             self.host.status.setText('移除失败，请检查收藏库')
 
     def toggle_clip(self):

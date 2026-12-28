@@ -6,6 +6,7 @@ import sqlite3
 import time
 
 import review354 as review
+import rounds413
 import sentences
 
 FILE = 'today360.sqlite3'
@@ -134,7 +135,7 @@ def cards(path, now):
         rows = {r['id']:r for r in db.execute('SELECT id,word,base,pos,days,due FROM cards')}
         result['due'] = sum(r['due']<=now for r in rows.values())
         result['next_due'] = min((r['due'] for r in rows.values() if r['due']>now),default=None)
-        words = {i:review.key(r) for i,r in rows.items() if r['word'] and r['pos'] not in ('语块','语法','表达')}
+        words = rounds413.word_keys(rows.values())
         result['mastered'] = len({word for i,word in words.items() if rows[i]['days']>=8})
         result['hard'] = sentences.manual(db).intersection(rows)
         if not review.log_exists(db):
@@ -150,8 +151,7 @@ def cards(path, now):
                     if not rows[card]['word'] and latest.get(card) in (0,1):
                         practiced.add(card)
             latest[card] = grade
-            if card in words:
-                first.setdefault(words[card], at if previous==0 else 0)
+            rounds413.note_first(first, words, card, at, previous)
         result['forgotten'] = {i for i in rows if latest.get(i)==0}
         if sentences.exists(db):
             practiced.update(r[0] for r in db.execute('SELECT card FROM drills361 WHERE day=?',(today.isoformat(),)))

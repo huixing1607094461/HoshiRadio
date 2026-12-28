@@ -85,7 +85,9 @@ def validate(path):
             if path.name == AI_USAGE:
                 return validate_ai_usage(db)
             from sentences import validate as validate_sentences
+            from rounds413 import validate as validate_round
             validate_sentences(db)
+            validate_round(db)
             db.execute('SELECT id,lesson,source,a,b,line,zh,note,word,kana,base,pos,meaning,sound,due,days FROM cards LIMIT 0')
         finally:
             db.close()
