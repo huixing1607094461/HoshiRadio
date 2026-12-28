@@ -140,6 +140,12 @@ faster-whisper 1.2.1 的 `assets/silero_vad_v6.onnx` 也随包存在，独立于
 - Qt 虚拟键盘插件实际导入 `Qt6VirtualKeyboard.dll`。PyAV 的 avcodec 导入 x264 和 x265。Qt 多媒体也使用 FFmpeg，OpenCV 的视频组件包含 OpenH264 构建标记。须逐组核实适用条款、声明及源码。另核对专名词库与其余数据的许可范围。
 - 以上仅为本次内部包的静态证据。公开前须用最终提交重建、复查全包和动态依赖，完成全新系统和真实下载测试。
 
+### 4.5.4 内部包复核
+
+2026-12-29 使用独立临时克隆的候选快照 `57dbf728257915e30cf3f2893c85eda3e8e769b3` 构建。已逐项核对本版程序和版本资源，推送后再对照 `51bfb5d` 的干净克隆做[候选包检查](构建与资源.md#候选包检查)。本地 ZIP 的 SHA-256 为 `ed088bde27d65193cda436d98ff063a72d54ffa5de59c74f0e2d2a217e8a67b2`。共 559 个文件，149 个 x64 映像，1,269 个入口及模块名。错误摘要被拒绝。
+
+仍检出 Qt 虚拟键盘、x264、x265 和 Intel OpenMP 的导入。沿用上列分发待办，另需核查词库来源和使用范围。此摘要仅供本机维护，未发布下载包。
+
 ## 另行获取的模型
 
 3.6.5.2 测试包曾包含下表三组资源。[开发资源脚本](../scripts/resources.py)可从本地或网络补齐。4.0.1 [打包配置](../HoshiRadio.spec)只直接引用两份 OCR 权重。转写模型用[独立资源准备器](../src/resource_setup.py)从[固定修订](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/tree/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf)下载或本地导入。Kim 和可选 GPU 组件仅从已有目录导入。4.0.1 内部包曾含 CTranslate2 自带的 cuDNN，4.0.2 已限定 DLL 搜索路径并排除此文件，VC 和 UCRT 来源仍须核实。内部验收不代表已具备对外分发条件。

@@ -44,6 +44,25 @@
 
 先核对 [Haruna 1.4.0 字体与字号还原](https://github.com/KDE/haruna/blob/0b66f2f193c2ef95f8cfd13b3873e6c70dce776d/src/qml/Settings/SubtitlesSettings.qml#L122-L166)（GPL-3.0-or-later）、[Konsole 25.12.3 的字体预览](https://github.com/KDE/konsole/blob/cd42390ed23b2f5b56d54644c046a2fdb32c454c/src/widgets/EditProfileDialog.cpp#L841-L856)和 [VLC 3.0.21 精简视图](https://github.com/videolan/vlc/blob/dd8bfdbabe8ae3974ca3864ad3125879f523e3a2/modules/gui/qt/main_interface.cpp#L1127-L1198)（均为 GPL-2.0-or-later），参考 [Qt 6.8.3 快捷键与焦点测试](https://github.com/qt/qtbase/blob/c07c2d5a527a644d36e7853d55132ae38921682f/tests/auto/widgets/kernel/qshortcut/tst_qshortcut.cpp#L953-L1074)（可选 GPL-3.0-only）。只采用交互和测试思路。
 
+## 主题预设与恢复
+
+4.5.4 的[主题页](../使用说明.md#454-主题预设与恢复)把配色、背景效果、字体和布局组合在一起。选预设保留本机图片与轮播计划。下面的亮度、额外遮罩、模糊三项依次列出。
+
+| 预设 | 主色 | 背景调节 | 字体与字号 | 布局和播放 |
+| --- | --- | --- | --- | --- |
+| 虹の羽根 | 紫 | 0 / 0 / 0 | 默认、标准 | 常规、完整 |
+| 桜の季節 | 樱桃红 | +8 / 5 / 1 | 宋体、较大 | 常规、完整 |
+| 青空の放送室 | 蓝 | +6 / 0 / 0 | 黑体、标准 | 紧凑、完整 |
+| 蓮ノ空 | 青绿 | −4 / 8 / 2 | 默认、较大 | 常规、简洁 |
+| 星空ライブ | 紫罗兰 | −9 / 10 / 1 | 黑体、较大 | 紧凑、简洁 |
+| Midnight Radio | 深蓝，浅色内容区 | −18 / 14 / 3 | 默认、大号 | 常规、简洁 |
+
+[主题表](../../src/themes454.py)限定配色键和值。学习库只保存键和实际使用的外观选项。旧配置沿用原配色。手动调整预设关联选项后显示「自定义」，重启沿用调整后的值。主窗口只在主题改变时切换样式表，不重设其他窗口。固定彩羽随主题轻微调色，个人图片只应用背景调节。
+
+「恢复全部外观默认值」会先废弃在途的选图预览，在草稿中清除选图和轮播。只有应用成功才替换已保存的配置。取消或写入失败时保留原设置。用[临时库回归](../../tests/test_appearance454.py)验证每个预设的窗口底色、提交次数、双库隔离、重启、写入失败、迟到结果，以及重置前后的图片、课程、复习记录和登录方式。
+
+先核对 [KColorScheme 6.18.0 的颜色预览](https://github.com/KDE/kcolorscheme/blob/ba3ccfcd1b049e7b6a078765e5ef76803dde2afb/src/kcolorschememanager.cpp#L98-L132) 和 [KConfigWidgets 6.15.0 的保存测试](https://github.com/KDE/kconfigwidgets/blob/a3502de493098d692a8c87e5d1ec896c9842334f/autotests/kconfigdialog_unittest.cpp#L339-L374)（均为 LGPL-2.0-or-later）、[VS Code 1.105.1 的取消处理](https://github.com/microsoft/vscode/blob/7d842fb85a0275a4a8e4d7e040d2625abbf7f084/src/vs/workbench/contrib/themes/browser/themes.contribution.ts#L318-L381)（MIT）和 [Anki 25.02.7 的按需刷新](https://github.com/ankitects/anki/blob/98253c81cb3c4d203acec48d6eae6b488bf484d0/qt/aqt/theme.py#L224-L245)（AGPL-3.0-or-later）。只借鉴交互与测试方法，沿用本地 Qt 样式和现有彩羽素材。
+
 ## 核对方法
 
 [背景回归](../../tests/test_appearance450.py)用临时目录与合成图检查未选择时不扫描、坏图、预览后替换、取消、重启、切库和迟到任务。目录选择使用模拟返回值。Windows 窗口另用两张渐变图核对五个横幅、节目库缩略图、失效提示和恢复。升级与发布分别见[迁移测试](../../tests/test_migrate_install.py)和[隐私检查](../../tests/test_release_check.py)。

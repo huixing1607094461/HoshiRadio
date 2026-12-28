@@ -15,6 +15,7 @@
 | [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习、我的。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
 | [AccountPage](../src/account_ui.py) 与 [AccountFlow](../src/account_flow365.py) | [AuthService](../src/auth365.py) 在后台处理验证码、续期和账号资料。界面接收有效回调，切换前保存进度并重建窗口 | [凭据与本机库](../src/profiles365.py) 按项目与服务端 UID 选择目录。[头像](../src/avatar365.py) 仅保存裁剪副本。B 站和讲解设置独立，详见[账号规范](specs/account365.md) |
 | [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
+| [主题预设与恢复](specs/appearance.md#主题预设与恢复) | [themes454](../src/themes454.py) 按内置表生成配色与选项，[外观控制器](../src/appearance.py) 在写入当前学习库成功后更新窗口 | 预览与主窗隔离，预设保留选图和轮播。恢复全部只重置外观，不改课程、成绩或账号 |
 | [字体与布局](specs/appearance.md#字体与布局) | [ReadingStyle](../src/reading453.py) 应用精听字体，[StudioLayout](../src/studio_layout.py) 移动原有控件，[工作区](../src/workspace35.py) 调整间距 | 独立保存阅读样式、紧凑布局和简洁播放，沿用已有播放对象和快捷键 |
 | [背景可读性](specs/appearance.md#背景可读性) | [Landscape](../src/twilight.py) 仅处理宽幅背景层，[AppearanceDialog](../src/appearance_ui.py) 预览调节 | 背景和文字分层绘制，保留原始图片与媒体。默认值、范围和兼容性由 [Settings](../src/appearance450.py) 管理 |
 | [轮播方式](specs/appearance.md#轮播方式) | [next_slide](../src/appearance450.py) 从单层目录选择下一张，[Appearance](../src/appearance.py) 管理一次性定时器和异步结果 | 启动与定时分开，应用后按学习库记住位置。外观预览暂时停表，不操作播放器和编辑框 |
