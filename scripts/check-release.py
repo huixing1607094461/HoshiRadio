@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 PRIVATE = re.compile(
     r'(^|/)(?:lessons|profiles365|下载视频|学习备份|BiliLogin|screenshots?|截图|\.hoshi-part-[^/]*)(?:/|$)'
     r'|(^|/)(?:account-service\.json|\.env(?:\..*)?|自定义词库\.tsv|offset32\.txt|secrets?\.json|id_rsa|id_ed25519'
-    r'|(?:course35|context35|notebook35|timeline351|preferences353|edits|turbo10'
+    r'|(?:course35|context35|notebook35|timeline351|preferences353|appearance450|edits|turbo10'
     r'|asr353|ocr353|ocr-[^/]*)\.json|[^/]*cookies?[^/]*)$'
     r'|\.(?:dpapi(?:\..*)?|sqlite3?|db)(?:-wal|-shm|-journal)?$'
     r'|\.(?:zip|7z|mp4|mkv|webm|m4s|mp3|m4a|wav|flac|srt|ass|vtt|log|resume|lnk|pem|p12|exe)$',

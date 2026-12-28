@@ -70,6 +70,8 @@ class Workspace(StudioLayout):
         self.preferences=button('',self.options_dialog,'icon','settings')
         self.preferences.setToolTip('导入选项与讲解设置')
         self.preferences.setAccessibleName(self.preferences.toolTip())
+        self.appearance_btn=button('外观',lambda:self.appearance.open(),'ghost')
+        self.appearance_btn.setToolTip('预览背景和恢复固定彩羽')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
@@ -87,6 +89,7 @@ class Workspace(StudioLayout):
         header.addWidget(self.navigation)
         utilities=QHBoxLayout()
         utilities.addStretch()
+        utilities.addWidget(self.appearance_btn)
         utilities.addWidget(self.tools)
         utilities.addWidget(self.preferences)
         header.addLayout(utilities,1)
@@ -158,6 +161,8 @@ class Workspace(StudioLayout):
         self.pulse.timeout.connect(self.checkpoint)
         self.pulse.timeout.connect(self.today.save)
         self.pulse.start(4000)
+        from appearance import Appearance
+        self.appearance=Appearance(self)
         self.switch('home')
         if self.teaching.failed_read:
             self.status.setText('旧讲解设置暂时无法读取，请检查当前 Windows 用户。')

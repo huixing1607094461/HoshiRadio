@@ -253,6 +253,8 @@ class Migration(unittest.TestCase):
         accounts = {Path(): b'guest', ACCOUNT: b'first', Path('profiles365') / ('c' * 32): b'second'}
         for key, value in accounts.items():
             self.library(key, value)
+            put(self.backup / key / 'appearance450.json',
+                json.dumps(dict(v=1, folder='synthetic', name=value.decode()+'.jpg')).encode())
         private = ['profiles365/account365.dpapi', 'profiles365/login-method365.txt',
                    'teaching.dpapi', 'account-service.json', 'Browser/Default/Cookies']
         for item in private:
@@ -267,6 +269,8 @@ class Migration(unittest.TestCase):
         self.assertTrue(all(not (self.target / item).exists() for item in private))
         for key, value in accounts.items():
             copied = self.target / key
+            self.assertEqual((copied / 'appearance450.json').read_bytes(),
+                             (self.backup / key / 'appearance450.json').read_bytes())
             self.assertEqual(json.loads((copied / COURSE / 'course35.json').read_text('utf8')),
                              dict(source=str(copied / DOWNLOAD), row=12, learned=['one']))
             self.assertEqual(json.loads((copied / 'preferences353.json').read_text('utf8')),

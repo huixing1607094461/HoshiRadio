@@ -73,6 +73,15 @@ class ReleaseCheck(unittest.TestCase):
         self.assertTrue(proc.stdout.isascii())
         return proc.stdout.decode('ascii')
 
+    def test_background_settings_are_private_even_without_images(self):
+        self.write('README.md', 'fixture')
+        self.commit('README.md')
+        self.write('appearance450.json', '{"name":"synthetic.jpg"}')
+        self.git('add', '--', 'appearance450.json')
+        report = self.check(1, '--index')
+        self.assertIn('private-path', report)
+        self.assertNotIn('synthetic.jpg', report)
+
     def test_tracked_links_and_public_dictionary(self):
         self.write('README.md', '[本地](docs/测试%20文档.md#12-测试标题) [目录](docs/)\n'
                                '[站点](https://example.invalid/)\n~~~\n[示例](absent)\n~~~')

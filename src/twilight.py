@@ -266,8 +266,15 @@ class Landscape(QLabel):
         super().__init__()
         self.palette=palette
         self.wide=wide
+        self.background=None
         self.pix=None
         self.setMinimumWidth(0)
+
+    def set_background(self, image):
+        if self.wide:
+            self.background = image
+            self.pix = None
+            self.update()
 
     def paintEvent(self, event):
         ratio=self.devicePixelRatioF()
@@ -288,6 +295,14 @@ class Landscape(QLabel):
                 factor=max(w/photo.width(),h/photo.height())
                 a,b=photo.width()*factor,photo.height()*factor
                 p.drawImage(QRectF((w-a)/2,(h-b)/2,a,b),photo)
+            elif self.wide and self.background is not None:
+                image = self.background
+                p.setRenderHint(QPainter.SmoothPixmapTransform)
+                factor = max(w/image.width(), h/image.height())
+                a, b = image.width()*factor, image.height()*factor
+                p.fillRect(QRectF(0,0,w,h), QColor('#191938'))
+                p.drawImage(QRectF((w-a)/2,(h-b)/2,a,b), image)
+                p.fillRect(QRectF(0,0,w,h), QColor(12, 14, 42, 144))
             elif self.wide and not feather_background().isNull():
                 draw_background(p,feather_background(),w,h)
             elif self.wide:

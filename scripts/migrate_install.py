@@ -17,7 +17,7 @@ import zipfile
 
 CARDS = '收藏.sqlite3'
 DATABASES = {CARDS, 'today360.sqlite3', 'ai_usage362.sqlite3'}
-FILES = DATABASES | {'自定义词库.tsv', 'preferences353.json', 'avatar365.png'}
+FILES = DATABASES | {'自定义词库.tsv', 'preferences353.json', 'avatar365.png', 'appearance450.json'}
 TREES = {'lessons', '下载视频', '学习备份'}
 PROFILES = 'profiles365'
 MIGRATING = '.hoshi-migrating'
