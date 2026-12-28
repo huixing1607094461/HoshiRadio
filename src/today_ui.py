@@ -157,6 +157,9 @@ class Today(QScrollArea):
     def play_state(self,*_):
         dialog = getattr(self.host, 'dictation_dialog', None)
         players = self.players if dialog is None else (*self.players, dialog.session.player)
+        listening = getattr(self.host, 'listening_dialog', None)
+        if listening is not None:
+            players = (*players, listening.player)
         self.activity.tick(playing=any(p.isPlaying() and p.mediaStatus() not in
             (QMediaPlayer.StalledMedia,QMediaPlayer.InvalidMedia,QMediaPlayer.EndOfMedia)
             for p in players))

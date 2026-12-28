@@ -25,17 +25,12 @@ def _stamp(path):
     return None
 
 
-class Session(QObject):
+class ClipPlayer(QObject):
+    """A single in-memory clip, independent of the studio's position and loops."""
     error = Signal(str)
 
     def __init__(self, w, parent):
         super().__init__(parent)
-        self.w = w
-        self.index = self._origin = w.lines.currentRow()
-        self.count = len(w.cues)
-        self._scope = self._identity()
-        self._rows = tuple(self._row(i) for i in range(self.count))
-        self._audio = _stamp(w.wav)
         self.player = QMediaPlayer(self)
         self.sound = QAudioOutput(self)
         self.sound.setVolume(w.audio.volume())
@@ -44,6 +39,38 @@ class Session(QObject):
         self.player.setPlaybackRate(w.player.playbackRate())
         self.buffer = QBuffer(self)
         self.player.errorOccurred.connect(self._failed)
+
+    def play_bytes(self, data) -> str:
+        self.stop()
+        self.buffer.setData(data)
+        if not self.buffer.open(QIODevice.ReadOnly):
+            self.stop()
+            return _UNAVAILABLE
+        self.player.setSourceDevice(self.buffer, QUrl('listen.wav'))
+        self.player.play()
+        return ''
+
+    def _failed(self, *_):
+        if self.buffer.isOpen() and not self.player.source().isEmpty() and self.player.error() != QMediaPlayer.NoError:
+            self.stop()
+            self.error.emit(_UNAVAILABLE)
+
+    def stop(self):
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.buffer.close()
+        self.buffer.setData(b'')
+
+
+class Session(ClipPlayer):
+    def __init__(self, w, parent):
+        super().__init__(w, parent)
+        self.w = w
+        self.index = self._origin = w.lines.currentRow()
+        self.count = len(w.cues)
+        self._scope = self._identity()
+        self._rows = tuple(self._row(i) for i in range(self.count))
+        self._audio = _stamp(w.wav)
 
     def _identity(self):
         w = self.w
@@ -99,21 +126,4 @@ class Session(QObject):
             return _UNAVAILABLE
         if _stamp(w.wav) != self._audio:
             return _CHANGED
-        self.buffer.setData(data)
-        if not self.buffer.open(QIODevice.ReadOnly):
-            self.stop()
-            return _UNAVAILABLE
-        self.player.setSourceDevice(self.buffer, QUrl('dictation.wav'))
-        self.player.play()
-        return ''
-
-    def _failed(self, *_):
-        if self.buffer.isOpen() and not self.player.source().isEmpty() and self.player.error() != QMediaPlayer.NoError:
-            self.stop()
-            self.error.emit(_UNAVAILABLE)
-
-    def stop(self):
-        self.player.stop()
-        self.player.setSource(QUrl())
-        self.buffer.close()
-        self.buffer.setData(b'')
+        return self.play_bytes(data)

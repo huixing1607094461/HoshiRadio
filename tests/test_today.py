@@ -178,6 +178,37 @@ class Dashboard(library.Fixtures):
         self.assertEqual(w.lines.currentRow(),1)
         self.assertTrue(w.learned.isChecked())
 
+    def test_listening_history_survives_backup_and_rejects_damaged_snapshot(self):
+        import listening423 as listening
+        w = self.launch()
+        w.today.resume.click()
+        self.wait_for(lambda:w.player.duration()>0)
+        w.today.activity.flush(DEFAULTS)
+        old = self.home/'without-listening.zip'
+        backup(self.home,old)
+        cue = listening.items(w)[0]
+        listening.rate(w,cue,1)
+        w.release_media()
+        saved = self.home/'listening.zip'
+        backup(self.home,saved)
+        safety = restore(self.home,old)
+        self.assertFalse(listening.valid(w,cue))
+        self.assertFalse(listening.history(w,listening.items(w)[0]))
+        restore(self.home,safety)
+        cue = listening.items(w)[0]
+        self.assertEqual([grade for _,grade in listening.history(w,cue)],[1])
+        with closing(sqlite3.connect(self.home/FILE)) as db,db:
+            db.execute('ALTER TABLE listening423 RENAME TO old_listening')
+            db.execute('CREATE TABLE listening423 AS SELECT id,lesson,token,at,5 AS grade FROM old_listening')
+        bad = self.home/'invalid-listening.zip'
+        backup(self.home,bad)
+        restore(self.home,saved)
+        cue = listening.items(w)[0]
+        with self.assertRaises(ValueError):
+            restore(self.home,bad)
+        self.assertEqual([grade for _,grade in listening.history(w,cue)],[1])
+        self.assertEqual(w.today.activity.summary(date.today())[2],list(DEFAULTS))
+
     def test_daily_groups_reveal_and_grade(self):
         w = self.launch()
         w.save_card('manual','',0,0,'はい。','是。','',b'')

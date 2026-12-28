@@ -240,6 +240,11 @@ class StudioLayout:
         self.full_button.setAccessibleName('全屏播放')
         self.player_more = button('⋯', None, 'ghost')
         self.dictation_dialog = None
+        self.listening_dialog = None
+        self.listening_button = button('听懂自评', self.open_listening)
+        self.blind_listening = button('自评', self.open_listening, 'ghost')
+        self.blind_listening.setToolTip('听懂自评与集中再练')
+        self.blind_listening.hide()
         self.dictation_button = button('逐句听写', self.open_dictation)
         self.blind_dictation = button('听写', self.open_dictation, 'ghost')
         self.blind_dictation.setToolTip('逐句听写 · 听原声，写下日文，再揭晓本句')
@@ -247,7 +252,7 @@ class StudioLayout:
         self.blind.toggled.connect(self.sync_dictation_button)
         self.blind_level.currentIndexChanged.connect(self.sync_dictation_button)
         popup(self.player_more, '听写、字幕偏移与遮罩', [
-            self.dictation_button,
+            (self.dictation_button, self.listening_button),
             (label('整期偏移'), self.offset, button('重置', lambda: self.offset.setValue(0))),
             label('负数提前，正数推迟。', 'hint'), self.mask,
             (label('上沿'), self.top, label('高度'), self.height_pct),
@@ -258,7 +263,7 @@ class StudioLayout:
         self.loop_button = button('单句循环', self.loop_sentence, 'ghost')
         self.replay = button('重听', lambda: self.play(), 'ghost')
         self.controls_row = row(self.player_layout, self.pause, self.replay,
-            self.loop_button, self.pause_each, self.blind, self.reveal, self.blind_dictation, self.ab_menu,
+            self.loop_button, self.pause_each, self.blind, self.reveal, self.blind_dictation, self.blind_listening, self.ab_menu,
             None, self.speed, volume, self.subtitle_mode, self.blind_level, self.full_button, self.player_more, gap=1)
         self.player_layout.removeWidget(self.stack)
         stage = QGridLayout()
@@ -298,40 +303,59 @@ class StudioLayout:
         self.screen_slot.parentWidget().setMinimumWidth(max(490, self.controls_row.minimumSize().width()+26))
 
     def sync_dictation_button(self, *_):
-        self.blind_dictation.setVisible(self.blind.isChecked() and self.blind_level.currentIndex()<3)
+        show = self.blind.isChecked() and self.blind_level.currentIndex()<3
+        self.blind_dictation.setVisible(show)
+        self.blind_listening.setVisible(show)
 
     def open_dictation(self):
         from dictation_ui import DictationDialog
+        self.open_exercise('dictation_dialog', DictationDialog, '听写')
+
+    def open_listening(self, retry=False):
+        from listening_ui import ListeningDialog
+        self.open_exercise('listening_dialog', lambda w: ListeningDialog(w, retry), '听懂自评', retry)
+
+    def open_exercise(self, field, factory, action, retry=False):
         popup_widget = self.dictation_button.window()
         if isinstance(popup_widget, QMenu) and popup_widget.isVisible():
             popup_widget.close()
-        if self.dictation_dialog is not None or self.current_page()!='studio':
+        if self.dictation_dialog is not None or self.listening_dialog is not None:
             return
-        if (self.downloading or self.processing or self.analyzing or not self.wav
-                or self.lines.currentRow() not in self.cues):
-            self.status.setText('请先打开已完成的节目，选择一句台词再听写')
+        studio = self.current_page()=='studio'
+        if not studio and not (retry and self.current_page()=='review'):
+            return
+        if (self.downloading or self.processing or self.analyzing
+                or (studio and (not self.wav or self.lines.currentRow() not in self.cues))):
+            self.status.setText('请先打开已完成的节目，选择一句台词再'+action)
             return
         self.silence()
+        self.collection.stop()
         self.dismiss_hints()
         blind, level = self.blind.isChecked(), self.blind_level.currentIndex()
-        self.blind.setChecked(True)
-        self.blind_level.setCurrentIndex(0)
+        if studio:
+            self.blind.setChecked(True)
+            self.blind_level.setCurrentIndex(0)
 
         def restore(*_):
-            self.dictation_dialog = None
+            setattr(self, field, None)
             self.today.play_state()
+            if not studio:
+                return
             if blind:
                 self.blind_level.setCurrentIndex(level)
             else:
                 self.blind.setChecked(False)
 
         try:
-            dialog = DictationDialog(self)
-            self.dictation_dialog = dialog
-            self.today.watch(dialog.input)
-            self.today.watch(dialog.reference)
+            dialog = factory(self)
+            setattr(self, field, dialog)
+            if dialog is self.dictation_dialog:
+                self.today.watch(dialog.input)
+                self.today.watch(dialog.reference)
+                player = dialog.session.player
+            else:
+                player = dialog.player
             dialog.reveal.clicked.connect(self.today.read)
-            player = dialog.session.player
             player.playbackStateChanged.connect(self.today.play_state)
             player.mediaStatusChanged.connect(self.today.play_state)
             dialog.finished.connect(restore)
@@ -385,7 +409,10 @@ class StudioLayout:
         if rows is None:
             rows = self.passage.rows or (self.lines.currentRow(),)
         rows = tuple(rows)
-        valid = self.lesson_dir and rows and all(i in self.cues and i<len(self.rows) for i in rows)
+        # Qt emits selection changes while the old list is being cleared.
+        # Never bind its indexes or drafts to the incoming course.
+        valid = (not self.processing and self.lesson_dir and rows and
+                 all(i in self.cues and 0 <= i < len(self.rows) and i < len(self.timeline) for i in rows))
         key = (self.lesson_dir / FILE, _identity(self, rows)) if valid else None
         previous = self.context_dialog
         if previous:

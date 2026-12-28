@@ -225,7 +225,10 @@ class ReviewPage(QWidget):
         self.difficult_only.toggled.connect(self.filter_rows)
         self.back_to_book = button('返回生词本',lambda:self.choose_mode(1),'ghost')
         self.back_to_book.setToolTip('返回后不能再撤销本次评分')
-        row(v,self.heading,self.search,self.words_only,self.difficult_only,self.back_to_book).setStretch(1,1)
+        self.listen_retry = button('听懂再练', lambda: self.host.open_listening(True))
+        self.listen_retry.setToolTip('集中回听各期最近听懂低分和手动标难的句子')
+        row(v,self.heading,self.search,self.words_only,self.difficult_only,self.back_to_book,
+            self.listen_retry).setStretch(1,1)
         self.list = QListWidget()
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
@@ -630,6 +633,7 @@ class ReviewPage(QWidget):
         if self.db is None:
             return
         self.difficult_only.setVisible(self.mode==1)
+        self.listen_retry.setVisible(self.mode==review.HARD)
         self.back_to_book.setVisible(self.difficult_practice is not None)
         self.search.setVisible(self.difficult_practice is None)
         only_difficult = self.mode==1 and self.difficult_only.isChecked()
@@ -707,12 +711,12 @@ class ReviewPage(QWidget):
                     text += '可撤销评分后重练，或返回生词本。'
             elif self.focus_group and not self.focus_group[1]:
                 text = '本轮已完成，回首页查看今日小结'
+            elif self.mode==review.HARD and not self.search.text().strip():
+                text = '可在精听室选中单句或选段，点「标难」加入。\n自评低分句请点「听懂再练」。'
             elif not self.rows:
                 text = '在精听室收藏单词或句子，回到这里复习。'
             elif only_difficult:
                 text = '没有匹配的常忘词' if query.strip() else '暂无常忘词。'+self.difficult_only.toolTip()+'时会列在这里。'
-            elif self.mode==review.HARD and not self.search.text().strip():
-                text = '可在精听室选中单句或选段，点「标难」加入。'
             elif self.mode==3 and not self.search.text().strip():
                 text = '当前没有到期单词' if only_words else '已完成当前复习'
                 future = min((r['due'] for r in self.rows if r['due']>now

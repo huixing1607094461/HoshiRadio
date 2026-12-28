@@ -18,7 +18,19 @@ def midnight(day):
     return datetime.combine(day, datetime.min.time()).timestamp()
 
 
+def ensure_schema(db):
+    if db.execute('PRAGMA user_version').fetchone()[0] == 0:
+        db.execute('CREATE TABLE periods(day TEXT,start REAL,end REAL,PRIMARY KEY(day,start))')
+        db.execute('CREATE TABLE marks(day TEXT,key TEXT,PRIMARY KEY(day,key))')
+        db.execute('CREATE TABLE goals(id INTEGER PRIMARY KEY,value INTEGER)')
+        db.execute('PRAGMA user_version=1')
+    elif db.execute('PRAGMA user_version').fetchone()[0] != 1:
+        raise ValueError('学习统计版本不兼容')
+
+
 def validate_activity(db):
+    from listening423 import validate as validate_listening
+    validate_listening(db)
     if db.execute('PRAGMA user_version').fetchone()[0] != 1:
         raise ValueError('学习统计版本不兼容')
     last = {}
@@ -81,13 +93,7 @@ class Activity:
         with closing(sqlite3.connect(self.path,timeout=.2)) as db, db:
             db.execute('PRAGMA trusted_schema=OFF')
             db.execute('BEGIN IMMEDIATE')
-            if db.execute('PRAGMA user_version').fetchone()[0] == 0:
-                db.execute('CREATE TABLE periods(day TEXT,start REAL,end REAL,PRIMARY KEY(day,start))')
-                db.execute('CREATE TABLE marks(day TEXT,key TEXT,PRIMARY KEY(day,key))')
-                db.execute('CREATE TABLE goals(id INTEGER PRIMARY KEY,value INTEGER)')
-                db.execute('PRAGMA user_version=1')
-            elif db.execute('PRAGMA user_version').fetchone()[0] != 1:
-                raise ValueError('学习统计版本不兼容')
+            ensure_schema(db)
             for start,end in self.pending:
                 while start < end:
                     day = date.fromtimestamp(start)
