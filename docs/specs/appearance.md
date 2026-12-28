@@ -24,6 +24,16 @@
 
 参考 [Plasma 6.5.5 的单次计时](https://github.com/KDE/plasma-workspace/blob/cd778dd9ea49c2c3076204201e87eb881d4a7abd/wallpapers/image/plugin/imagebackend.cpp#L38-L50)、[Gwenview 25.04.3 的播放顺序](https://github.com/KDE/gwenview/blob/5c5fb0973378eeeb3a7bb075b69523e7d4504a8f/lib/slideshow.cpp#L68-L130)、[Kodi 21.2 的坏图跳过](https://github.com/xbmc/xbmc/blob/d1a1d48c3cb3722d39264ffdd8132f755ffecd27/xbmc/pictures/GUIWindowSlideShow.cpp#L434-L487)（均为 GPL-2.0-or-later）和 [AndroidX Media 1.6.1 的随机边界测试](https://github.com/androidx/media/blob/839c4a90f2ab36e48be73e1b5e907f3283dce72e/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/ShuffleOrderTest.java#L32-L125)（Apache-2.0）。沿用 Qt 定时器与原有图片读取流程，未复制外部代码。
 
+## 背景可读性
+
+4.5.2 在[可读性页](../使用说明.md#452-背景可读性)调整亮度（−50 至 50）、额外遮罩（0 至 80）和模糊（0 至 20）。三项初值均为零，旧配置沿用默认值。只改滑块不重新读取目录。切图保留三项，恢复这三项不影响轮播和图片位置。
+
+宽幅横幅先处理图像，再显示文字。自选图片的文字区有独立暗底，即使额外遮罩为零也保持保护。模糊通过平滑缩小与放大模拟，处理范围限于横幅背景，视频、字幕、节目封面和缩略图单独显示。不会写回原图。
+
+[回归用例](../../tests/test_appearance452.py)用合成图检查明暗、模糊、实时预览、取消、应用和重启。另在 Windows 检查节目库、精听室与收藏回听。调到最高亮度时，纯白图左侧采样底色为 RGB(78, 79, 100)，小标签与底色对比度约 4.90∶1，原来约 2.70∶1。实测仅代表该图的采样区域，不能据此推断所有照片的可读性。
+
+开发前参考 [Plasma 6.4.5 的背景分层](https://github.com/KDE/plasma-workspace/blob/d9a08be85dd0ca597f70aa1dd15334e2c9136aca/lookandfeel/components/WallpaperFader.qml#L1-L54)、[Gwenview 25.12.3 的亮度与恢复](https://github.com/KDE/gwenview/blob/8ba679805fc516ccfb3363db83e973092e632fdd/lib/bcg/bcgwidget.cpp#L49-L102)（均为 GPL-2.0-or-later）、[Qt 6.12.1 的缩放模糊](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/gui/painting/qimageeffects.cpp#L293-L317)（可选 LGPL-3.0-only）和 [axe-core 4.10.3 的图片背景测试](https://github.com/dequelabs/axe-core/blob/f49c1c49b5eafe1f8065e07c314f75968dd91333/test/checks/color/color-contrast.js#L219-L249)（MPL-2.0）。只采用交互和验证思路，使用 Qt 公开接口。
+
 ## 核对方法
 
 [背景回归](../../tests/test_appearance450.py)用临时目录与合成图检查未选择时不扫描、坏图、预览后替换、取消、重启、切库和迟到任务。目录选择使用模拟返回值。Windows 窗口另用两张渐变图核对五个横幅、节目库缩略图、失效提示和恢复。升级与发布分别见[迁移测试](../../tests/test_migrate_install.py)和[隐私检查](../../tests/test_release_check.py)。
