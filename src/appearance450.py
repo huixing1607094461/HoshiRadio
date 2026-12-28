@@ -1,9 +1,11 @@
-"""A local background selection and bounded, single-directory image previews."""
+"""Local background preferences, bounded previews and single-directory rotation."""
+from bisect import bisect_right
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import json
 import os
 from pathlib import Path, PureWindowsPath
+import random
 import stat
 
 from PySide6.QtCore import QBuffer, QIODevice, QSaveFile, QSize, Qt
@@ -11,6 +13,7 @@ from PySide6.QtGui import QImage, QImageReader
 
 
 FILE = 'appearance450.json'
+MINUTES = (0, 1, 5, 10, 15, 30, 60)
 _FORMATS = {'.jpg': b'jpeg', '.jpeg': b'jpeg', '.png': b'png', '.webp': b'webp', '.bmp': b'bmp'}
 _LIMIT = 32 * 1024 * 1024
 _CONFIG_LIMIT = 64 * 1024
@@ -23,6 +26,9 @@ _CHANGED = '背景图片已变化，请重新预览。'
 class Settings:
     folder: str = ''
     name: str = ''
+    shuffle: bool = False
+    startup: bool = False
+    minutes: int = 0
 
 
 @dataclass(frozen=True)
@@ -69,7 +75,9 @@ def _supported(name):
 
 def _check(settings, *, preview=False):
     if (not isinstance(settings, Settings) or not isinstance(settings.folder, str)
-            or not isinstance(settings.name, str)):
+            or not isinstance(settings.name, str) or type(settings.shuffle) is not bool
+            or type(settings.startup) is not bool or type(settings.minutes) is not int
+            or settings.minutes not in MINUTES):
         raise ValueError(_INVALID)
     if preview or settings != Settings():
         _local(Path(settings.folder))
@@ -145,9 +153,14 @@ def load(home):
         with _directory(home):
             raw, _ = _read(home / FILE, _CONFIG_LIMIT)
         obj = json.loads(raw.decode('utf-8'))
-        if not isinstance(obj, dict) or set(obj) != {'v', 'folder', 'name'} or type(obj['v']) is not int or obj['v'] != 1:
+        if not isinstance(obj, dict):
             return Settings()
-        settings = Settings(obj['folder'], obj['name'])
+        version = obj.pop('v', None)
+        original = {'folder', 'name'}
+        if (type(version) is not int or version != 1
+                or set(obj) not in (original, original | {'shuffle', 'startup', 'minutes'})):
+            return Settings()
+        settings = Settings(**obj)
         _check(settings)
         return settings
     except (OSError, ValueError, TypeError, RecursionError):
@@ -156,7 +169,7 @@ def load(home):
 
 def save(home, settings):
     _check(settings)
-    raw = json.dumps(dict(v=1, folder=settings.folder, name=settings.name), ensure_ascii=False).encode()
+    raw = json.dumps(dict(v=1, **asdict(settings)), ensure_ascii=False).encode()
     if len(raw) > _CONFIG_LIMIT:
         raise ValueError(_INVALID)
     home = Path(home)
@@ -207,6 +220,30 @@ def valid(slide):
 
 
 def load_slide(settings, cancel=None):
+    return _load(settings, cancel, advance=False)
+
+
+def next_slide(settings, cancel=None):
+    return _load(settings, cancel, advance=True)
+
+
+def _order(name):
+    return name.casefold(), name
+
+
+def _rotation(names, settings):
+    if settings.shuffle:
+        others = [name for name in names if name != settings.name]
+        random.shuffle(others)
+        if settings.name in names:
+            others.append(settings.name)
+        return others
+    # Start at the successor even when the current file has been removed.
+    start = bisect_right(names, _order(settings.name), key=_order)
+    return names[start:] + names[:start]
+
+
+def _load(settings, cancel, *, advance):
     if cancel and cancel.is_set():
         return None
     _check(settings, preview=True)
@@ -223,10 +260,12 @@ def load_slide(settings, cancel=None):
             except (OSError, ValueError):
                 continue
             names.append(entry.name)
-    names = tuple(sorted(names, key=lambda name: (name.casefold(), name)))
-    if settings.name and settings.name not in names:
+    names = tuple(sorted(names, key=_order))
+    explicit = not advance and bool(settings.name)
+    if explicit and settings.name not in names:
         raise ValueError(_CHANGED)
-    for name in (settings.name,) if settings.name else names:
+    candidates = _rotation(names, settings) if advance else names
+    for name in (settings.name,) if explicit else candidates:
         if cancel and cancel.is_set():
             return None
         try:
@@ -235,12 +274,13 @@ def load_slide(settings, cancel=None):
                     raise ValueError(_CHANGED)
                 data, stamp = _read(folder / name, _LIMIT)
             image = _decode(data, _FORMATS[Path(name).suffix.lower()])
-            slide = Slide(Settings(str(folder), name), image, names, (directory, stamp))
+            selected = replace(settings, folder=str(folder), name=name)
+            slide = Slide(selected, image, names, (directory, stamp))
             if cancel and cancel.is_set():
                 return None
             if valid(slide):
                 return slide
         except (OSError, ValueError):
-            if settings.name:
+            if explicit:
                 raise
     raise ValueError('文件夹中没有可用的 JPG、PNG、WebP 或 BMP 图片。')
