@@ -15,6 +15,7 @@
 | [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习、我的。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
 | [AccountPage](../src/account_ui.py) 与 [AccountFlow](../src/account_flow365.py) | [AuthService](../src/auth365.py) 在后台处理验证码、续期和账号资料。界面接收有效回调，切换前保存进度并重建窗口 | [凭据与本机库](../src/profiles365.py) 按项目与服务端 UID 选择目录。[头像](../src/avatar365.py) 仅保存裁剪副本。B 站和讲解设置独立，详见[账号规范](specs/account365.md) |
 | [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
+| [每周回顾与建议](specs/today.md#每周回顾与建议) | [weekly443](../src/weekly443.py) 以周一为起点合并统计，[Weekly](../src/weekly_ui.py) 显示收获、弱项和建议 | 复用单日和整段统计。当前周截止今天，不从手动标难推断日期，切换时取消旧查询 |
 | [常忘词与难句趋势](specs/today.md#常忘词与难句趋势) | [trends442](../src/trends442.py) 读取评分和自评，[Trends](../src/trends_ui.py) 展示七天明细，[StudyStats](../src/stats_ui.py) 控制取消和定位 | 只读当前学习库。核对原卡或原句后再进入全部收藏或单句听懂自评，切页与换日废弃过期查询 |
 | [彩虹热力图](specs/today.md#彩虹热力图) | [heat441](../src/heat441.py) 生成月格和档位，[HeatCalendar](../src/heat_ui.py) 提交选日，[StudyStats](../src/stats_ui.py) 统一刷新 | 一次查询所选月已过去的日期和今天。连续天数可跨月，缺记录不补时长 |
 | [统一统计口径](specs/today.md#统一统计口径) | [StudyStats](../src/stats_ui.py) 按本地日期查询 [summary_range](../src/today.py)，与首页共用时段、卡片和首次评分判定 | 仅查询当前学习库的已保存记录。总量按整段去重，缺失时长留空。撤销按剩余日志重算 |

@@ -50,6 +50,18 @@
 
 [回归用例](../../tests/test_stats442.py)包含跨期同名、同秒重评、撤销、锁库、改稿、跳转、晚到结果和统计前后资料一致性。设计前核实 [Anki 25.09.2 缺少样本的显示](https://github.com/ankitects/anki/blob/3890e12c9e48c028c3f12aa58cb64bd9f8895e30/ts/routes/graphs/true-retention.ts#L105-L122)（AGPL-3.0-or-later）、[Nihingo 1.0.0 主动评价](https://github.com/tanay9098/Nihingo/blob/00fa6d0fcbedd3aa309429d2b5923e438a8d4c16/public/js/listening.js#L47-L68)（MIT）、[Duolinting 0.1.0 的原句复练](https://github.com/VeejaLiu/duolinting/blob/6ff9815b9de6633baff04e5c45c85ed5ddc478cf/web-app/src/components/DifficultReviewStage.tsx#L51-L88)（Apache-2.0）。只借鉴交互，未复制代码或接入外部服务。
 
+## 每周回顾与建议
+
+4.4.3 在[学习统计](../使用说明.md#443-每周回顾与建议)中提供自然周回顾。按本地日期从周一到周日，本周只统计至今天。跨月和跨年也使用整周，选中某天只决定周次。「趋势与弱项」始终是选中日及之前六天，两种视图范围可能不同。
+
+- [汇总](../../src/weekly443.py)把同一组日期交给学习统计和趋势统计，使用区间去重合计。学习天数只数本周有时长或评分的日期。只标为已学或只自评有记录可看，不增加这个天数。周内同一句自评多次，最后一次决定这句是否听懂。
+- 当前手动标难没有发生日期，不能单独作为本周弱项。依据周内常忘词、低分词句或低档自评给出至多两条练习建议。第一项有可靠来源时给出入口，仍需核对原库和卡或原句。无历史不推算表现，只给起步建议。建议在本地生成，不写新库。
+- [周报页](../../src/weekly_ui.py)翻周保留星期，超过今天时选今天。切周、关窗或换库舍弃迟到结果，暂时无法读取时清空旧建议。「刷新」重读。
+
+[回归](../../tests/test_stats443.py)核对跨年、闰日、边界时刻、重复练习与撤销、空周、仅自评、锁库、迟到任务和跳转前后排期。实窗用 2024 年 12 月 30 日至 2025 年 1 月 5 日核对三天同一张卡、同一句的周总计。
+
+实现前参考 [Moodle 4.5.6 周界](https://github.com/moodle/moodle/blob/fb02f4fa9f2c5d6ba37d1032e2357554cea37fc2/lib/statslib.php#L982-L1008)（GPL-3.0-or-later）、[ActivityWatch 自然周](https://github.com/ActivityWatch/aw-webui/blob/2557643ac5974993902ab7dc67d9f6d28dd084c4/src/views/WorkReport.vue#L350-L380)（MPL-2.0）、[date-fns 4.1.0 周一测试](https://github.com/date-fns/date-fns/blob/313b902b9a72c64501074db9bc2b9897d2db5140/src/startOfISOWeek/test.ts#L7-L24) 及 [Nihingo 1.0.0 练习建议](https://github.com/tanay9098/Nihingo/blob/00fa6d0fcbedd3aa309429d2b5923e438a8d4c16/server/agents/planner.js#L42-L98)（均为 MIT）。只借鉴行为，沿用项目统计和本地界面。
+
 ## 验收例子
 
 | 操作 | 预期 |
