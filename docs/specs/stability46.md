@@ -2,6 +2,14 @@
 
 [返回知识库](../README.md) · [使用说明](../使用说明.md) · [路线图](../roadmap.md#46-备份恢复与长期稳定性)
 
+## AI 取消与重试
+
+`NoteJobs` 对逐句任务标记等待、请求、完成、失败或取消。发送前核对窗口与本库，应用结果时再核对课程、请求序号、台词、编辑框和旧笔记。`coach355.py` 保留每句最近状态，重试须核对失败时的标识和用户选择。等待中的请求可取消，已经送达的请求即使丢弃结果也可能收费。
+
+**分工与复用**　核心参考 [CPython 3.12.10](https://github.com/python/cpython/blob/0cc81280367df838c4b199f8f0378837165071c2/Lib/concurrent/futures/_base.py#L497-L530)（PSF-2.0）和 [Celery 5.5.3](https://github.com/celery/celery/blob/088c39c0f78b23a9cdf8d1c9e265ea64d02cfd86/celery/worker/control.py#L206-L237)（BSD-3-Clause），界面参考 [HandBrake 1.9.2](https://github.com/HandBrake/HandBrake/blob/e117cfe7fca37abeec59ea4201e5d93ed7477746/win/CS/HandBrakeWPF/ViewModels/QueueViewModel.cs#L311-L339)（GPL-2.0），测试参考 [VS Code 1.99.3](https://github.com/microsoft/vscode/blob/1.99.3/src/vs/base/test/common/async.test.ts#L21-L93)（MIT）。主审核对 [Qt 6.12.1 的取消行为](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/corelib/thread/qfutureinterface.cpp#L168-L188)（LGPL-3.0-only 等），沿用线程事件与现有串行队列，没有引入新的队列服务或复制外部代码。
+
+**验证**　`test_note_jobs464`、`test_coach464`、`test_late464` 验证取消、失败、切库、编辑和迟到回复。五组实窗并行时外观与登录各有一次异常。原模块各自连续三轮共 90 项通过，三组并行全量通过，未确认首次异常原因。 主审模拟三句中两句失败，勾选其中一句并双击重试，只发出一次额外请求。使用模拟接口，未验证真实服务扣费与网络中止行为。
+
 ## 大节目库性能
 
 `Index.scan` 和 `Index.programs` 复用课程摘要与音轨特征。依据文件身份、大小、纳秒修改时间等判定变化。`clear` 隔离旧任务和新库。台词索引最近使用项上限为 2048 份或 64 MiB 逻辑输入量，不代表进程内存上限。节目列表只建当前视区和邻近行的卡片，异步封面返回时核对批次。
