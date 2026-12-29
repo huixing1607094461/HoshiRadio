@@ -9,6 +9,8 @@ Windows x64 · PySide6 · **4.6.5 测试版** · 原名莲听
 
 ## 从这里开始
 
+**[下载 4.6.5 Windows x64 联网安装包（约 31 MiB）](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.5/HoshiRadio-4.6.5-Windows-x64.exe)** · [发布说明与校验值](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.5)
+
 | 我想做什么 | 第一步 |
 | --- | --- |
 | 在 Windows 上学习 | 在 [GitHub Releases](https://github.com/huixing1607094461/HoshiRadio/releases) 选择 Windows x64 的 `.exe`，双击打开。首次联网自动准备组件，免装系统 Python。[图解和常见问题](docs/first-program.md) |

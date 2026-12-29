@@ -14,6 +14,10 @@
 
 2026-12-29 单独核对 4.6.5 Windows x64 测试成品。用户授权发布此下载包。内测 ZIP 仍保留原有分发待办。
 
+[v4.6.5 预发行版](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.5) 指向 `76eae34`。唯一上传的附件为 `HoshiRadio-4.6.5-Windows-x64.exe`，32,345,600 字节，SHA-256 为 `3a3426dc81438a48b77971af5c5bb6cafcd6d76907706a2ff52bd85c452ca903`。Windows x64 图形程序未签名，内嵌文件 176 个，含 59 份 notices。核对内嵌文件与已验收快照一致，38 份上游下载均通过字节数和摘要检查。
+
+已核对 GitHub 记录与匿名下载文件。用临时 Windows 用户目录和隔离 PATH 验证续传、损坏重试、首次启动和重启。使用公开下载成品及已核验的组件缓存复测合成视频、字幕、离线词典、OCR 空白输入、重听和续学。另在候选包中导入本地资源，验证 CPU 对一秒静音的推理。尚未在全新系统测试，未验证真实账号、联网 AI、GPU、分离质量或在线转写模型完整下载。
+
 - **随 EXE 交付**　自有 C# 启动器、应用 Python 源码、迁移和资源清单、六份公开素材与词典、[两份 OCR](#另行获取的模型)、LICENSE、RoseSI 许可和 notices。项目源码按 MIT 提供，素材及词典见[署名和改动说明](../notices/HoshiRadio.txt)。不含内部 ZIP、Qt 或其他运行库、转写模型、Kim 权重、独立 GPU 包、账号配置和学习资料。
 - **首次联网**　[固定清单](../scripts/runtime.tsv)对应 [Python 3.14.11 嵌入包](https://www.python.org/downloads/release/python-31411/)和 [PyPI](https://pypi.org/) 官方托管的 37 个 wheel。版本与[开发依赖](../src/requirements.txt)一致，省去打包工具及两项独立 NVIDIA 包。文件由本机直接从上游取得，保留各 wheel 自带声明和库，包括 CTranslate2 自带组件。清单只用于校验和安装，不能据此将用户安装后的目录重新分发。Qt 与音视频组件分别参见 [Qt 说明](https://www.qt.io/development/open-source-lgpl-obligations) 和 [FFmpeg 说明](https://ffmpeg.org/legal.html)。
 - **技术选择**　参考 [CPython Windows 布局](https://github.com/python/cpython/blob/v3.14.0/PC/layout/main.py)（PSF）、[installer 0.7.0](https://github.com/pypa/installer/blob/0.7.0/src/installer/_core.py)（MIT）的 wheel 路径处理和 [Squirrel.Windows 2.0.1](https://github.com/Squirrel/Squirrel.Windows/blob/2.0.1/src/Update/Program.cs)（MIT）的用户安装入口。复用系统 .NET Framework、Python 标准库及原有首次使用流程，未复制外部实现或引入更新服务。详见[构建与复验](构建与资源.md#windows-x64-联网安装包)。

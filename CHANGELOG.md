@@ -1,5 +1,9 @@
 # 絵星☆放送部更新日志
 
+## 2026-12-29 · 4.6.5 预发行版下载
+
+- [下载 Windows x64 EXE](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.5/HoshiRadio-4.6.5-Windows-x64.exe) · [发布说明和校验值](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.5)。已复核公开下载、安装与访客续学。应用版本和本机已有资料不变。
+
 ## 2026-12-29 · 4.6.5 Windows x64 联网安装包
 
 - 从 [Releases](https://github.com/huixing1607094461/HoshiRadio/releases) 选择 Windows x64 EXE。第一次打开自动准备约 384 MiB 组件，可暂停续传。之后用访客身份离线听本地节目，无需手动安装 Python。
