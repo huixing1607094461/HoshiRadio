@@ -80,6 +80,34 @@ class Files(library.Fixtures):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.files.video_name(name)
 
+    def test_preview_accepts_only_an_unchanged_local_file_from_this_library(self):
+        from download_previews457 import _read
+        from PySide6.QtGui import QImage
+        path = self.root/'最新.mp4'
+        path.write_bytes(b'first')
+        item, = self.files.scan(self.home)
+        stop = Event()
+        with patch('media_preview457.preview') as decoder:
+            self.assertIsNone(_read(self.old, item, stop))
+            path.write_bytes(b'a newer version')
+            self.assertIsNone(_read(self.home, item, stop))
+            decoder.assert_not_called()
+            item, = self.files.scan(self.home)
+
+            def change_during_read(stream, video, cancel):
+                self.assertTrue(video and stream.seekable())
+                self.assertEqual(stream.read(), b'a newer version')
+                path.write_bytes(b'changed again')
+                return QImage(40, 20, QImage.Format_RGB32)
+
+            decoder.side_effect = change_during_read
+            self.assertIsNone(_read(self.home, item, stop))
+            self.assertTrue(decoder.call_args.args[0].closed)
+            (self.old/path.name).hardlink_to(path)
+            with self.assertRaises(ValueError):
+                _read(self.home, item, stop)
+            self.assertEqual(decoder.call_count, 1)
+
     def test_download_worker_publishes_only_a_completed_file_to_the_pinned_folder(self):
         from download import worker
         from test_tasks import response
@@ -117,10 +145,13 @@ class Window(library.Fixtures):
         self.w = self.launch()
 
     def view(self):
-        self.w.switch('account')
+        self.w.nav['account'].click()
         account = self.w.account_page
-        account.downloads_btn.click()
+        account.downloads_btn.trigger()
         self.assertTrue(account.downloads.isVisible())
+        previews = account.downloads.previews
+        self.addCleanup(self.wait_for, lambda: not previews.workers)
+        self.addCleanup(previews.stop)
         return account.downloads
 
     def ready(self, view):
@@ -210,6 +241,169 @@ class Window(library.Fixtures):
             self.assertFalse(icons[-1].isNull())
         self.assertNotEqual(*backgrounds)
         self.assertNotEqual(*icons)
+
+    def test_draw_video_frame_and_album_art_keep_icons_for_missing_or_invalid_media(self):
+        from media_preview457 import preview
+        from test_media_preview457 import make_audio, make_video
+        self.root.mkdir(exist_ok=True)
+        make_video(self.root/'画面.mp4')
+        make_audio(self.root/'封面.mp3')
+        make_audio(self.root/'无图.flac', None)
+        (self.root/'损坏.mp4').write_bytes(b'bad')
+        original = {p.name: p.read_bytes() for p in self.root.iterdir()}
+        with patch('media_preview457.preview', wraps=preview) as decoder:
+            view = self.view()
+            grid, previews = view.list, view.previews
+            grid.setFixedSize(740, 265)
+            self.ready(view)
+            self.wait_for(lambda: len(previews.cache) == 4)
+            for i, item in enumerate(view.items):
+                row = grid.item(i)
+                self.assertEqual(row.toolTip(), item.name)
+                image = previews.image(i)
+                if item.name in ('无图.flac', '损坏.mp4'):
+                    self.assertIsNone(image)
+                    self.assertFalse(row.icon().isNull())
+                    continue
+                self.assertIsNotNone(image)
+                self.assertLessEqual(image.sizeInBytes(), 352 * 198 * 4)
+                box = grid.visualItemRect(row)
+                sample = grid.viewport().grab(box).toImage()
+                color = sample.pixelColor(sample.width()//2, round(50*sample.devicePixelRatio()))
+                if item.name == '画面.mp4':
+                    self.assertGreater(color.blue(), 200)
+                    self.assertGreater(image.width(), image.height())
+                else:
+                    self.assertGreater(color.red(), 175)
+                    self.assertLess(color.green(), 50)
+                    self.assertEqual(image.width(), image.height())
+            grid.viewport().repaint()
+            self.assertEqual(decoder.call_count, 4)
+            view.refresh_btn.click()
+            self.ready(view)
+            self.wait_for(lambda: len(previews.cache) == 4)
+            self.assertEqual(decoder.call_count, 6)  # Only failures retry.
+            self.assertTrue(all(call.args[0].closed for call in decoder.call_args_list))
+        self.assertEqual({p.name: p.read_bytes() for p in self.root.iterdir()}, original)
+
+    def test_visible_only_bounded_decodes_cancel_old_rows_and_evict_offscreen_images(self):
+        from PySide6.QtGui import QImage
+        self.root.mkdir(exist_ok=True)
+        for i in range(65):
+            (self.root/f'{i}.mp4').write_bytes(b'video')
+        release, calls = Event(), {}
+
+        def decode(stream, video, cancel):
+            calls[Path(stream.name)] = cancel
+            release.wait(6)
+            return QImage(40, 20, QImage.Format_RGB32)
+
+        with patch('media_preview457.preview', side_effect=decode), patch('download_previews457._LIMIT', 3):
+            view = self.view()
+            grid, previews = view.list, view.previews
+            grid.setFixedSize(410, 310)
+            try:
+                self.ready(view)
+                self.wait_for(lambda: len(calls) == 2)
+                self.assertEqual(set(calls), {item.path for item in view.items[:2]})
+                grid.scrollToBottom()
+                self.wait_for(lambda: all(cancel.is_set() for cancel in calls.values()))
+                self.assertEqual(len(previews.workers), 2)
+            finally:
+                release.set()
+            for move in (grid.scrollToBottom, grid.scrollToTop):
+                move()
+                rows = list(grid.visible_rows())
+                self.assertEqual(rows, [i for i in range(grid.count())
+                                        if grid.visualItemRect(grid.item(i)).intersects(grid.viewport().rect())])
+                self.wait_for(lambda: all(previews.image(i) is not None for i in rows))
+                self.assertLessEqual(len(previews.cache), max(len(rows), 3))
+            self.assertLessEqual(len(calls), 8)
+            self.assertEqual(len(previews.cache), 4)  # More visible tiles than normal cache slots.
+            self.assertFalse(set(view.items[-3:]).intersection(previews.cache))
+            grid.setFixedSize(220, 310)
+            self.wait_for(lambda: len(previews.cache) == 3)
+            self.assertTrue(all(previews.image(i) is not None for i in grid.visible_rows()))
+
+    def test_reopen_and_refresh_same_row_before_the_original_decoder_returns(self):
+        from PySide6.QtGui import QImage
+        self.root.mkdir(exist_ok=True)
+        path = self.root/'test.mp4'
+        path.write_bytes(b'a')
+        release, calls = Event(), []
+
+        def delayed(home, item, cancel):
+            calls.append(cancel)
+            if item.size == 1:
+                release.wait(6)
+            image = QImage(40, 20, QImage.Format_RGB32)
+            image.fill(0xff000000 + item.size)
+            return image
+
+        with patch('download_previews457._read', side_effect=delayed):
+            view = self.view()
+            previews = view.previews
+            try:
+                self.wait_for(lambda: len(calls) == 1)
+                self.w.account_page.overview_btn.trigger()
+                self.assertTrue(calls[0].is_set())
+                path.write_bytes(b'bb')
+                self.w.account_page.downloads_btn.trigger()
+                self.wait_for(lambda: previews.image(0) is not None)
+                self.assertFalse(release.is_set())
+                self.assertEqual(previews.image(0).pixelColor(0, 0).blue(), 2)
+                path.write_bytes(b'ccc')
+                view.refresh_btn.click()
+                self.assertIsNone(previews.image(0))
+                self.wait_for(lambda: previews.image(0) is not None)
+                self.assertEqual(previews.image(0).pixelColor(0, 0).blue(), 3)
+            finally:
+                release.set()
+                self.wait_for(lambda: not previews.workers)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(previews.image(0).pixelColor(0, 0).blue(), 3)
+
+    def test_inflight_results_cannot_survive_leaving_refresh_profile_change_or_close(self):
+        from PySide6.QtGui import QImage
+        self.root.mkdir(exist_ok=True)
+        (self.root/'clip.mp4').write_bytes(b'video')
+        release, started = Event(), []
+
+        def slow(home, item, cancel):
+            started.append(cancel)
+            release.wait(6)
+            # Simulate an already-decoded image queued just as cancellation arrived.
+            return QImage(40, 20, QImage.Format_RGB32)
+
+        with patch('download_previews457._read', side_effect=slow):
+            view = self.view()
+            previews = view.previews
+            try:
+                self.wait_for(lambda: len(started) == 1)
+                self.w.account_page.overview_btn.trigger()
+                self.assertTrue(started[-1].is_set())
+                release.set()
+                self.wait_for(lambda: not previews.workers)
+                self.assertFalse(previews.cache)
+                release.clear()
+                self.w.account_page.downloads_btn.trigger()
+                self.wait_for(lambda: len(started) == 2)
+                view.refresh_btn.click()
+                self.assertTrue(started[-1].is_set())
+                self.ready(view)
+                with patch.object(self.w, 'study_home', self.old):
+                    release.set()
+                    self.wait_for(lambda: not previews.workers)
+                    self.assertFalse(previews.cache)
+                release.clear()
+                view.refresh_btn.click()
+                self.wait_for(lambda: len(started) == 3)
+                self.assertTrue(self.w.close())
+                self.assertTrue(started[-1].is_set())
+            finally:
+                release.set()
+                self.wait_for(lambda: not previews.workers)
+            self.assertFalse(previews.cache)
 
     def test_grid_reflows_from_one_to_many_columns_without_losing_the_selection(self):
         from PySide6.QtWidgets import QListWidget

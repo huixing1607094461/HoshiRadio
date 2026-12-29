@@ -1,8 +1,10 @@
 """A keyboard-navigable grid of file icons. Drawing never reads the media."""
-from PySide6.QtCore import QEvent, QPointF, QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter,
                            QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTextLayout, QTextOption)
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate
+
+_HEIGHT = 86
 
 
 def _icon(video, dark):
@@ -67,6 +69,31 @@ def _lines(name, font, width):
             metrics.elidedText(tail, Qt.ElideMiddle, width - metrics.horizontalAdvance(suffix)) + suffix)
 
 
+def _preview(painter, area, image, video):
+    target = QRectF()
+    target.setSize(image.size().scaled(area.size(), Qt.KeepAspectRatio).toSizeF())
+    target.moveCenter(QRectF(area).center())
+    painter.save()
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    shape = QPainterPath()
+    shape.addRoundedRect(target, 8, 8)
+    painter.setClipPath(shape, Qt.IntersectClip)
+    painter.drawImage(target, image)
+    if target.width() >= 36 and target.height() >= 28:
+        painter.translate(target.right()-16, target.bottom()-15)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(19, 22, 39, 190))
+        painter.drawEllipse(QPointF(), 11, 11)
+        painter.setBrush(Qt.white)
+        if video:
+            painter.drawPolygon(QPolygonF([QPointF(-3, -5), QPointF(5, 0), QPointF(-3, 5)]))
+        else:
+            painter.setPen(QPen(Qt.white, 2, Qt.SolidLine, Qt.RoundCap))
+            for x, h in zip(range(-6, 7, 3), (1, 3, 6, 4, 2)):
+                painter.drawLine(x, -h, x, h)
+    painter.restore()
+
+
 class _Tile(QStyledItemDelegate):
     def sizeHint(self, option, index):
         return self.parent().gridSize()
@@ -91,14 +118,20 @@ class _Tile(QStyledItemDelegate):
             painter.drawRoundedRect(rect, 12, 12)
         rect.adjust(8, 8, -8, -8)
         painter.setClipRect(rect, Qt.IntersectClip)
-        index.data(Qt.DecorationRole).paint(painter, QRect(rect.left(), rect.top(), rect.width(), 72))
+        area = QRect(rect.left(), rect.top(), rect.width(), _HEIGHT)
+        previews = self.parent().previews
+        image = previews.image(index.row()) if previews else None
+        if image is None:
+            index.data(Qt.DecorationRole).paint(painter, area)
+        else:
+            _preview(painter, area, image, kind == '视频')
         title = QFont(option.font)
         title.setWeight(QFont.Medium)
         painter.setFont(title)
         painter.setPen(palette.color(QPalette.Text))
         lines = _lines(name, title, rect.width())
         h = painter.fontMetrics().height()
-        y = rect.top()+76 + (2-len(lines))*h//2
+        y = rect.top()+_HEIGHT+4 + (2-len(lines))*h//2
         for line in lines:
             painter.drawText(QRect(rect.left(), y, rect.width(), h), Qt.AlignCenter, line)
             y += h
@@ -108,7 +141,7 @@ class _Tile(QStyledItemDelegate):
         secondary = palette.color(QPalette.Text)
         secondary.setAlpha(200)
         painter.setPen(secondary)
-        y = rect.top()+80 + 2*h
+        y = rect.top()+_HEIGHT+8 + 2*h
         for text in (f'{kind}   ·   {size}', modified):
             painter.drawText(QRect(rect.left(), y, rect.width(), 18), Qt.AlignCenter,
                              painter.fontMetrics().elidedText(text, Qt.ElideRight, rect.width()))
@@ -117,8 +150,11 @@ class _Tile(QStyledItemDelegate):
 
 
 class MediaGrid(QListWidget):
+    resized = Signal()
+
     def __init__(self):
         super().__init__()
+        self.previews = None
         self.setViewMode(QListWidget.IconMode)
         self.setMovement(QListWidget.Static)
         self.setResizeMode(QListWidget.Adjust)
@@ -136,14 +172,22 @@ class MediaGrid(QListWidget):
         bar = self.verticalScrollBar()
         reserve = self.style().pixelMetric(QStyle.PM_ScrollBarExtent, None, bar)
         width = max(1, self.maximumViewportSize().width()-reserve-1)
-        columns = max(1, (width+40)//174)
-        size = QSize(width//columns, 146 + 2*self.fontMetrics().height())
+        self.columns = max(1, (width+40)//174)
+        size = QSize(width//self.columns, _HEIGHT+74 + 2*self.fontMetrics().height())
         if size != self.gridSize():
             self.setGridSize(size)
+
+    def visible_rows(self):
+        height = self.gridSize().height()
+        top = self.verticalScrollBar().value()
+        start = top//height * self.columns
+        end = ((top + self.viewport().height() + height-1)//height) * self.columns
+        return range(start, min(end, self.count()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit()
+        self.resized.emit()
 
     def mousePressEvent(self, event):
         super().mousePressEvent(event)

@@ -69,10 +69,9 @@ class Appearance(QObject):
         self.failed = False
         self.settings = files.load(self.home)
         self.reading = ReadingStyle(w)
-        self._layout = None
         self.closed = False
         self.colors = WindowColors(w)
-        self._apply_layout()
+        self._apply_style()
         QApplication.styleHints().colorSchemeChanged.connect(self._system_changed)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -87,15 +86,9 @@ class Appearance(QObject):
         else:
             self._render(None)
 
-    def _apply_layout(self):
-        settings = self.settings
-        key = settings.font, settings.size, settings.compact, settings.simple
-        if key != self._layout:
-            self.reading.apply(settings)
-            self.host.set_density(settings.compact)
-            self.host.simplify_controls(settings.simple)
-            self._layout = key
-        self._color(effective(settings.theme))
+    def _apply_style(self):
+        self.reading.apply(self.settings)
+        self._color(effective(self.settings.theme))
 
     def _color(self, mode):
         if self.colors.mode != mode:
@@ -188,7 +181,7 @@ class Appearance(QObject):
         except (OSError, ValueError):
             return False
         self.settings, self.failed = settings, False
-        self._apply_layout()
+        self._apply_style()
         self._render(slide)
         self.remaining = None
         self._schedule()

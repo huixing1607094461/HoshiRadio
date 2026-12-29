@@ -64,7 +64,7 @@ class Workspace(StudioLayout):
             'review': ('收藏与复习','save'), 'account': ('我的','person'),
         }
         for name,(title,symbol) in self.sections.items():
-            b=button(' '+title,lambda _,j=name:self.switch(j),'navTab',symbol)
+            b=button(' '+title, None if name=='account' else lambda _,j=name:self.switch(j),'navTab',symbol)
             b.setCheckable(True)
             self.nav[name]=b
         self.preferences=button('',self.options_dialog,'icon','settings')
@@ -91,8 +91,6 @@ class Workspace(StudioLayout):
         utilities.addWidget(self.preferences)
         header.addLayout(utilities,1)
         content_box=QVBoxLayout()
-        self.content_box=content_box
-        self.compact=False
         content_box.setContentsMargins(16,0,16,0)
         outer.addLayout(content_box,1)
         self.pages=QStackedWidget()
@@ -283,26 +281,8 @@ class Workspace(StudioLayout):
         if dialog is not None and dialog.background and state==QMediaPlayer.PlayingState:
             dialog.stop()
 
-    def set_density(self, compact):
-        if compact == self.compact:
-            return
-        self.compact = compact
-        self.layout().setSpacing(5 if compact else 10)
-        self.layout().setContentsMargins(0, 0, 0, 5 if compact else 10)
-        side, top = (12, 4) if compact else (22, 9)
-        self.nav_frame.layout().setContentsMargins(side, top, side, top)
-        margin = 8 if compact else 16
-        self.content_box.setContentsMargins(margin, 0, margin, 0)
-        foot = 12 if compact else 26
-        self.footer.layout().setContentsMargins(foot, 0, foot, 0)
-        self.navigation.setStyleSheet('QPushButton#navTab {padding:5px 8px}' if compact else '')
-        self.lines.setProperty('compact', compact)
-        self.lines.style().unpolish(self.lines)
-        self.lines.style().polish(self.lines)
-        self.lines.doItemsLayout()
-        self.base_split.setHandleWidth(6 if compact else 8)
-
     def switch(self,page,*,review_card=None):
+        self.account_page.menu.hide()
         if self.retired or self.account_page.frozen:
             return
         if (self.downloading or self.processing or self.analyzing) and page not in ('studio','review'):

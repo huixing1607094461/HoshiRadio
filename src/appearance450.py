@@ -35,6 +35,7 @@ class Settings:
     blur: int = 0
     font: str = 'auto'
     size: int = 0
+    # Preserve these fields for older releases. The current player always uses its full layout.
     compact: bool = False
     simple: bool = False
     theme: str = 'system'

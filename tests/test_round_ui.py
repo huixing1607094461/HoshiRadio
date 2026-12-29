@@ -259,6 +259,7 @@ class RoundWindow(library.Fixtures):
         self.rate()
         guest = self.snapshot()
         self.w.nav['account'].click()
+        self.w.account_page.overview_btn.trigger()
         self.enter(profiles.session(), copy=True)
         self.study()
         self.assertEqual(self.snapshot(), guest)
@@ -268,6 +269,7 @@ class RoundWindow(library.Fixtures):
         self.assertEqual(first[:4], (5, 4, 2, 2))
 
         self.w.nav['account'].click()
+        self.w.account_page.overview_btn.trigger()
         self.enter(profiles.session(profiles.SECOND))
         self.seed()
         self.assertEqual(self.snapshot()[:4], (10, 20, 0, 0))
@@ -276,10 +278,12 @@ class RoundWindow(library.Fixtures):
         second = self.snapshot()
         for uid, state in ((profiles.FIRST, first), (profiles.SECOND, second)):
             self.w.nav['account'].click()
+            self.w.account_page.overview_btn.trigger()
             self.enter(profiles.session(uid))
             self.study()
             self.assertEqual(self.snapshot(), state)
         self.w.nav['account'].click()
+        self.w.account_page.overview_btn.trigger()
         self.page.sign_out()
         self.follow_switch()
         self.wait_for(lambda: not self.page.signing_out)

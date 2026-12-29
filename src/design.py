@@ -86,6 +86,9 @@ QProgressBar::chunk {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #655b
 QMenu {background:white;padding:5px;border:1px solid #d6d8e8}
 QMenu::item {padding:7px 20px}
 QMenu::item:selected {background:#eceaff;color:#5249b7}
+QMenu#accountMenu {padding:6px}
+QMenu#accountMenu::item {padding:10px 18px;border-radius:6px}
+QMenu#accountMenu::icon {left:9px}
 QToolTip {background:#202343;color:white;padding:5px;border:0}
 """
 

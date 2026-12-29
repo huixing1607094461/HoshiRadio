@@ -165,7 +165,7 @@ class EffectsWindow(local.Images):
         d.themes['dark'].click()
         settings = replace(settings, theme='dark')
         self.assertEqual(self.files.load(self.home), settings)
-        d.defaults.click()
+        d.reset.click()
         self.assertEqual(d.settings, settings)
         d.apply_btn.click()
         self.assertEqual(self.files.load(self.home), settings)

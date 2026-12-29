@@ -1,4 +1,4 @@
-"""Account tabs, local media and color transitions using temporary libraries."""
+"""Account navigation, local media and color transitions using temporary libraries."""
 import sys
 from threading import Event
 import unittest
@@ -85,8 +85,54 @@ class AccountTabs(library.Fixtures):
         self.enterContext(patch('Hasu.HOME', self.home))
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.home / 'fake.dpapi'))
 
-    def test_switch_to_my_downloads_keeps_theme_but_discards_layout_draft(self):
+    def test_menu_opens_and_closes_without_switching_or_interrupting_playback(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        w = self.launch()
+        w.switch('studio')
+        anchor, page = w.nav['account'], w.account_page
+        with patch.object(w, 'silence') as silence:
+            anchor.click()
+            self.assertTrue(page.menu.isVisible())
+            self.assertFalse(anchor.isChecked())
+            self.assertEqual([a.text() for a in page.menu.actions()], ['个人中心', '外观', '我的下载'])
+            anchor.click()
+            self.assertFalse(page.menu.isVisible())
+            QTest.keyClick(anchor, Qt.Key_Down)
+            self.assertTrue(page.menu.isVisible())
+            QTest.keyClick(page.menu, Qt.Key_Escape)
+            self.assertFalse(page.menu.isVisible())
+            self.assertEqual(w.current_page(), 'studio')
+            silence.assert_not_called()
+        QTest.keyClick(anchor, Qt.Key_Return)
+        self.assertIs(page.menu.activeAction(), page.overview_btn)
+        QTest.keyClick(page.menu, Qt.Key_Down)
+        QTest.keyClick(page.menu, Qt.Key_Return)
+        self.assertEqual(w.current_page(), 'account')
+        self.assertTrue(anchor.isChecked())
+        self.assertTrue(w.appearance.dialog.isVisible())
+        self.assertFalse(page.menu.isVisible())
+        anchor.click()
+        self.assertIs(page.menu.activeAction(), page.appearance_btn)
+        QTest.keyClick(page.menu, Qt.Key_Escape)
+        self.assertTrue(w.appearance.dialog.isVisible())
+
+    def test_blocked_navigation_does_not_open_a_hidden_draft_or_downloads(self):
+        w = self.launch()
+        page = w.account_page
+        with patch.object(w, 'processing', True):
+            for item in (page.appearance_btn, page.downloads_btn):
+                w.nav['account'].click()
+                item.trigger()
+                self.assertEqual(w.current_page(), 'home')
+                self.assertTrue(page.overview_btn.isChecked())
+                self.assertFalse(page.menu.isVisible())
+        self.assertIsNone(page.downloads)
+        self.assertIsNone(w.appearance.dialog)
+
+    def test_switch_to_my_downloads_keeps_theme_but_discards_background_draft(self):
         from appearance450 import Settings, load
+        from test_appearance450 import picture
         from PySide6.QtWidgets import QDialog
         write(self.folder / 'course35.json', dict(title='音声', audio=True))
         root = self.home / '下载视频'
@@ -94,16 +140,19 @@ class AccountTabs(library.Fixtures):
         (root / '节目.mp4').write_bytes(b'fixture')
         w = self.launch()
         a = w.account_page
-        self.assertFalse(w.appearance_btn.isVisible())
+        self.assertFalse(a.menu.isVisible())
         w.nav['account'].click()
-        w.appearance_btn.click()
+        w.appearance_btn.trigger()
         page = w.appearance.dialog
         self.assertIs(page.window(), w)
         self.assertNotIsInstance(page, QDialog)
         self.assertTrue(a.isAncestorOf(page))
-        page.compact.click()
+        picture(self.home / '彩.png', '#123456')
+        page.request(Settings(folder=str(self.home), name='彩.png'))
+        self.wait_for(lambda: page.slide is not None)
         page.themes['dark'].click()
-        a.downloads_btn.click()
+        w.nav['account'].click()
+        a.downloads_btn.trigger()
         self.wait_for(lambda: not a.downloads.busy)
         self.assertIsNone(w.appearance.dialog)
         self.assertEqual(load(self.home), Settings(theme='dark'))
@@ -122,7 +171,7 @@ class AccountTabs(library.Fixtures):
         picture(self.home / '彩.png', '#123456')
         w = self.launch()
         w.nav['account'].click()
-        w.appearance_btn.click()
+        w.appearance_btn.trigger()
         page = w.appearance.dialog
         page.request(Settings(folder=str(self.home), name='彩.png'))
         self.assertTrue(page.loader.busy)

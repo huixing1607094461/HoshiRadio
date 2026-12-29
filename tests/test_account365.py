@@ -140,6 +140,7 @@ class AccountUI(library.Fixtures):
         self.w = self.launch()
         self.w.resize(1120, 720)
         self.w.nav['account'].click()
+        self.w.account_page.overview_btn.trigger()
         self.app.processEvents()
         self.page = self.w.account_page
         self.service = Mock(spec=AuthService, host='test.invalid')

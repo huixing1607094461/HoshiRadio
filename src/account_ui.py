@@ -7,8 +7,9 @@ from math import ceil
 import sqlite3
 import time
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QFrame, QLabel, QLineEdit, QMessageBox, QScrollArea,
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+from PySide6.QtGui import QActionGroup
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QFrame, QLabel, QLineEdit, QMenu, QMessageBox, QScrollArea,
                                QSizePolicy, QStackedWidget, QVBoxLayout, QHBoxLayout, QWidget)
 
 from account_flow365 import AccountFlow, run_request
@@ -531,6 +532,63 @@ def group(layout, title, symbol):
     return box
 
 
+class AccountMenu(QMenu):
+    """Open below the navigation button without leaving the current study page."""
+    def __init__(self, host):
+        anchor = host.nav['account']
+        super().__init__(anchor)
+        self.host, self.anchor = host, anchor
+        self.setObjectName('accountMenu')
+        self.setAccessibleName('我的')
+        self.setMinimumWidth(154)
+        self.group = QActionGroup(self)
+        for title in ('个人中心', '外观', '我的下载'):
+            action = self.addAction(title)
+            action.setCheckable(True)
+            self.group.addAction(action)
+        anchor.setAccessibleName('我的')
+        anchor.clicked.connect(self.toggle)
+        anchor.installEventFilter(self)
+        self.aboutToShow.connect(lambda: self.expanded(True))
+        self.aboutToHide.connect(lambda: self.expanded(False))
+        self.expanded(False)
+
+    def expanded(self, opened):
+        self.anchor.setText(' 我的  ' + ('▴' if opened else '▾'))
+        self.anchor.setAccessibleDescription('收起我的菜单' if opened else '展开个人中心、外观和我的下载')
+
+    def toggle(self):
+        from themes454 import is_dark
+        w = self.host
+        self.anchor.setChecked(w.current_page() == 'account')
+        if self.isVisible():
+            self.hide()
+            return
+        if w.retired or w.account_page.frozen:
+            return
+        for action, glyph in zip(self.actions(), ('person', 'picture', 'download')):
+            action.setIcon(icon(glyph, '#c7cbe0' if is_dark(w) else '#5146bf'))
+        self.setAttribute(Qt.WA_DontShowOnScreen, w.testAttribute(Qt.WA_DontShowOnScreen))
+        x = (self.anchor.width() - self.sizeHint().width()) // 2
+        self.popup(self.anchor.mapToGlobal(QPoint(x, self.anchor.height() + 7)))
+        self.setActiveAction(self.group.checkedAction())
+
+    def eventFilter(self, obj, event):
+        if (obj is self.anchor and event.type() == QEvent.KeyPress
+                and event.key() in (Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter)
+                and event.modifiers() in (Qt.NoModifier, Qt.KeypadModifier, Qt.AltModifier)):
+            self.toggle()
+            return True
+        return super().eventFilter(obj, event)
+
+    def mousePressEvent(self, event):
+        # An outside click normally gets replayed to the underlying widget.
+        # On our own button that would open the menu again immediately.
+        if self.anchor.rect().contains(self.anchor.mapFromGlobal(event.globalPosition().toPoint())):
+            self.setAttribute(Qt.WA_NoMouseReplay)
+        super().mousePressEvent(event)
+
+
 class AccountPage(AccountFlow, QWidget):
     def __init__(self, host, home):
         super().__init__()
@@ -544,19 +602,9 @@ class AccountPage(AccountFlow, QWidget):
             self.offline = str(error)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 0)
-        layout.setSpacing(4)
-        tabs = QHBoxLayout()
-        tabs.setContentsMargins(16, 0, 16, 0)
-        layout.addLayout(tabs)
-        self.sections = QButtonGroup(self)
-        self.overview_btn = button('个人中心', self.show_overview, 'navTab')
-        self.appearance_btn = button('外观', self.edit_appearance, 'navTab')
-        self.downloads_btn = button('我的下载', self.show_downloads, 'navTab')
-        for tab in (self.overview_btn, self.appearance_btn, self.downloads_btn):
-            tab.setCheckable(True)
-            self.sections.addButton(tab)
-            tabs.addWidget(tab)
-        tabs.addStretch()
+        self.menu = AccountMenu(host)
+        self.overview_btn, self.appearance_btn, self.downloads_btn = self.menu.actions()
+        self.menu.triggered.connect(self.open_section)
         self.overview_btn.setChecked(True)
         self.views = QStackedWidget()
         layout.addWidget(self.views, 1)
@@ -633,19 +681,36 @@ class AccountPage(AccountFlow, QWidget):
         layout.addStretch()
         self.refresh()
 
+    def open_section(self, action):
+        self.menu.hide()
+        w = self.host
+        if w.current_page() != 'account':
+            w.switch('account')
+        if w.retired or self.frozen or w.current_page() != 'account':
+            self.current_section().setChecked(True)
+            return
+        if action is self.appearance_btn:
+            w.appearance.open()
+        elif action is self.downloads_btn:
+            self.show_downloads()
+        else:
+            self.show_overview()
+        # A background load or backup can prevent opening the appearance page.
+        self.current_section().setChecked(True)
+
+    def current_section(self):
+        if self.views.currentWidget() is self.overview:
+            return self.overview_btn
+        if self.views.currentWidget() is self.downloads:
+            return self.downloads_btn
+        return self.appearance_btn
+
     def show_overview(self):
         draft = self.host.appearance.dialog
         if draft is not None:
             draft.reject()
         self.views.setCurrentWidget(self.overview)
         self.overview_btn.setChecked(True)
-
-    def edit_appearance(self):
-        self.host.appearance.open()
-        if self.host.appearance.dialog is None:
-            # A backup or library handoff may have started since the last click.
-            (self.overview_btn if self.views.currentWidget() is self.overview
-             else self.downloads_btn).setChecked(True)
 
     def show_appearance(self, page):
         self.views.addWidget(page)
@@ -668,6 +733,7 @@ class AccountPage(AccountFlow, QWidget):
         self.downloads_btn.setChecked(True)
 
     def shutdown(self):
+        self.menu.hide()
         if self.downloads is not None:
             self.downloads.shutdown()
         super().shutdown()

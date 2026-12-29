@@ -1,4 +1,4 @@
-"""Immediate theme changes and independent layout drafts in disposable study libraries."""
+"""Immediate theme changes and independent background drafts in disposable study libraries."""
 from contextlib import closing
 from dataclasses import asdict, replace
 import json
@@ -98,12 +98,12 @@ class ThemeWindow(local.Images):
         self.assertEqual(self.files.load(self.home), expected)
         self.assertEqual(w.styleSheet(), stylesheet(expected.theme))
         self.assertEqual(self.app.styleSheet(), self.global_style)
-        # The bottom margin exposes the root background even with the compact layout.
+        # The bottom margin exposes the root background.
         swatch = w.grab(QRect(0, w.height()-3, 3, 3)).toImage()
         self.assertEqual(swatch.pixelColor(1, 1).name(), THEMES[effective(expected.theme)].surface.lower())
         self.assertEqual(w.jp_caption.font().pixelSize(), 17+expected.size)
-        self.assertEqual(w.nav_frame.layout().contentsMargins().top(), 4 if expected.compact else 9)
-        self.assertEqual(w.simple_controls, expected.simple)
+        self.assertEqual(w.nav_frame.layout().contentsMargins().top(), 9)
+        self.assertTrue(all(b.window() is w for b in (w.loop_button, w.pause_each, w.ab_menu)))
         for banner in self.controller.banners:
             self.assertEqual(banner.effects, (expected.brightness, expected.mask, expected.blur))
 
@@ -112,14 +112,14 @@ class ThemeWindow(local.Images):
         self.files.save(self.home, self.rotation)
         self.start()
         d = self.themes()
-        d.simple.setChecked(True)
+        d.startup.setChecked(True)
         for key in KEYS[1:] + KEYS[:1]:
             with self.subTest(key=key), patch('appearance450.save', wraps=self.files.save) as save:
                 d.themes[key].click()
                 self.assertIn(THEMES[key].name, d.themes[key].text())
                 self.assertEqual([k for k, b in d.themes.items() if b.isChecked()], [key])
                 expected = preset(self.rotation, key)
-                self.assertEqual(d.settings, replace(expected, simple=True))
+                self.assertEqual(d.settings, replace(expected, startup=True))
                 self.assertEqual(d.slide.settings, d.settings)
                 self.assertEqual(self.controller.slide.settings, expected)
                 self.assertEqual(d.preview.effects, (expected.brightness, expected.mask, expected.blur))
@@ -145,7 +145,7 @@ class ThemeWindow(local.Images):
                 timer.start(15000)
                 d = self.themes()
                 self.assertFalse(timer.isActive())
-                d.compact.setChecked(False)
+                d.stop.click()
                 d.themes['system'].click()
                 d.themes['light'].click()
                 expected = replace(old, theme='light')
@@ -157,8 +157,8 @@ class ThemeWindow(local.Images):
                 elif action == 'escape':
                     QTest.keyClick(d, Qt.Key_Escape)
                 else:
-                    d.defaults.click()
-                    self.assertEqual(d.settings, replace(self.default, size=4, mask=45, theme='light'))
+                    d.reset.click()
+                    self.assertEqual(d.settings, replace(self.default, size=4, mask=45, theme='light', compact=True))
                     d.close()
                 save.assert_not_called()
                 self.assertIsNone(self.controller.dialog)
@@ -205,13 +205,13 @@ class ThemeWindow(local.Images):
         self.assertTrue(d.themes['dark'].isChecked())
         d.reject()
 
-    def test_layout_reset_keeps_theme_images_lesson_grades_and_account_preferences(self):
+    def test_background_reset_keeps_theme_images_lesson_grades_and_account_preferences(self):
         from profiles365 import LoginStore
         import review354
         account = LoginStore(self.home)
         self.assertTrue(account.save_method('phone'))
         old = replace(self.rotation, theme='dark', simple=True, blur=7, brightness=-10, font='serif')
-        restored = replace(self.default, size=4, mask=45, blur=7, brightness=-10, font='serif', theme='dark')
+        restored = replace(old, folder='', name='', shuffle=False, minutes=0)
         self.files.save(self.home, old)
         self.start()
         self.w.save_card(self.folder.name, '', 4, 8, 'ご飯を食べた。', '吃过饭了。', '笔记', b'')
@@ -221,7 +221,7 @@ class ThemeWindow(local.Images):
         paths = [*self.photos.iterdir(), *self.folder.iterdir(), account.method_path]
         originals = {path: path.read_bytes() for path in paths if path.is_file()}
         d = self.themes()
-        d.defaults.click()
+        d.reset.click()
         self.assertEqual(d.settings, restored)
         self.assertIsNone(d.slide)
         self.assertIsNone(d.preview.background)
@@ -250,7 +250,7 @@ class ThemeWindow(local.Images):
             self.choose(d, self.photos, wait=False)
             self.wait_for(started.is_set)
             token = d.loader.task
-            d.defaults.click()
+            d.reset.click()
             self.assertTrue(token.is_set())
             self.assertEqual(d.settings, preset(self.default, 'dark'))
             d.themes['light'].click()
@@ -277,7 +277,7 @@ class ThemeWindow(local.Images):
         d = self.themes()
         d.themes['system'].click()
         self.check_live(self.default)
-        d.defaults.click()
+        d.reset.click()
         d.apply_btn.click()
         self.check_live(self.default)
         self.assertEqual(peer.styleSheet(), stylesheet('dark'))
@@ -341,7 +341,8 @@ class ThemeWindow(local.Images):
             self.start()
             self.check_live(self.default)
             page = self.themes()
-            page.simple.setChecked(True)
+            self.choose(page, self.photos)
+            page.startup.setChecked(True)
             changes = []
             self.controller.changed.connect(changes.append)
             for scheme in (Qt.ColorScheme.Light, Qt.ColorScheme.Dark, Qt.ColorScheme.Light):
@@ -352,7 +353,8 @@ class ThemeWindow(local.Images):
                 self.assertEqual(is_dark(self.w.jp_caption), mode == 'dark')
                 self.assertEqual(self.w.lines.palette().base().color().lightness() < 100, mode == 'dark')
                 self.assertEqual(self.controller.settings.theme, 'system')
-                self.assertTrue(page.themes['system'].isChecked() and page.simple.isChecked())
+                self.assertTrue(page.themes['system'].isChecked() and page.startup.isChecked())
+                self.assertEqual(page.slide.settings, replace(self.first, startup=True))
                 self.assertIn(THEMES[mode].name, page.theme_note.text())
                 self.assertEqual(self.config.read_bytes(), saved)
             self.assertEqual(changes[-2:], ['dark', 'light'])

@@ -1,8 +1,8 @@
-"""Save a theme immediately, keeping background and layout edits separate."""
+"""Save a theme immediately, keeping background edits separate."""
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, QSignalBlocker, Signal
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFileDialog, QScrollArea, QVBoxLayout, QWidget
 
 from appearance import SlideLoader
 from appearance450 import MINUTES, Settings
@@ -38,17 +38,17 @@ class AppearancePage(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
 
-        header = QHBoxLayout()
-        header.setSpacing(10)
-        box.addLayout(header)
         options, controls = panel(10)
-        header.addWidget(options, 1)
+        box.addWidget(options)
+        header = row(controls)
         intro = QVBoxLayout()
         intro.setSpacing(4)
+        intro.setContentsMargins(8, 0, 0, 0)
         intro.addWidget(label('界面主题', 'head'))
         self.theme_note = label('', 'muted')
         intro.addWidget(self.theme_note)
         intro.addWidget(label('选择后立即生效并保存。', 'muted'))
+        header.addLayout(intro)
         self.themes = {}
         group = QButtonGroup(self)
         for key in THEMES:
@@ -56,20 +56,9 @@ class AppearancePage(QWidget):
             choice.clicked.connect(lambda _, k=key: self.choose_theme(k))
             group.addButton(choice)
             self.themes[key] = choice
-        row(controls, *self.themes.values()).insertLayout(0, intro, 1)
-        options, controls = panel(14, 4)
-        header.addWidget(options)
-        controls.addWidget(label('布局', 'head'))
-        self.compact = Check('紧凑布局')
-        self.compact.setToolTip('缩小导航栏、页面边距和台词行距。')
-        self.simple = Check('简洁播放')
-        self.simple.setToolTip('单句循环、逐句停和 A–B 移到播放栏「⋯」。')
-        self.compact.setChecked(controller.settings.compact)
-        self.simple.setChecked(controller.settings.simple)
-        self.compact.toggled.connect(self.sync)
-        self.simple.toggled.connect(self.sync)
-        row(controls, self.compact, self.simple, gap=16)
-        controls.addWidget(label('简洁播放将部分操作移到「⋯」。', 'muted'))
+            header.addStretch()
+            header.addWidget(choice)
+        header.addStretch()
 
         self.preview = Landscape(wide=True)
         self.preview.setAccessibleName('横幅预览')
@@ -95,6 +84,7 @@ class AppearancePage(QWidget):
         self.picker.setMinimumContentsLength(10)
         self.picker.currentIndexChanged.connect(self.pick)
         self.reset = button('恢复固定彩羽', self.restore)
+        self.reset.setToolTip('恢复固定彩羽并关闭轮播，保留本机图片。点「应用」生效。')
         row(controls, self.state, self.choose, self.picker, self.reset).setStretch(2, 1)
         self.rotation_controls(controls)
         info = label('只读取所选目录第一层的 JPG、PNG、WebP、BMP 图片。单张最多 32 MiB、3200 万像素。', 'muted')
@@ -104,14 +94,11 @@ class AppearancePage(QWidget):
         footer, actions = panel(12)
         self.message = label('')
         self.message.setWordWrap(True)
-        self.defaults = button('重置背景与布局', self.restore_defaults)
-        self.defaults.setToolTip('恢复固定彩羽，关闭轮播、紧凑布局和简洁播放。')
         self.cancel_btn = button('取消', self.reject)
         self.apply_btn = button('应用', self.apply, 'go')
-        row(actions, self.message, self.defaults, self.cancel_btn, self.apply_btn).setStretch(0, 1)
+        row(actions, self.message, self.cancel_btn, self.apply_btn).setStretch(0, 1)
         layout.addWidget(footer)
-        for action in (self.choose, self.reset, self.next_btn, self.stop,
-                       self.defaults, self.cancel_btn, self.apply_btn):
+        for action in (self.choose, self.reset, self.next_btn, self.stop, self.cancel_btn, self.apply_btn):
             action.setMinimumHeight(36)
 
         controller.changed.connect(self.show_theme)
@@ -121,7 +108,7 @@ class AppearancePage(QWidget):
         else:
             self.restore()
         if not controller.failed:
-            self.message.setText('「应用」和「取消」只影响背景与布局。')
+            self.message.setText('「应用」和「取消」只影响背景与轮播。')
 
     def rotation_controls(self, box):
         self.order = Choice()
@@ -168,12 +155,6 @@ class AppearancePage(QWidget):
             return
         self.sync()
 
-    def restore_defaults(self):
-        self.compact.setChecked(False)
-        self.simple.setChecked(False)
-        self.restore()
-        self.message.setText('点「应用」后重置背景与布局，保留主题和本机图片。')
-
     @property
     def settings(self):
         return self.options(self.slide.settings if self.slide else Settings())
@@ -212,8 +193,7 @@ class AppearancePage(QWidget):
         return replace(self.controller.settings, folder=settings.folder, name=settings.name,
                        shuffle=bool(settings.folder) and self.order.currentData(),
                        startup=bool(settings.folder) and self.startup.isChecked(),
-                       minutes=self.interval.currentData() if settings.folder else 0,
-                       compact=self.compact.isChecked(), simple=self.simple.isChecked())
+                       minutes=self.interval.currentData() if settings.folder else 0)
 
     def update_rotation(self):
         active = self.slide is not None

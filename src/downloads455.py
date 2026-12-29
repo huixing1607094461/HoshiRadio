@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 import appearance450 as local
 from design import button, label, row
 from download_icons456 import MediaGrid
+from download_previews457 import Previews
 from profiles365 import DOWNLOADS, MEDIA, PROFILES
 
 
@@ -203,6 +204,7 @@ class Downloads(QWidget):
         self.open_file = button('打开文件', self.open_selected, 'go')
         row(layout, label('下载资源', 'head'), None, self.refresh_btn, self.recover_btn)
         self.list = MediaGrid()
+        self.previews = Previews(self)
         self.list.setAccessibleName('本库下载的音视频')
         self.list.currentRowChanged.connect(self.controls)
         self.list.itemActivated.connect(self.open_selected)
@@ -224,8 +226,13 @@ class Downloads(QWidget):
         super().showEvent(event)
         self.refresh()
 
+    def hideEvent(self, event):
+        self.previews.stop()
+        super().hideEvent(event)
+
     def shutdown(self):
         self.closed = True
+        self.previews.stop()
         if self.task is not None:
             self.task.set()
             self.task = None
@@ -261,6 +268,7 @@ class Downloads(QWidget):
     def _start(self, paths):
         if not self._current() or self.busy:
             return
+        self.previews.stop()
         self.task = cancel = threading.Event()
         home, finished = self.home, self.finished
         self.controls()
@@ -319,6 +327,7 @@ class Downloads(QWidget):
             self.list.setCurrentRow(next((i for i, item in enumerate(items) if item.path == selected), 0))
         self.message.setText(msg)
         self.controls()
+        self.previews.start()
 
     def open_selected(self):
         i = self.list.currentRow()

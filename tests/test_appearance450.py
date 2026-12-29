@@ -138,12 +138,13 @@ class Picker(Images):
         self.controller = self.w.appearance
         self.wait_for(lambda: not self.controller.loader.busy)
         self.assertTrue(self.w.appearance_btn.isEnabled())
-        self.assertFalse(self.w.appearance_btn.isVisible())
+        self.assertFalse(self.w.account_page.menu.isVisible())
 
     def dialog(self):
-        self.w.switch('account')
-        self.assertTrue(self.w.appearance_btn.isVisible())
-        self.w.appearance_btn.click()
+        self.w.nav['account'].click()
+        self.assertTrue(self.w.account_page.menu.isVisible())
+        self.w.appearance_btn.trigger()
+        self.assertFalse(self.w.account_page.menu.isVisible())
         d = self.controller.dialog
         self.assertTrue(d and d.isVisible())
         self.assertIs(d.window(), self.w)
@@ -401,7 +402,9 @@ class Picker(Images):
             self.choose(d, self.photos, wait=False)
             self.wait_for(started.is_set)
             token = d.loader.task
-            self.w.account_page.overview_btn.click()
+            self.w.nav['account'].click()
+            self.assertTrue(self.w.account_page.menu.isVisible())
+            self.w.account_page.overview_btn.trigger()
             self.assertTrue(token.is_set())
             self.assertIsNone(self.controller.dialog)
             d.loader.finished.emit(token, old)
