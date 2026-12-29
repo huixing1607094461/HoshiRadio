@@ -1,10 +1,31 @@
 # 背景与个性化
 
-[返回知识库](../README.md) · [操作说明](../使用说明.md#457-我的菜单与下载预览)
+[返回知识库](../README.md) · [操作说明](../使用说明.md#4571-我的页内折叠)
+
+## 我的页内折叠
+
+2026-12-29 在 4.5.7.1 按个人中心示意图调整入口。顶部「我的」直达个人中心，沿用主导航的任务拦截、播放与换库规则。页面保留头像、学习成就、账号与服务、学习设置和本机学习备份。原「我的下载」改名为「我的资源」，与「外观」一起放在备份下面。
+
+- [AccountPage 和 SectionButton](../../src/account_ui.py) 在同一滚动页提供两条独立标题，默认收起。点整行、按空格、回车或数字键盘回车切换，箭头和选中状态同步。不创建第二个窗口。展开后使标题和首批操作可见，Tab 可直接进入本栏。离开「我的」时收起两栏并回到顶部。
+- [外观内容](../../src/appearance_ui.py) 和个人中心共用垂直滚动。展开资源保留外观草稿。点「应用」保存背景和轮播，取消、按外观内容中的 Esc、收起本栏或离开时丢弃未应用的草稿。已保存的主题不受影响。[原轮播](../../src/appearance.py)在编辑期间暂停，取消后续计，应用后按新设置计时。
+- [资源面板](../../src/downloads455.py) 首次展开时创建，再次展开刷新同一实例。收起时停止预览，迟到的扫描结果不能启动隐藏面板的解码。下载文件、内嵌封面和[原有预览边界](#我的菜单与下载预览)保持不变。空目录隐藏网格，仍可打开文件夹或找回旧下载。有文件时[网格](../../src/download_icons456.py)按列数显示一到两排，滚轮到达边界后继续滚动外层。
+
+### 4.5.7.1 开源复用
+
+- 核对 Qt 6.12.1 的 [QToolBox](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/widgets/qtoolbox.cpp#L388-L403)、[QScrollArea](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/widgets/qscrollarea.cpp#L432-L462) 和[滚轮边界](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/widgets/qabstractslider.cpp#L693-L717)（商业许可或 LGPL-3.0-only、GPL-2.0-only、GPL-3.0-only）。QToolBox 选择新项时隐藏旧项，本版需要同时展开两个区域，采用项目已有 PySide6 可勾选按钮、布局和滚动容器。
+- 比对 [Qt 内容显隐示例](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/tests/manual/examples/widgets/dialogs/extension/finddialog.cpp#L22-L75)与[图标视图示例](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/examples/widgets/gallery/widgetgallery.cpp#L349-L366)（商业许可或 BSD-3-Clause）及 KDE KWidgetsAddons 6.18.0 [折叠尺寸](https://github.com/KDE/kwidgetsaddons/blob/a755cffa7f629abee2d9ba9cd19ac0c035a6e69f/src/kcollapsiblegroupbox.cpp#L99-L130)和[键鼠处理](https://github.com/KDE/kwidgetsaddons/blob/a755cffa7f629abee2d9ba9cd19ac0c035a6e69f/src/kcollapsiblegroupbox.cpp#L238-L279)（LGPL-2.0-or-later）。借鉴显隐和尺寸变化时的交互，用现有 QTest 验证，无新增依赖或上游代码移植。
+
+### 4.5.7.1 验收
+
+分工包括外观生命周期、资源视图和独立测试。主代理集成入口，核对差异并用 Windows 合成学习库检查以下场景。
+
+1. [导航与键盘](../../tests/test_account455.py)　从精听室直接进入个人中心。点击标题左右两侧、反序展开和重复开合。修正后，按 Tab 进入当前主题或资源刷新按钮，Shift+Tab 返回标题。
+2. [外观](../../tests/test_appearance450.py)与[轮播](../../tests/test_appearance451.py)　在 1120 × 670 窗口检查「应用」完整可见，无额外横向滚动。打开资源后仍可继续选择背景，取消后计时恢复，迟到的图片不覆盖新草稿。
+3. [资源](../../tests/test_downloads455.py)与[学习库切换](../../tests/test_profiles365.py)　空目录、长文件名、缩略图、滚轮边界和隐藏后扫描完成均可复测。窗口从六列变七列时即使单格同宽也要重新计算高度。切换账号后不显示前一个库的预览或草稿。
 
 ## 我的菜单与下载预览
 
-2026-12-29 在 4.5.7 根据使用反馈收起原先占一行的三个栏目，减少冗余布局开关，让下载的节目可以看图辨认。下文旧版章节保留当时的设计。
+2026-12-29 在 4.5.7 根据使用反馈收起原先占一行的三个栏目，减少冗余布局开关，让下载的节目可以看图辨认。此处记录当时的菜单设计。4.5.7.1 改为[我的页内折叠](#我的页内折叠)。
 
 - **导航**　[AccountMenu](../../src/account_ui.py) 锚定顶部「我的」。再点、点外部或按 Esc 关闭，鼠标或键盘确认「个人中心」「外观」「我的下载」才切页。在播放或编辑背景时只展开和收起菜单，播放状态和草稿应保持不变。切换栏目后重新展开，当前项有选中提示。
 - **布局**　[外观页](../../src/appearance_ui.py) 保留三档主题和背景、轮播。选主题立即保存，恢复固定彩羽后点「应用」才保存背景。旧设置中的 `compact` 和 `simple` 仅为回退保留，不因启动重写文件。即使两项原先都开，[工作区](../../src/workspace35.py)也用默认间距，[播放条](../../src/studio_layout.py)保留单句循环、逐句停和 A–B。已存的字体、字号和遮罩等参数继续生效。
