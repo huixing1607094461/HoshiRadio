@@ -664,9 +664,11 @@ class AccountPage(AccountFlow, QWidget):
                 button('查看用量', host.show_usage))
 
         self.backup_panel = None
+        self.storage_panel = None
         self.appearance_btn, self.appearance_box = self._section(layout, '外观', 'picture', self.toggle_appearance)
         self.downloads_btn, self.downloads_box = self._section(layout, '我的资源', 'download', self.toggle_downloads)
         self.backup_btn, self.backup_box = self._section(layout, '备份与恢复', 'archive', self.toggle_backup)
+        self.storage_btn, self.storage_box = self._section(layout, '存储管理', 'shelf', self.toggle_storage)
         layout.addStretch()
         self.refresh()
 
@@ -752,6 +754,20 @@ class AccountPage(AccountFlow, QWidget):
                 self.backup_panel.hide()
         self.backup_btn.setChecked(self.backup_panel is not None and not self.backup_panel.isHidden())
 
+    def toggle_storage(self, opened):
+        if self._available():
+            if opened:
+                if self.storage_panel is None:
+                    from storage_ui462 import StoragePanel
+                    self.storage_panel = StoragePanel(self.host)
+                    self.storage_btn.insert_panel(self.storage_box, self.storage_panel)
+                self.storage_panel.show()
+                self.storage_panel.scan()
+                self._reveal(self.storage_btn, self.storage_box)
+            elif self.storage_panel is not None:
+                self.storage_panel.collapse()
+        self.storage_btn.setChecked(self.storage_panel is not None and not self.storage_panel.isHidden())
+
     def show_overview(self):
         draft = self.host.appearance.dialog
         if draft is not None:
@@ -762,9 +778,14 @@ class AccountPage(AccountFlow, QWidget):
         if self.backup_panel is not None:
             self.backup_panel.hide()
         self.backup_btn.setChecked(False)
+        if self.storage_panel is not None:
+            self.storage_panel.collapse()
+        self.storage_btn.setChecked(False)
         self.overview.verticalScrollBar().setValue(0)
 
     def shutdown(self):
+        if self.storage_panel is not None:
+            self.storage_panel.collapse()
         if self.downloads is not None:
             self.downloads.shutdown()
         super().shutdown()

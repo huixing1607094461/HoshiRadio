@@ -30,6 +30,9 @@ class Schedule(library.Fixtures):
         self.schedule.timer.timeout.emit()
         self.assertFalse(rolling460.directory(self.home).exists())
         rolling460.save(self.home, 1, 2)
+        with patch.object(w.account_page, 'storage_panel', SimpleNamespace(job=Event())):
+            self.schedule.check()
+            self.assertFalse(w.archiving)
         for flag in ('processing', 'checking_account', 'downloading', 'analyzing', 'archiving', 'retired'):
             with patch.object(w, flag, True):
                 self.schedule.check()

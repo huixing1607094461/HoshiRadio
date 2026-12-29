@@ -21,6 +21,7 @@ class BackupSchedule(QObject):
         w = self.host
         page = w.account_page
         return (not w.retired and not page.frozen and not page.restoring and not page.refreshing
+                and (page.storage_panel is None or page.storage_panel.job is None)
                 and not page.expiring and not page.signing_out and page.idle()
                 and not QApplication.activeModalWidget() and not QApplication.activePopupWidget()
                 and w.isEnabled() and w.start.isEnabled()
