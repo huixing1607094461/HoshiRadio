@@ -1,11 +1,12 @@
 """A rebuildable transcript index owned by one library window."""
 from array import array
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
+import os
 import re
-import stat
+from threading import Lock
 import unicodedata
 
-from courses import content, read
+from courses import content, file_stamp, programs, read, scan
 from lexicon import hira
 
 
@@ -18,18 +19,9 @@ def norm(text):
 
 def _stamp(path, *, directory=False):
     try:
-        info = path.lstat()
-    except FileNotFoundError:
-        if not directory:
-            return None
-        raise
-    if getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError(CHANGED)
-    if directory and stat.S_ISDIR(info.st_mode):
-        return info.st_dev, info.st_ino
-    if not directory and stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
-        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
-    raise ValueError(CHANGED)
+        return file_stamp(path, directory=directory)
+    except ValueError as exc:
+        raise ValueError(CHANGED) from exc
 
 
 def owner(path):
@@ -47,15 +39,19 @@ def source(entry):
     identity = _stamp(folder, directory=True)
     files = ('turbo10.json', 'timeline351.json', 'edits.json', 'notebook35.json',
              'offset32.txt', 'audio.wav')
-    ocr = tuple((p.name, _stamp(p)) for p in sorted(folder.glob('ocr-*.json')))
-    return folder, root, identity, entry.get('ocr'), ocr, tuple(_stamp(folder / n) for n in files)
+    with os.scandir(folder) as paths:
+        present = {os.path.normcase(p.name): p.name for p in paths}
+    ocr = tuple((present[n], _stamp(folder / present[n])) for n in sorted(present)
+                if n.startswith('ocr-') and n.endswith('.json'))
+    observed = tuple(_stamp(folder / n) if n in present else None for n in files)
+    return folder, root, identity, entry.get('ocr'), ocr, observed
 
 
-def lines(entry, *, with_keys=False):
+def lines(entry, *, with_keys=False, book=None):
     folder = entry['folder']
     rows = content(entry, with_keys=True)
     edits = read(folder/'edits.json', {})
-    notes = read(folder/'notebook35.json', {})
+    notes = read(folder/'notebook35.json', {}) if book is None else book
     try:
         shift = float((folder/'offset32.txt').read_text('ascii'))
         if not -60 <= shift <= 60:
@@ -77,7 +73,10 @@ def lines(entry, *, with_keys=False):
 class Track:
     def __init__(self, entry, stamp, stop):
         self.stamp = stamp
-        self.rows = lines(entry, with_keys=True)
+        self.book = read(entry['folder']/'notebook35.json', {})
+        self.rows = lines(entry, with_keys=True, book=self.book)
+        # Budget by source JSON bytes, excluding the audio which is never cached.
+        self.size = sum(s[2] for s in stamp[-1][:-1] if s) + sum(s[2] for _, s in stamp[-2] if s)
         self.normalized = []
         self.postings = defaultdict(lambda: array('I'))
         self.locations = {}
@@ -101,11 +100,28 @@ class Track:
 class Index:
     def __init__(self, home):
         self.home = home
+        self._lock = Lock()
         self.clear()
 
     def clear(self):
         # A cancelled worker may still hold the previous dictionary.
-        self._tracks = {}
+        with self._lock:
+            self._tracks = OrderedDict()
+            self._size = 0
+            self._summaries = {}
+            self._audio = {}
+
+    def scan(self, stop=None):
+        cache = self._summaries
+        result = scan(self.home, cache=cache, stop=stop)
+        return result if cache is self._summaries and not (stop and stop.is_set()) else ([], 0)
+
+    def programs(self, entries, stop=None):
+        cache = self._audio
+        if any(e['folder'].parent != self.home / 'lessons' for e in entries):
+            return []
+        result = programs(entries, cache=cache, stop=stop)
+        return result if cache is self._audio and not (stop and stop.is_set()) else []
 
     def track(self, entry, stop):
         tracks = self._tracks
@@ -114,13 +130,25 @@ class Index:
             return None
         try:
             stamp = source(entry)
-            old = tracks.get(folder)
-            if old and old.stamp == stamp:
-                return old
+            with self._lock:
+                if tracks is not self._tracks or stop.is_set():
+                    return None
+                old = tracks.get(folder)
+                if old and old.stamp == stamp:
+                    tracks.move_to_end(folder)
+                    return old
             track = Track(entry, stamp, stop)
             if stop.is_set() or stamp != source(entry):
                 return None
-            tracks[folder] = track
+            with self._lock:
+                if tracks is not self._tracks or stop.is_set():
+                    return None
+                if folder in tracks:
+                    self._size -= tracks.pop(folder).size
+                tracks[folder] = track
+                self._size += track.size
+                while len(tracks) > 2048 or self._size > 64 * 1024 * 1024:
+                    self._size -= tracks.popitem(last=False)[1].size
             return track
         except (OSError, ValueError, TypeError, AttributeError):
             return None

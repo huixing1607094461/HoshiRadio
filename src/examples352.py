@@ -6,6 +6,7 @@ import io
 import sqlite3
 import wave
 
+from courses import read
 from knowledge430 import CHANGED, Index, lines, norm, owner, source
 import knowledge431 as notes
 from knowledge432 import parse as parse_contraction
@@ -387,20 +388,21 @@ def search(groups, query, forms, stop, scope=0, terms=(), db_path=None, limit=30
             if folder.parent == index.home / 'lessons':
                 entries[folder.name] = dict(entry, display_title=group['title'], program_id=g)
 
-    @lru_cache(maxsize=None)
+    @lru_cache(maxsize=128)
     def track(lesson):
         return index.track(entries[lesson], stop)
 
-    @lru_cache(maxsize=None)
+    @lru_cache(maxsize=128)
     def positions(lesson):
         return notes.Positions(track(lesson).rows)
 
-    @lru_cache(maxsize=None)
+    @lru_cache(maxsize=128)
     def notebook(lesson):
         entry = entries[lesson]
         try:
             if (entry['folder'] / 'notebook35.json').is_file() and (data := track(lesson)):
-                return notes.notebook(entry, data.stamp)
+                if source(entry) == data.stamp:
+                    return data.book
         except (OSError, ValueError, RecursionError):
             pass
         return {}
@@ -472,7 +474,8 @@ def validate(hit, path, *, location=False, sound=False):
         if not location:
             return row['sound'] if sound else None
     if (hit.index < 0 or path and path.parent != hit.entry['folder'].parent.parent
-            or source(hit.entry) != hit.identity[0]):
+            or source(hit.entry) != hit.identity[0]
+            or read(hit.entry['folder'] / 'course35.json', {}).get('ocr') != hit.entry.get('ocr')):
         raise ValueError(CHANGED)
     rows = lines(hit.entry, with_keys=True)
     if hit.category in SCOPES[10:]:

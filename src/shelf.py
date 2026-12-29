@@ -3,14 +3,14 @@ import threading
 from pathlib import Path
 
 from design import Choice, Check
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal, QEvent
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QScrollArea,
     QLineEdit, QProgressBar,
     QMenu, QInputDialog, QFileDialog, QMessageBox, QSizePolicy)
 
 from media_title import local_title, platform_title, reference
-from courses import scan, update_info, programs
+from courses import update_info
 from example_ui import ExampleRoom
 from design import button, label, panel, row
 from twilight import Landscape, icon, IRIS
@@ -23,6 +23,7 @@ def stamp(ms):
 
 
 class Library(ExampleRoom, QWidget):
+    decoded = Signal()
     resolved = Signal(object, str)
     images = Signal(int, object, QImage)
     results = Signal(int, object, str)
@@ -35,6 +36,12 @@ class Library(ExampleRoom, QWidget):
         self.entries=[]
         self.serial=self.run_id=0
         self.covers={}
+        self.decoded.connect(self.next_frames)
+        self.pending_frames = self.window_rows = None
+        self.decoding = False
+        self.filtered = []
+        self.tiles = {}
+        self.stride = 260
         self.stopped=threading.Event()
         self.result_set=[]
         self.images.connect(self.thumbnail)
@@ -47,7 +54,11 @@ class Library(ExampleRoom, QWidget):
         self.resize_delay.timeout.connect(self.arrange)
         body=QVBoxLayout(self)
         body.setContentsMargins(0,0,0,0)
-        scroll=QScrollArea()
+        self.scroll=scroll=QScrollArea()
+        self.repaint_delay = QTimer(self)
+        self.repaint_delay.setSingleShot(True)
+        self.repaint_delay.timeout.connect(self.draw_cards)
+        scroll.verticalScrollBar().valueChanged.connect(lambda: self.repaint_delay.start(0))
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         body.addWidget(scroll)
@@ -88,9 +99,10 @@ class Library(ExampleRoom, QWidget):
         self.fetch_names=button('补全原标题',self.resolve_titles,'ghost')
         self.fetch_names.setToolTip('为仍显示视频编号的旧节目查询原平台标题，不移动文件')
         row(v,label('我的节目','title'),self.count,self.fetch_names,None,self.query,self.tags,self.filter,gap=12)
-        self.cards=QGridLayout()
+        self.board = QWidget()
+        self.cards=QGridLayout(self.board)
         self.cards.setSpacing(16)
-        v.addLayout(self.cards)
+        v.addWidget(self.board)
         self.empty=label('','muted')
         self.empty.setAlignment(Qt.AlignCenter)
         self.empty.setMinimumHeight(64)
@@ -107,15 +119,34 @@ class Library(ExampleRoom, QWidget):
     def arrange(self):
         self.hero.setFixedHeight(max(182,min(224,self.height()//3)))
         if self.columns!=self.ncols():
-            self.populate()
+            bar = self.scroll.verticalScrollBar()
+            offset = bar.value() - self.board.y()
+            # Reflow around the focused button, or the first visible program
+            # when the user is scrolling without a keyboard selection.
+            focus = self.host.focusWidget()
+            anchor = focus.property('entryIndex') if focus else None
+            if anchor not in self.tiles:
+                anchor = max(0, offset // self.stride) * self.columns
+            old = self.columns
+            self.grid_shape()
+            if old and bar.value() and offset >= 0 and anchor < len(self.filtered):
+                # QScrollArea updates its range on the content widget's resize.
+                # When narrowing the window the old maximum can clamp the new
+                # offset before the last row has entered the wider scroll range.
+                view = self.scroll.widget()
+                view.layout().activate()
+                if view.height() < view.minimumSizeHint().height():
+                    view.resize(view.width(), view.minimumSizeHint().height())
+                bar.setValue(self.board.y() + offset + (anchor // self.columns - anchor // old) * self.stride)
         self.banner()
+        self.repaint_delay.start()
 
     def ncols(self):
         return max(2,min(5,(self.width()-26)//285))
 
     def refresh(self):
-        entries, skipped=scan(self.home)
-        self.entries=programs(entries)
+        entries, skipped=self.search_index.scan()
+        self.entries=self.search_index.programs(entries)
         self.tags.blockSignals(True)
         old=self.tags.currentText()
         self.tags.clear()
@@ -154,19 +185,32 @@ class Library(ExampleRoom, QWidget):
         else:
             self.host.import_now()
 
-    def populate(self,*_):
-        self.serial+=1
-        self.views={}
-        while self.cards.count():
-            item=self.cards.takeAt(0)
-            if item.widget():
-                item.widget().hide()
-                item.widget().deleteLater()
-        for i in range(5):
-            self.cards.setColumnStretch(i,0)
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.arrange()
+        self.draw_cards()
+
+    def hideEvent(self, event):
+        self.serial += 1
+        self.pending_frames = None
+        self.resize_delay.stop()
+        self.repaint_delay.stop()
+        self.window_rows = None
+        super().hideEvent(event)
+
+    def grid_shape(self):
+        self.window_rows = None
         self.columns=self.ncols()
-        for i in range(self.columns):
-            self.cards.setColumnStretch(i,1)
+        for i in range(5):
+            self.cards.setColumnStretch(i, int(i < self.columns))
+        self.rows = (len(self.filtered) + self.columns - 1) // self.columns
+        self.board.setVisible(bool(self.filtered))
+        self.board.setFixedHeight(max(0, self.rows * self.stride - self.cards.spacing()))
+
+    def populate(self,*_):
+        self.serial += 1
+        self.pending_frames = None
+        self.views = {}
         entries=[]
         query=self.query.text().strip().casefold()
         for e in sorted(self.entries,key=lambda x:not x.get('pin')):
@@ -182,52 +226,150 @@ class Library(ExampleRoom, QWidget):
         self.count.setText(str(len(entries)))
         self.empty.setVisible(not entries)
         self.empty.setText('还没有课程，导入后会自动加入这里。' if not self.entries else '没有符合条件的节目')
-        jobs=[]
-        for j,e in enumerate(entries):
-            tile,box=panel(10,7,'program')
-            pos=max(0,min(e.get('position',0),e['length']))
-            name=button('',lambda _,entry=e:self.host.open_entry(entry),'ghost')
-            name.setAccessibleName('打开节目 '+e['title'])
-            cover=ProgramCover(int(e['folder'].name[:4],16)%15,name,stamp(pos) if pos else '')
-            cover.setFixedHeight(132)
-            cover.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
-            face=QVBoxLayout(cover)
-            face.setContentsMargins(10,10,10,10)
-            tag=e.get('tag') or ('视频' if e.get('source') and not e.get('audio') else '音频')
-            row(face,label(('★  ' if e.get('pin') else '') + tag,'badge'),None)
-            face.addStretch()
-            row(face,None,label(stamp(e['length']),'badge'))
-            box.addWidget(cover)
-            name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
-            name.setStyleSheet('QPushButton {text-align:left;font-size:16px;font-weight:700;color:#242445;padding:3px 0}')
-            name.setToolTip(e['title'])
-            def fit(event,b=name,title=e['title']):
-                b.setText(b.fontMetrics().elidedText(title,Qt.ElideRight,max(40,b.width()-6)))
-            name.resizeEvent=fit
-            more=button('',None,'ghost','menu')
-            more.setAccessibleName('管理节目 '+e['title'])
-            more.setToolTip('管理节目')
-            more.clicked.connect(lambda _,item=e,b=more:self.manage(item,b))
-            row(box,name,more,gap=3).setStretch(0,1)
-            learned=len(e.get('learned',[]))
-            row(box,label(f"已学 {learned} / {e['count']} 句",'muted'),None,
-                label(f'播放 {int(pos*100/max(1,e["length"]))}%','muted'))
-            bar=QProgressBar()
-            bar.setRange(0,max(1,e['length']))
-            bar.setValue(int(pos))
-            bar.setFixedHeight(4)
-            bar.setTextVisible(False)
-            box.addWidget(bar)
-            self.cards.addWidget(tile,j//self.columns,j%self.columns)
-            path=e.get('source','')
-            if path and not e.get('audio') and not path.startswith(('\\\\','//')):
-                self.views.setdefault(path,[]).append(cover)
-                if path in self.covers:
-                    self.thumbnail(self.serial,path,self.covers[path])
-                else:
-                    jobs.append(path)
+        self.filtered = entries
+        self.drop_cards(0, 0)
+        self.grid_shape()
+        if self.sender() in (self.query, self.tags, self.filter):
+            self.scroll.verticalScrollBar().setValue(0)
+        if self.isVisible():
+            self.repaint_delay.start()
+
+    def drop_cards(self, start, end):
+        # Keep overlapping widgets alive so scrolling does not steal keyboard focus.
+        for i in list(self.tiles):
+            if start <= i < end:
+                continue
+            tile = self.tiles.pop(i)
+            if any(b.hasFocus() for b in tile.buttons):
+                self.scroll.setFocus(Qt.OtherFocusReason)
+            self.cards.removeWidget(tile)
+            tile.hide()
+            tile.deleteLater()
+
+    def draw_cards(self):
+        if not self.isVisible() or not self.filtered or self.host.retired:
+            return
+        # Margins represent the off-screen rows. The full scroll range is available
+        # immediately, including Home/End and dragging directly to the last row.
+        offset = self.scroll.verticalScrollBar().value() - self.board.y()
+        first = min(self.rows - 1, max(0, offset // self.stride - 1))
+        last = min(self.rows, max(first + 1, (offset + self.scroll.viewport().height()) // self.stride + 2))
+        if self.window_rows == (first, last):
+            return
+        self.window_rows = first, last
+        self.serial += 1
+        self.views = {}
+        self.pending_frames = None
+        start = first * self.columns
+        end = min(len(self.filtered), last * self.columns)
+        self.drop_cards(start, end)
+        self.cards.setContentsMargins(0, first * self.stride, 0, (self.rows - last) * self.stride)
+        previous = self.filter
+        jobs = set()
+        for i in range(start, end):
+            entry = self.filtered[i]
+            tile = self.tiles.get(i)
+            if tile is None:
+                self.tiles[i] = tile = self.make_card(i, entry)
+            else:
+                self.cards.removeWidget(tile)
+            self.cards.addWidget(tile, i // self.columns - first, i % self.columns)
+            tile.show()
+            for action in tile.buttons:
+                QWidget.setTabOrder(previous, action)
+                previous = action
+            path = entry.get('source', '')
+            if path and not entry.get('audio') and not path.startswith(('\\\\','//')):
+                self.views.setdefault(path, []).append(tile.cover)
+                if getattr(tile.cover, 'photo', None) is None:
+                    if path in self.covers:
+                        self.thumbnail(self.serial, path, self.covers[path])
+                    else:
+                        jobs.add(path)
         if jobs:
-            threading.Thread(target=self.frames,args=(self.serial,jobs),daemon=True).start()
+            self.pending_frames = self.serial, tuple(jobs)
+            if not self.decoding:
+                self.next_frames()
+
+    def make_card(self, i, e):
+        tile,box=panel(10,7,'program')
+        pos=max(0,min(e.get('position',0),e['length']))
+        name=button('',lambda _,entry=e:self.host.open_entry(entry),'ghost')
+        name.setAccessibleName('打开节目 '+e['title'])
+        cover=ProgramCover(int(e['folder'].name[:4],16)%15,name,stamp(pos) if pos else '')
+        cover.setFixedHeight(132)
+        cover.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        face=QVBoxLayout(cover)
+        face.setContentsMargins(10,10,10,10)
+        tag=e.get('tag') or ('视频' if e.get('source') and not e.get('audio') else '音频')
+        row(face,label(('★  ' if e.get('pin') else '') + tag,'badge'),None)
+        face.addStretch()
+        row(face,None,label(stamp(e['length']),'badge'))
+        box.addWidget(cover)
+        name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        name.setStyleSheet('QPushButton {text-align:left;font-size:16px;font-weight:700;color:#242445;padding:3px 0}')
+        name.setToolTip(e['title'])
+        def fit(event,b=name,title=e['title']):
+            b.setText(b.fontMetrics().elidedText(title,Qt.ElideRight,max(40,b.width()-6)))
+        name.resizeEvent=fit
+        more=button('',None,'ghost','menu')
+        more.setAccessibleName('管理节目 '+e['title'])
+        more.setToolTip('管理节目')
+        more.clicked.connect(lambda _,item=e,b=more:self.manage(item,b))
+        row(box,name,more,gap=3).setStretch(0,1)
+        learned=len(e.get('learned',[]))
+        row(box,label(f"已学 {learned} / {e['count']} 句",'muted'),None,
+            label(f'播放 {int(pos*100/max(1,e["length"]))}%','muted'))
+        bar=QProgressBar()
+        bar.setRange(0,max(1,e['length']))
+        bar.setValue(int(pos))
+        bar.setFixedHeight(4)
+        bar.setTextVisible(False)
+        box.addWidget(bar)
+        tile.cover, tile.buttons = cover, (name, more)
+        for action in tile.buttons:
+            action.setProperty('entryIndex', i)
+            action.installEventFilter(self)
+        return tile
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.KeyPress and event.modifiers() == Qt.NoModifier:
+            i = obj.property('entryIndex')
+            if i in self.tiles and obj in self.tiles[i].buttons:
+                page = self.columns * max(1, self.scroll.viewport().height() // self.stride)
+                end = len(self.filtered) - 1
+                target = {Qt.Key_Up: i - self.columns, Qt.Key_Down: i + self.columns,
+                          Qt.Key_Left: i - 1, Qt.Key_Right: i + 1,
+                          Qt.Key_Home: 0, Qt.Key_End: end,
+                          Qt.Key_PageUp: i - page, Qt.Key_PageDown: i + page}.get(event.key())
+                if target is not None:
+                    self.focus_card(max(0, min(end, target)), int(obj == self.tiles[i].buttons[1]))
+                    return True
+                if event.key() in (Qt.Key_Enter, Qt.Key_Return):
+                    if not event.isAutoRepeat():
+                        obj.click()
+                    return True
+        return super().eventFilter(obj, event)
+
+    def focus_card(self, i, action):
+        top = self.board.y() + i // self.columns * self.stride
+        bar = self.scroll.verticalScrollBar()
+        bottom = top + self.stride - self.scroll.viewport().height()
+        bar.setValue(max(bottom, min(top, bar.value())))
+        self.draw_cards()
+        self.tiles[i].buttons[action].setFocus(Qt.OtherFocusReason)
+
+    def next_frames(self):
+        pending, self.pending_frames = self.pending_frames, None
+        self.decoding = bool(pending) and self.isVisible() and not self.host.retired
+        if self.decoding:
+            def render():
+                try:
+                    self.frames(*pending)
+                finally:
+                    if not self.host.retired:
+                        self.decoded.emit()
+            threading.Thread(target=render, daemon=True).start()
 
     def frames(self,serial,jobs):
         import av

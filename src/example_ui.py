@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QLi
                                QListWidgetItem, QStyledItemDelegate, QStyle,
                                QComboBox, QSizePolicy)
 
-from courses import scan, programs
+from courses import programs
 from reading455 import ReadingBrowser
 from themes454 import is_dark
 from design import button, label, panel, row, Choice, Check
@@ -56,8 +56,8 @@ def marked(text, term):
     return html.replace('\n', '<br>')
 
 
-def named_programs(entries):
-    groups = programs(entries)
+def named_programs(entries, index=None, stop=None):
+    groups = index.programs(entries, stop) if index is not None else programs(entries)
     counts = Counter(group['title'] for group in groups)
     # Assign labels before filtering and keep the actual lesson keys for navigation.
     labeled = {}
@@ -331,7 +331,7 @@ class ExampleRoom:
         with QSignalBlocker(self.program):
             self.program.clear()
             self.program.addItem('全部节目', '')
-            for entry in named_programs(scan(self.home)[0]):
+            for entry in named_programs(self.search_index.scan()[0], self.search_index):
                 self.program.addItem(entry['title'], entry['folder'].name)
             self.program.setCurrentIndex(max(0, self.program.findData(previous)))
         if previous != self.program.currentData():
@@ -478,26 +478,28 @@ class ExampleRoom:
         self.empty_hits.setText('搜索中…')
         self.stop_btn.show()
         args = (self.run_id, phrase, forms, scope, self.program.currentData(), terms,
-                self.search_db, self.stopped, self.entity.currentData())
+                self.search_db, self.stopped, self.entity.currentData(), self.search_index)
         try:
             threading.Thread(target=self.lookup, args=args, daemon=True).start()
         except RuntimeError:
             self.stopped_search()
             self.message.setText('搜索暂时无法启动，请稍后重试。')
 
-    def lookup(self, seq, phrase, forms, scope, program, terms, db, stop, entity):
+    def lookup(self, seq, phrase, forms, scope, program, terms, db, stop, entity, index):
         chunk = []
         warnings = []
         total = 0
         try:
-            entries, skipped = scan(self.home)
+            entries, skipped = index.scan(stop)
             if stop.is_set():
                 return
-            groups = named_programs(entries)
+            groups = named_programs(entries, index, stop)
+            if stop.is_set():
+                return
             if program:
                 groups = [e for e in groups if any(v['folder'].name == program for v in e.get('variants', [e]))]
             for match in search(groups, phrase, forms, stop, scope, terms, db,
-                                restricted=bool(program), index=self.search_index, warnings=warnings, entity=entity):
+                                restricted=bool(program), index=index, warnings=warnings, entity=entity):
                 if stop.is_set():
                     return
                 chunk.append(match)

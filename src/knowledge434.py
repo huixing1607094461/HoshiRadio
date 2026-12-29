@@ -2,7 +2,6 @@
 from pathlib import Path
 from typing import NamedTuple
 
-from courses import scan
 from knowledge430 import Index
 
 
@@ -17,8 +16,8 @@ def rebuild(home, stop, progress):
     """Build off to the side. Only the active window can publish the result."""
     if stop.is_set():
         return None
-    entries, skipped = scan(home)
     index = Index(home)
+    entries, skipped = index.scan(stop)
     count = lines = 0
     for done, entry in enumerate(entries, 1):
         if stop.is_set():

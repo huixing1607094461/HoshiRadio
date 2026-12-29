@@ -1,9 +1,11 @@
 """Local library. Keep the original 3.x cache folders and correction keys intact."""
+from copy import deepcopy
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 import wave
 from captions351 import validate, original
@@ -64,38 +66,106 @@ def previous_sources(home):
 
 
 def valid_lines(lines):
-    return bool(lines) and all(isinstance(row, list) and len(row) == 4
-        and all(isinstance(t, (int, float)) and 0 <= t < 1e9 for t in row[:2])
-        and isinstance(row[2], str) for row in lines)
+    if not lines:
+        return False
+    for row in lines:
+        if (not isinstance(row, list) or len(row) != 4 or not isinstance(row[2], str)
+                or not isinstance(row[0], (int, float)) or not 0 <= row[0] < 1e9
+                or not isinstance(row[1], (int, float)) or not 0 <= row[1] < 1e9):
+            return False
+    return True
 
 
-def scan(home):
-    sources = previous_sources(home)
-    entries, skipped = [], 0
-    for path in (home/'lessons').glob('*/turbo10.json'):
-        folder = path.parent
-        if not re.fullmatch('[a-f0-9]{20}', folder.name):
-            continue
+def file_stamp(path, *, directory=False):
+    """scandir alone omits file IDs and hard-link counts on Windows."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if not directory:
+            return None
+        raise
+    if getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError('节目资料包含链接。')
+    if directory and stat.S_ISDIR(info.st_mode):
+        return info.st_dev, info.st_ino
+    if not directory and stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+    raise ValueError('节目资料类型已变化。')
+
+
+def _summary(folder, stamp):
+    info = read(folder/'course35.json', {}) if stamp[3] else {}
+    if (any(not isinstance(info.get(k, ''), str) for k in ('title', 'source', 'tag'))
+            or any(not isinstance(info.get(k, 0), (int, float)) for k in ('updated', 'row', 'position'))
+            or not isinstance(info.get('learned', []), list)):
+        raise ValueError('节目资料异常。')
+    lines = read(folder/'turbo10.json', [])
+    if not valid_lines(lines):
+        raise ValueError()
+    with wave.open(str(folder/'audio.wav'), 'rb') as f:
+        length = int(f.getnframes()*1000/f.getframerate())
+    if 'updated' not in info:
+        seconds, ns = divmod(stamp[1][3], 1_000_000_000)
+        info['updated'] = seconds + ns / 1e9
+    info.update(count=len(lines), length=length)
+    if stamp[4]:
+        rows = timeline(folder)['rows']
+        marks = set(info.get('learned', []))
+        info.update(count=len(rows), learned=[r[5] for r in rows if r[5] in marks])
+    return info, lines[0][2][:35]
+
+
+def _snapshot(folder):
+    return (file_stamp(folder, directory=True), file_stamp(folder/'turbo10.json'),
+            file_stamp(folder/'audio.wav'), file_stamp(folder/'course35.json'),
+            file_stamp(folder/'timeline351.json'))
+
+
+def _remember(cache, folder, value):
+    if cache is not None and (len(cache) < 4096 or folder in cache):
+        cache[folder] = value
+
+
+def scan(home, *, cache=None, stop=None):
+    entries, skipped, sources = [], 0, None
+    root = home/'lessons'
+    if stop is not None and stop.is_set():
+        return [], 0
+    try:
+        file_stamp(home, directory=True)
+        file_stamp(root, directory=True)
+        with os.scandir(root) as paths:
+            folders = [root / p.name for p in paths if re.fullmatch('[a-f0-9]{20}', p.name)
+                       and p.is_dir(follow_symlinks=False)]
+    except FileNotFoundError:
+        return [], 0
+    except (OSError, ValueError):
+        return [], 1
+    for folder in folders:
+        if stop is not None and stop.is_set():
+            return [], 0
         try:
-            info = read(folder/'course35.json', {})
-            source, clean = sources.get(folder.name, ('', False))
-            if source and not info.get('source'):
-                info.update(source=source, clean=clean)
-            lines = read(path, [])
-            if not valid_lines(lines):
-                raise ValueError()
-            with wave.open(str(folder/'audio.wav'), 'rb') as f:
-                length = int(f.getnframes()*1000/f.getframerate())
-            title = Path(info.get('source', '')).stem or lines[0][2][:35] or '音频课程'
-            info.setdefault('title', title)
-            info.setdefault('updated', path.stat().st_mtime)
-            info.update(folder=folder, count=len(lines), length=length)
-            if (folder/'timeline351.json').exists():
-                rows = timeline(folder)['rows']
-                marks = set(info.get('learned', []))
-                info.update(count=len(rows), learned=[r[5] for r in rows if r[5] in marks])
+            stamp = _snapshot(folder)
+            if stamp[1] is None:
+                continue
+            old = cache.get(folder) if cache is not None else None
+            if old and old[0] == stamp:
+                info, first = deepcopy(old[1]), old[2]
+            else:
+                info, first = _summary(folder, stamp)
+                if cache is not None and (not stamp[3] or stamp[3][2] <= 65536):
+                    _remember(cache, folder, (stamp, deepcopy(info), first))
+            if not info.get('source'):
+                if sources is None:
+                    sources = previous_sources(home)
+                if folder.name in sources:
+                    source, clean = sources[folder.name]
+                    info.update(source=source, clean=clean)
+            if 'title' not in info:
+                info['title'] = Path(info.get('source', '')).stem or first or '音频课程'
+            info['folder'] = folder
             entries.append(info)
-        except (OSError, ValueError, EOFError, wave.Error, TypeError, KeyError):
+        except (OSError, ValueError, EOFError, wave.Error, TypeError, KeyError, ZeroDivisionError, RecursionError):
             skipped += 1
     return sorted(entries, key=lambda c: c['updated'], reverse=True), skipped
 
@@ -144,11 +214,13 @@ def audio_signature(folder):
             if size < 5*rate:
                 return None
             distinct = set()
-            for pos in (1, 3, 5, 7, 9):
+            for i, pos in enumerate((1, 3, 5, 7, 9)):
                 sound.setpos((size-rate)*pos//10)
                 block = sound.readframes(rate)
                 if block.strip(b'\0'):
                     distinct.add(block)
+                if len(distinct) + (4 - i) < 3:
+                    return None
                 digest.update(block)
             if len(distinct) >= 3:
                 return size, rate, digest.digest()
@@ -157,7 +229,7 @@ def audio_signature(folder):
     return None
 
 
-def programs(entries):
+def programs(entries, *, cache=None, stop=None):
     """Group only the library view. Every transcript and its progress keep their folder."""
     from collections import Counter
     from media_title import reference
@@ -177,6 +249,8 @@ def programs(entries):
         parent[root(i)] = root(other)
 
     for i, entry in enumerate(entries):
+        if stop is not None and stop.is_set():
+            return []
         source = entry.get('source')
         if source:
             link(i, ('path', os.path.normcase(os.path.normpath(source))))
@@ -184,7 +258,17 @@ def programs(entries):
             if ref:
                 link(i, ('media', ref))
         if durations[entry['length']] > 1:
-            signature = audio_signature(entry['folder'])
+            folder = entry['folder']
+            try:
+                stamp = file_stamp(folder/'audio.wav') if cache is not None else None
+                old = cache.get(folder) if cache is not None else None
+                if old and old[0] == stamp:
+                    signature = old[1]
+                else:
+                    signature = audio_signature(folder)
+                    _remember(cache, folder, (stamp, signature))
+            except (OSError, ValueError):
+                continue
             if signature:
                 link(i, ('pcm', signature))
 
