@@ -265,6 +265,9 @@ class VideoImport(TaskCenter,BiliAccount):
         if not task:
             self.status.setText('本次未登记重启恢复，原有学习资料不受影响。')
         emit = analysis465.observer(self.study_home, task, self.emit)
+        params = {'home': self.study_home, 'recovery': action}
+        if action and task and 'relocated' in task[1]:
+            params['recovery_lesson'] = task[1]['lesson']
         threading.Thread(target=run,args=(s,self.stop,emit,*options,mode==AUDIO,precise,subtitles,redo),
-                         kwargs={'home': self.study_home, 'recovery': action},daemon=True).start()
+                         kwargs=params,daemon=True).start()
         return True

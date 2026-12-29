@@ -84,6 +84,8 @@ class ReleaseCheck(unittest.TestCase):
         self.write('README.md', 'fixture')
         self.commit('README.md')
         for name in ('.study-location.json', '.study-owner', '.study-external', '.installation-id',
+                     '.study-relocate.lock', '.study-session.lock', '.study-location-123.tmp',
+                     '.study-abc.tmp/library/fixture.txt',
                      'install-4.6.7.txt', 'pending-4.6.7.txt'):
             self.write(name, 'fixture')
             self.git('add', '--', name)

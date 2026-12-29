@@ -133,7 +133,11 @@ def analyze(wav,stop,emit,device,job):
         finally:
             if saved!=job.frame:job.checkpoint(saved,total,True)
     return result
-def folder_for(source,limit=0,vocals=False,home=None):
+def folder_for(source,limit=0,vocals=False,home=None,*,recovery_lesson=None):
+    if recovery_lesson is not None:
+        if not home or not re.fullmatch('[a-f0-9]{20}', recovery_lesson):
+            raise ValueError('无法核对迁移后的课程位置')
+        return home/'lessons'/recovery_lesson
     isweb=source.startswith(('https://','http://'))
     if isweb:key=public_url(source)
     else:
@@ -143,11 +147,11 @@ def folder_for(source,limit=0,vocals=False,home=None):
     digest=hashlib.sha256((key+str(limit)+('v3voc' if vocals else 'v2')).encode()).hexdigest()[:20]
     return home/'lessons'/digest
 def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed=None,
-            redo=0,live=False,defer=False,home=None,recovery=''):
+            redo=0,live=False,defer=False,home=None,recovery='',recovery_lesson=None):
     from resume353 import Transcript
     from courses import write
     isweb=source.startswith(('https://','http://'))
-    folder=folder_for(source,limit,vocals,home)
+    folder=folder_for(source,limit,vocals,home,recovery_lesson=recovery_lesson)
     folder.mkdir(parents=True,exist_ok=True)
     wav=folder/'audio.wav';db=folder/'turbo10.json'
     media=folder/'stream.m4s'
@@ -197,12 +201,12 @@ def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed
         write(db,lines)
         job.path.unlink(missing_ok=True)
     return wav,lines,device.upper()
-def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,precise=False,sidecar=None,redo=0,*,home=None,recovery=''):
+def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,precise=False,sidecar=None,redo=0,*,home=None,recovery='',recovery_lesson=None):
     try:
         from courses import timeline, write, content, read
         from captions351 import attach, original, revision
         from resume353 import recognize_zh
-        folder=folder_for(source,vocals=vocals,home=home)
+        folder=folder_for(source,vocals=vocals,home=home,recovery_lesson=recovery_lesson)
         data=timeline(folder)
         seed = sidecar if sidecar and sidecar[0][2] else None
         if sidecar:
@@ -216,7 +220,8 @@ def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,pre
         defer=replace and (folder/'turbo10.json').exists()
         live=not (sidecar or data or defer)
         wav,lines,mode=prepare(source,stop,emit,device,replace,vocals=vocals,
-                               seed=seed,redo=redo,live=live,defer=defer,home=home,recovery=recovery)
+                               seed=seed,redo=redo,live=live,defer=defer,home=home,recovery=recovery,
+                               recovery_lesson=recovery_lesson)
         cached=mode=='本地缓存'
         seeded=mode=='外挂字幕'
         if redo==2 and data:

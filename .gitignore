@@ -8,6 +8,9 @@ __pycache__/
 .study-location.json
 .study-external
 .study-owner
+.study-relocate.lock
+.study-session.lock
+.study-*.tmp
 .installation-id
 install-*.txt
 pending-*.txt

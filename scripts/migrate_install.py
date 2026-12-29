@@ -1,7 +1,7 @@
 """Copy an offline study snapshot into an unused install. Never open the old library for writing."""
 import argparse
 from collections import Counter
-from contextlib import closing, ExitStack
+from contextlib import closing, ExitStack, suppress
 import hashlib
 import json
 import os
@@ -18,7 +18,8 @@ import zipfile
 if not getattr(sys, 'frozen', False):
     # The standalone migration command runs from scripts/ without the desktop's ._pth.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from storage_paths import OWNER, study_root
+from storage_paths import (OWNER, check_relocation, local_folder, relocation_busy, relocation_lock,
+                           retained_library, stage_owner, study_root, switch_study_root)
 
 
 CARDS = '收藏.sqlite3'
@@ -69,7 +70,7 @@ def backup_zip(path):
         check(archive.testzip() is None, '学习备份校验失败')
 
 
-def inventory(home, *, guest, installed=False):
+def inventory(home, *, guest, installed=False, verify_archives=True):
     """Never recurse through an install, a browser profile or the login vault."""
     check(not os.path.lexists(home / '.recover461.json'), '学习库恢复未完成，请先用原版打开并核对后再迁移')
     dirs, files = set(), set()
@@ -109,7 +110,7 @@ def inventory(home, *, guest, installed=False):
                 dirs.add(path)
                 visit(path)
             else:
-                if child.suffix.lower() == '.zip':
+                if verify_archives and child.suffix.lower() == '.zip':
                     backup_zip(child)
                 files.add(path)
 
@@ -173,9 +174,9 @@ def copy_checked(source, destination):
         check(hashlib.file_digest(dst, 'sha256').digest() == digest.digest(), '文件副本校验失败')
 
 
-def library(backup, original, target, stage, key, counts):
+def library(backup, original, target, stage, key, counts, *, installed=False):
     home = backup / key
-    dirs, files = inventory(home, guest=not key.parts)
+    dirs, files = inventory(home, guest=not key.parts, installed=installed)
     old, new = original / key, target / key
     output = stage / key if stage else None
     counts['libraries'] += 1
@@ -317,12 +318,14 @@ def validate_roots(backup, original, target, *, creating=False):
     source, destination = study_roots(original, target)
     if source != original:
         validate(source)
-        no_library(original)
+        if not retained_library(original):
+            no_library(original)
     if destination != target:
         validate(destination)
     if creating:
         check(not os.path.lexists(backup), '备份目录已存在，拒绝覆盖')
-    check(not any(os.path.lexists(p / MIGRATING) for p in roots[1:]), '正在迁移，请稍后重试')
+    check(not any(os.path.lexists(p / MIGRATING) or relocation_busy(p) for p in roots[1:]),
+          '正在迁移，请稍后重试')
     empty_target(target, destination)
     return source, destination
 
@@ -349,7 +352,7 @@ def check_listing(output):
               '请先退出其他 HoshiRadio 程序')
 
 
-def installed_files(original):
+def installed_files(original, *, allow_empty=False, verify_archives=True):
     dirs, files = set(), {}
     count = 0
     # Check the guest root, including the spelling of profiles365, before opening any profile.
@@ -357,14 +360,93 @@ def installed_files(original):
         count += 1
         if key.parts:
             dirs.update((key.parent, key))
-        folders, items = inventory(original / key, guest=not key.parts, installed=True)
+        folders, items = inventory(original / key, guest=not key.parts, installed=True,
+                                   verify_archives=verify_archives)
         dirs.update(key / p for p in folders)
         for item in items:
             path = key / item
             info = (original / path).lstat()
             files[path] = (info.st_size, info.st_mtime_ns, info.st_ino)
-    check(files, '旧版目录没有可迁移的学习资料')
+    check(files or allow_empty, '旧版目录没有可迁移的学习资料')
     return dirs, files, count
+
+
+def _copy_state(root):
+    """Only roll a published directory back into scratch space if still ours."""
+    state = {}
+
+    def visit(folder):
+        for child in folder.iterdir():
+            directory = ordinary(child)
+            info = child.lstat()
+            state[child.relative_to(root)] = ((info.st_dev, info.st_ino) if directory else
+                                              (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
+            if directory:
+                visit(child)
+
+    visit(root)
+    return state
+
+
+def relocate_study(program, source, target, progress=None):
+    """Copy the active guest and all profiles, then switch this installation in one rename."""
+    program, source, target = map(Path, (program, source, target))
+    report = progress or (lambda message: None)
+    counts = Counter()
+    with relocation_lock(program):
+        report('正在检查学习资料、原片和目标磁盘…')
+        check_relocation(program, source, target)
+        check(not any(os.path.lexists(p / MIGRATING) for p in {program, source}), '正在迁移，请稍后重试')
+        if source != program and not retained_library(program):
+            no_library(program)
+        # library() verifies the contents of every archive while copying.
+        before = installed_files(source, allow_empty=True, verify_archives=False)
+        dirs, files, count = before
+        size = sum(info[0] for info in files.values())
+        journal = max((info[0] for p, info in files.items() if p.name == CARDS), default=0)
+        needed = size + journal + 4096 * (len(dirs) + len(files) + 4)
+        check(shutil.disk_usage(target.parent).free >= needed, '学习资料目标磁盘空间不足，请另选位置。')
+        keys = list(libraries(source))
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix='.study-', suffix='.tmp',
+                                         ignore_cleanup_errors=True) as scratch:
+            stage = Path(scratch) / 'library'
+            stage.mkdir()
+            for index, key in enumerate(keys, 1):
+                report(f'正在复制和核对学习库 {index} / {count}，共 {len(files)} 个文件…')
+                library(source, source, target, stage, key, counts, installed=True)
+            report('正在核对原库、下载视频和收藏引用…')
+            check_relocation(program, source, target)
+            owner = stage_owner(stage)
+            identity = stage.lstat()
+            copied = _copy_state(stage)
+            stage.rename(target)
+            try:
+                local_folder(target)
+                check(os.path.samestat(identity, target.lstat()), '目标目录发生变化，请重新选择。')
+                for key in keys:
+                    if key / 'tasks465.json' in files:
+                        # GUI-only dependencies stay out of standalone upgrade checks.
+                        from relocate_tasks import adapt_tasks
+                        adapt_tasks(source / key, target / key)
+                # Only the recovery manifest and OCR identity may have been rebound.
+                adapted = _copy_state(target)
+                check(adapted.keys() == copied.keys() and all(
+                    adapted[p] == copied[p] or p.name in ('tasks465.json', 'ocr353.json') for p in copied),
+                    '核对期间目标资料发生变化，请重新选择。')
+                copied = adapted
+                report('正在确认新的学习资料位置…')
+                check(installed_files(source, allow_empty=True, verify_archives=False) == before,
+                      '复制期间学习资料有变化，请重试。')
+                check(os.path.samestat(identity, target.lstat()) and _copy_state(target) == copied,
+                      '目标目录发生变化，请重新选择。')
+                switch_study_root(program, source, target, owner)
+            except BaseException:
+                with suppress(OSError, ValueError):
+                    if (study_root(program) == source and os.path.samestat(identity, target.lstat())
+                            and _copy_state(target) == copied):
+                        target.rename(stage)
+                raise
+    return dict(counts)
 
 
 def create_backup(original, backup, target):

@@ -1,14 +1,35 @@
-"""An opt-in, per-file cleanup of verified duplicate caches in one library."""
+"""Choose a new location for all libraries or clean redundant caches in one."""
 from collections import Counter
 from html import escape
+import os
+from pathlib import Path
 import threading
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
-from PySide6.QtWidgets import QDialog, QFrame, QLineEdit, QListView, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFileDialog, QFrame, QLineEdit, QListView, QMessageBox, QVBoxLayout
 
 import cache462
 from design import button, label, panel, row
 from resource_ui import amount
+from storage_paths import StudyLocationError, check_relocation, local_folder
+
+
+MOVE_HINT = '选择上级文件夹后，软件会新建专用目录并迁移访客和所有账号的学习资料。程序和模型留在原处。'
+
+
+def move_destination(host, parent):
+    """Preview only. Skip even empty folders and dangling links owned by others."""
+    program = host.account_page.program_home
+    local_folder(parent)
+    if parent.is_relative_to(program) or parent.is_relative_to(host.guest_home):
+        raise StudyLocationError('请在程序和当前学习资料目录之外选择上级文件夹。')
+    name = 'HoshiRadio-学习资料-' + host.version_tag.text()
+    for number in range(1, 1001):
+        target = parent / (name if number == 1 else f'{name}-{number}')
+        if not os.path.lexists(target):
+            check_relocation(program, host.guest_home, target)
+            return target
+    raise StudyLocationError('此处同名目录过多，请选择其他位置。')
 
 
 class Files(QAbstractListModel):
@@ -118,12 +139,18 @@ class StoragePanel(QFrame):
             location.setFocusPolicy(Qt.ClickFocus)  # Keep Tab on the existing scan controls.
             location.setCursorPosition(0)
             row(box, label(title), location).setStretch(1, 1)
-        hint = label('要换盘，请在安装新版时选择程序位置，再在欢迎页选择学习资料目录并迁移旧版资料。', 'muted')
-        hint.setWordWrap(True)
-        box.addWidget(hint)
+        self.move_status = label(MOVE_HINT, 'muted')
+        self.move_status.setWordWrap(True)
+        move_row = row(box, self.move_status)
+        move_row.setStretch(0, 1)
         self.summary = label('', 'head')
         self.refresh_btn = button('重新扫描', self.refresh)
         row(box, label(self.library, 'tag'), self.summary, None, self.refresh_btn)
+        # SectionButton builds the tab chain in child order. Keep refresh first.
+        self.move_btn = button('更改学习资料位置', self.choose_move)
+        self.move_btn.setAccessibleName(self.move_btn.text())
+        self.move_btn.setAccessibleDescription(MOVE_HINT)
+        move_row.addWidget(self.move_btn)
         note = label('只列出与正式结果重复的缓存。保护原片、原声、校正、笔记、个人设置、备份和未完成的断点。', 'muted')
         note.setWordWrap(True)
         box.addWidget(note)
@@ -146,7 +173,57 @@ class StoragePanel(QFrame):
 
     def active(self):
         w = self.host
-        return self.isVisible() and self.home == w.study_home and w.account_page._available()
+        return not w.retired and self.isVisible() and self.home == w.study_home and w.account_page._available()
+
+    def choose_move(self):
+        if self.confirm or self.cleaning or not self.active():
+            return
+        if self.job:
+            self.move_status.setText('请等待缓存扫描结束，或先点「取消扫描」。')
+            return
+        if not self.host.backup_schedule._idle():
+            self.move_status.setText('请暂停播放、关闭练习窗口，等待导入、下载或备份完成后再迁移。')
+            return
+        self.move_status.setText(MOVE_HINT)
+        source = self.host.guest_home
+        folder = QFileDialog.getExistingDirectory(self, '选择新学习资料的上级文件夹', str(source.parent))
+        if not folder or not self.active() or self.host.guest_home != source:
+            return
+        try:
+            target = move_destination(self.host, Path(folder))
+            if not self.confirm_move(source, target) or not self.active() or self.host.guest_home != source:
+                return
+            if os.path.lexists(target):
+                raise StudyLocationError('新目录已被占用。请重新选择位置，原资料已保留。')
+            import study_move468
+            self.move_status.setText('正在保存进度，准备迁移学习资料…')
+            study_move468.request_move(self.host, target)
+        except (ValueError, RuntimeError) as error:
+            self.move_status.setText(str(error))
+        except OSError:
+            self.move_status.setText('无法访问目录，请检查磁盘连接和写入权限，再重新选择。')
+
+    def confirm_move(self, source, target):
+        self.confirm = dialog = QMessageBox(self)
+        dialog.setAttribute(Qt.WA_DontShowOnScreen, self.host.testAttribute(Qt.WA_DontShowOnScreen))
+        dialog.setWindowTitle('更改学习资料位置')
+        dialog.setTextFormat(Qt.PlainText)
+        dialog.setText('确认迁移访客和所有账号的学习资料？')
+        dialog.setInformativeText(
+            f'当前位置\n{source}\n\n新位置\n{target}\n\n'
+            '软件将保存进度并关闭，复制课程、下载视频、笔记、收藏和复习记录等资料，核对后自动重新打开。'
+            '程序、模型和外部原片的位置不变。\n\n'
+            '旧库会保留并继续占用原磁盘空间。请选择私密的本地目录，迁移期间请保持磁盘连接。'
+            '不会复制登录凭据，下次启动可能需要重新登录。')
+        dialog.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+        dialog.button(QMessageBox.Ok).setText('迁移并重新打开')
+        dialog.button(QMessageBox.Cancel).setText('取消')
+        dialog.setDefaultButton(QMessageBox.Cancel)
+        try:
+            return dialog.exec() == QMessageBox.Ok
+        finally:
+            self.confirm = None
+            dialog.deleteLater()
 
     def selection_changed(self):
         n = len(self.model.checked)
@@ -176,6 +253,7 @@ class StoragePanel(QFrame):
     def collapse(self):
         if self.confirm:
             self.confirm.reject()
+        self.move_status.setText(MOVE_HINT)
         self.cancel()
         self.model.reset(())
         self.hide()

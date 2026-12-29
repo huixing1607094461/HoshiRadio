@@ -69,7 +69,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.6.7'
+APP_VERSION = '4.6.8'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -483,6 +483,17 @@ if __name__=='__main__':
     app.setWindowIcon(station_icon())
     startup = not any(arg.startswith('--test') for arg in sys.argv[1:])
     if startup:
+        if not getattr(sys, 'frozen', False):
+            sys.path.append(str(HOME / 'scripts'))
+        # The online installer holds .desktop.lock in start_desktop.py.
+        # Source and PyInstaller entry points also need a single library writer.
+        if not getattr(sys, 'frozen', False) or hasattr(sys, '_MEIPASS'):
+            from PySide6.QtCore import QLockFile
+            desktop_lock = QLockFile(str(HOME / '.study-session.lock'))
+            desktop_lock.setStaleLockTime(0)
+            if not desktop_lock.tryLock(0):
+                QMessageBox.warning(None, '学习库暂未打开', '请切回已打开的放送部窗口，或检查程序目录是否可写。')
+                sys.exit(1)
         if getattr(sys, 'frozen', False):
             from portable_ui import first_run
             if not first_run(HOME, APP_VERSION):

@@ -68,7 +68,7 @@ def begin(w, feature, indices):
     w.status.setText('讲解任务记录未保存，退出后可能无法续接。')
 
 
-def _check(w, key, data):
+def _check(w, key, data, *, copied_folder=None):
     if (set(data) != {'lesson','feature','depth','params','rows','source'}
             or data['feature'] not in ('单句','批量','自动逐句') or data['depth'] not in DEPTHS
             or not re.fullmatch('[a-f0-9]{20}', data['lesson'])
@@ -97,6 +97,8 @@ def _check(w, key, data):
     pending = [i for i in ids if not book.get(rows[i][0], {}).get('notes', {}).get(rows[i][1])]
     if w.lesson_dir == folder and (_live(w) != data['source'] or w.book != book):
         raise ValueError()
+    if copied_folder is not None:
+        return _identity(copied_folder, rows)
     return entry, pending
 
 

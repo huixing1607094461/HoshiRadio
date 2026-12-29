@@ -1,4 +1,5 @@
 """An optional local study folder belonging to one installation only."""
+from contextlib import contextmanager, suppress
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import tempfile
 CONFIG = '.study-location.json'
 EXTERNAL = '.study-external'
 OWNER = '.study-owner'
+RELOCATING = '.study-relocate.lock'
 
 
 class StudyLocationError(ValueError):
@@ -61,6 +63,10 @@ def _read(path):
     return path.read_text('utf-8')
 
 
+def _pending(program, token):
+    return program / f'.study-{token}.tmp'
+
+
 def study_root(program):
     """A missing drive or broken binding must never look like a new guest."""
     program = Path(program)
@@ -68,17 +74,27 @@ def study_root(program):
         config = program / CONFIG
         if not _exists(config) and not _exists(program / EXTERNAL):
             return program
-        data = json.loads(_read(config))
+        token = _read(program / EXTERNAL)
+        if not re.fullmatch('[0-9a-f]{32}', token):
+            raise ValueError
+        # For the first move the pending file becomes CONFIG by one rename.
+        # Only a verified interrupted move may still use the combined library.
+        pending = not _exists(config)
+        data = json.loads(_read(_pending(program, token) if pending else config))
         if not isinstance(data, dict) or not isinstance(data.get('path'), str):
             raise ValueError
-        token = _read(program / EXTERNAL)
-        if not re.fullmatch('[0-9a-f]{32}', token) or data.get('id') != token:
+        if (data.get('id') != token or not isinstance(data.get('program'), str)
+                or Path(data['program']) != program):
+            raise ValueError
+        if pending:
+            if data.get('retained') is True:
+                return program
             raise ValueError
         target = Path(data['path'])
         _separate(program, target)
         local_folder(target)
-        if (_read(target / OWNER) != token or not isinstance(data.get('program'), str)
-                or Path(data['program']) != program):
+        owner = data.get('owner', token)  # 4.6.7 shared the installation token with the initial library.
+        if not isinstance(owner, str) or not re.fullmatch('[0-9a-f]{32}', owner) or _read(target / OWNER) != owner:
             raise ValueError
         return target
     except (OSError, ValueError, RuntimeError) as exc:
@@ -141,3 +157,110 @@ def release_empty_binding(program, target):
         (program / CONFIG).unlink()
         (program / EXTERNAL).unlink()
         (target / OWNER).unlink()
+
+
+def retained_library(program):
+    """Called only after verifying the active external binding with study_root."""
+    return json.loads(_read(program / CONFIG)).get('retained') is True
+
+
+def relocation_busy(program):
+    return _exists(program / RELOCATING)
+
+
+@contextmanager
+def relocation_lock(program):
+    local_folder(program)
+    # Windows closes and removes the marker even on process termination.
+    path = program / RELOCATING
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_TEMPORARY', 0)
+    try:
+        fd = os.open(path, flags, 0o600)
+    except OSError:
+        raise StudyLocationError('有其他窗口正在迁移，或程序目录无法写入。') from None
+    try:
+        yield
+    finally:
+        with suppress(OSError):
+            if os.name != 'nt' and os.path.samestat(os.fstat(fd), path.lstat()):
+                path.unlink()
+        os.close(fd)
+
+
+def check_relocation(program, source, target):
+    """Check the confirmed locations again before copying or publishing."""
+    local_folder(program)
+    if study_root(program) != source:
+        raise StudyLocationError('学习位置已经改变，请重新打开软件后核对。')
+    if source.is_relative_to(target) or target.is_relative_to(source):
+        raise StudyLocationError('请在原学习库之外选择独立的新目录。')
+    check_destination(program, target)
+    if _exists(target):
+        raise StudyLocationError('目标目录已存在。请另选位置，原文件不会被覆盖。')
+
+
+def _write_synced(f, text):
+    f.write(text)
+    f.flush()
+    os.fsync(f.fileno())
+
+
+def _write_temp(program, text):
+    f = tempfile.NamedTemporaryFile(dir=program, prefix='.study-', suffix='.tmp',
+                                    mode='w', encoding='utf-8', delete=False)
+    path = Path(f.name)
+    try:
+        with f:
+            _write_synced(f, text)
+        return path
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def stage_owner(stage):
+    owner = secrets.token_hex(16)
+    with (stage / OWNER).open('x', encoding='ascii') as f:
+        _write_synced(f, owner)
+    return owner
+
+
+def switch_study_root(program, source, target, owner):
+    """Commit only after the caller has verified and published a complete new directory."""
+    local_folder(target)
+    marker, config = program / EXTERNAL, program / CONFIG
+    if study_root(program) != source:
+        raise StudyLocationError('学习资料位置在迁移中发生变化。')
+    first = source == program
+    new_marker = not _exists(marker)
+    token = secrets.token_hex(16) if new_marker else _read(marker)
+    data = dict(id=token, owner=owner, program=str(program), path=str(target),
+                retained=first or retained_library(program))
+    if _read(target / OWNER) != owner:
+        raise StudyLocationError('迁移目录的标记未能通过校验。')
+    pending = _pending(program, token)
+    prepared = False
+    temp = _write_temp(program, json.dumps(data, ensure_ascii=False))
+    try:
+        if not first:
+            # Keep the existing marker. The new owner is unique to the new copy.
+            temp.replace(config)
+            return
+        # On a retry after a crash only the matching pending record may exist.
+        if new_marker:
+            temp.rename(pending)
+            prepared = True
+            temp = _write_temp(program, token)
+            temp.rename(marker)
+        else:
+            temp.replace(pending)
+        pending.rename(config)
+    except BaseException:
+        with suppress(OSError, ValueError):
+            temp.unlink(missing_ok=True)
+            if prepared and not _exists(config):
+                if _exists(marker) and _read(marker) == token:
+                    marker.unlink()
+                if not _exists(marker):
+                    pending.unlink(missing_ok=True)
+        raise

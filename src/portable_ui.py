@@ -352,6 +352,10 @@ def first_run(root, version):
 
 
 def _first_run(root, version):
+    from storage_paths import relocation_busy
+    if relocation_busy(root):
+        QMessageBox.warning(None, '学习库迁移中', '请等待学习资料迁移完成后再打开。')
+        return False
     try:
         library = study_root(root)
         if library != root:

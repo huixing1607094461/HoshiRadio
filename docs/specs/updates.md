@@ -2,7 +2,7 @@
 
 [知识库](../README.md) · [首个节目](../first-program.md) · [构建与资源](../构建与资源.md#windows-x64-联网安装包)
 
-2026-12-29，4.6.6 增加检查入口，4.6.7 增加[自选程序和资料位置](locations.md)。4.6.5 及以前的程序没有检查入口，请先从[最新正式版](https://github.com/huixing1607094461/HoshiRadio/releases/latest) 下载 Windows x64 EXE。
+2026-12-29，4.6.6 增加检查入口，4.6.7 增加[自选程序和资料位置](locations.md)，4.6.8 可直接在[存储管理中换盘](locations.md#使用中更改学习资料位置)。4.6.5 及以前的程序没有检查入口，请先从[最新正式版](https://github.com/huixing1607094461/HoshiRadio/releases/latest) 下载 Windows x64 EXE。
 
 ## 学习者操作
 

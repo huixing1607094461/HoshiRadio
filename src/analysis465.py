@@ -87,6 +87,13 @@ def register(home, source, options, audio, precise, redo, subtitles=None, recove
             action, previous = recovery
             if key != _key(previous) or store.records(home).get(key) != previous:
                 return None
+            if 'relocated' in previous:
+                _check(previous, key)
+                folder = _folder(home, previous, source)
+                if identity != previous['identity'] or data['owner'] != previous['owner']:
+                    return None
+                lesson = data['lesson'] = folder.name
+                data['relocated'] = previous['relocated']
             if action != 'redo':
                 if identity != previous['identity'] or lesson != previous['lesson']:
                     return None
@@ -132,7 +139,7 @@ def observer(home, task, emit):
 
 
 def _check(data, key):
-    if (set(data) != set(_OPTIONS) | {'identity', 'lesson', 'stage', 'checkpoint', 'wav'}
+    if (set(data) - {'relocated'} != set(_OPTIONS) | {'identity', 'lesson', 'stage', 'checkpoint', 'wav'}
             or not isinstance(data['source'], str) or data['device'] not in ('cpu', 'cuda')
             or not re.fullmatch('[a-f0-9]{20}', data['lesson'])
             or data['stage'] not in ('', 'asr', 'ocr')
@@ -146,6 +153,22 @@ def _check(data, key):
         if not isinstance(row, list) or row and (len(row) != 5 or any(type(n) is not int for n in row[:4])
                                                 or not re.fullmatch('[a-f0-9]{64}', row[4])):
             raise ValueError
+
+
+def _folder(home, data, source):
+    derived = recording.folder_for(source, vocals=data['vocals'], home=home)
+    if 'relocated' not in data:
+        return derived
+    # Only an explicitly resumed, verified local task may reuse its original lesson id.
+    if (data['relocated'] != stamp([derived.name, data['lesson'], data['identity']])
+            or not Path(source).is_relative_to(home / '下载视频') or derived.exists()):
+        raise ValueError
+    folder = home / 'lessons' / data['lesson']
+    _check_folder(folder)
+    if (_media(folder / 'audio.wav') != data['wav']
+            or read(folder / 'course35.json', {}).get('source') not in (None, '', source)):
+        raise ValueError
+    return folder
 
 
 def _check_folder(folder):
@@ -186,12 +209,21 @@ def _progress(folder, data):
             raise ValueError
         return f'日语转写已完成 {frame / 16000:.1f} / {frames / 16000:.1f} 秒'
 
+    expected, rows = _ocr_key(folder, data, frames)
+    hints = saved.get('hints', [])
+    if (data['checkpoint'] and (saved.keys() != {'key', 'hints'} or saved['key'] != expected)
+            or not isinstance(hints, list) or len(hints) > len(rows) or not all(isinstance(v, str) for v in hints)):
+        raise ValueError
+    return f'中文 OCR 已完成 {len(hints)} / {len(rows)} 句'
+
+
+def _ocr_key(folder, data, frames):
     if data['top'] is None or data['audio'] or not data['identity']:
         raise ValueError
     if data['force'] and data['redo'] != 2 and (folder / 'asr353.json').exists():
         # During replacement recording defers publishing the new Japanese transcript.
         job = json.loads(local._read(folder / 'asr353.json', _LIMIT)[0])
-        if job['frame'] != frames or job['key'] != wav_key:
+        if job['frame'] != frames or job['key'] != stamp([*data['wav'][2:4], 'turbo10']):
             raise ValueError
         rows = job['rows']
     elif data['redo'] == 2 and (folder / 'timeline351.json').exists():
@@ -200,13 +232,8 @@ def _progress(folder, data):
         rows = read(folder / 'turbo10.json', [])
     if not valid_lines(rows):
         raise ValueError
-    hints = saved.get('hints', [])
     size, mtime = data['identity'][2:4]
-    expected = stamp([data['source'], mtime, size, rows, data['top'], data['precise']])
-    if (data['checkpoint'] and (saved.keys() != {'key', 'hints'} or saved['key'] != expected)
-            or not isinstance(hints, list) or len(hints) > len(rows) or not all(isinstance(v, str) for v in hints)):
-        raise ValueError
-    return f'中文 OCR 已完成 {len(hints)} / {len(rows)} 句'
+    return stamp([data['source'], mtime, size, rows, data['top'], data['precise']]), rows
 
 
 def describe(w, key, data):
@@ -217,7 +244,7 @@ def describe(w, key, data):
         source, identity = _source(w.study_home, data['source'])
         if source != data['source']:
             raise ValueError
-        folder = recording.folder_for(source, vocals=data['vocals'], home=w.study_home)
+        folder = _folder(w.study_home, data, source)
         _check_folder(folder)
     except _ERRORS:
         return '节目分析', '原片缺失、位置不可用或参数异常。请从节目库重新导入。', False, False
@@ -272,7 +299,7 @@ def resume(w, key, data, redo=False):
     if store.records(home).get(key) != data or not describe(w, key, data)[3 if redo else 2]:
         return False
     source = data['source']
-    folder = recording.folder_for(source, vocals=data['vocals'], home=home)
+    folder = _folder(home, data, source)
     if redo:
         _preserve(home, folder)
     elif data['stage'] == 'asr' and data['top'] is not None and not data['audio'] and not data['redo']:
