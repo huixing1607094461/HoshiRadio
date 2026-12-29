@@ -59,7 +59,7 @@ def install(window, home, current, release, path):
     message = (f'保存进度并关闭当前窗口，打开 {version} 的安装程序？\n\n'
                '安装包来自本项目 GitHub，已核对 SHA-256，未进行数字签名。'
                '首次安装新版需联网准备运行组件。旧版和学习资料会保留。\n\n'
-               '在新版欢迎页选择旧版目录，先备份再迁移。'
+               '安装时可选程序位置，在新版欢迎页选择学习资料位置，再备份并迁移。'
                '转写模型可在识别资源页从旧版导入。')
     if QMessageBox.question(window, '安装更新', message, QMessageBox.Yes | QMessageBox.Cancel,
                             QMessageBox.Cancel) != QMessageBox.Yes:

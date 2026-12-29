@@ -11,8 +11,14 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import sys
 import tempfile
 import zipfile
+
+if not getattr(sys, 'frozen', False):
+    # The standalone migration command runs from scripts/ without the desktop's ._pth.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from storage_paths import OWNER, study_root
 
 
 CARDS = '收藏.sqlite3'
@@ -265,18 +271,35 @@ def library(backup, original, target, stage, key, counts):
             shutil.copystat(home / path, output / path)
 
 
-def empty_target(target):
-    check(not ordinary(target / 'HoshiRadio.exe'), '缺少新版程序')
-    for p in target.iterdir():
+def no_library(program):
+    for p in program.iterdir():
         check(p.name.casefold() not in LEARNING_NAMES
+              and p.name.casefold() != '.recover461.json'
               and (p.suffix.lower() != '.zip' or p.name == 'base_library.zip')
-              and not p.name.lower().endswith(('.sqlite3', '-wal', '-shm', '-journal')), '目标已有学习资料，拒绝覆盖')
+              and not p.name.lower().endswith(('.sqlite3', '-wal', '-shm', '-journal')), '程序目录已有学习资料，拒绝覆盖')
+
+
+def empty_target(target, destination, stage=None):
+    check(not ordinary(target / 'HoshiRadio.exe'), '缺少新版程序')
+    no_library(target)
+    if destination != target:
+        check(all(p.name in {OWNER, MIGRATING} or p == stage for p in destination.iterdir()),
+              '目标已有学习资料，拒绝覆盖')
+
+
+def study_roots(original, target):
+    try:
+        return study_root(original), study_root(target)
+    except (OSError, ValueError, RuntimeError):
+        raise Unsafe('无法核对学习资料位置，请检查磁盘、目录与位置设置') from None
 
 
 def validate_roots(backup, original, target, *, creating=False):
-    roots = (backup, original, target)
-    check(len(set(roots)) == 3, '目录重叠')
-    for root in roots:
+    roots = []
+
+    def validate(root):
+        check(all(not root.is_relative_to(other) and not other.is_relative_to(root)
+                  for other in roots), '目录重叠')
         check(root.is_absolute() and not str(root).startswith(('\\', '//')) and '..' not in root.parts
               and root.parent != root and all(':' not in p and not p.endswith((' ', '.')) for p in root.parts[1:]),
               '请选择独立的本机绝对路径')
@@ -287,11 +310,21 @@ def validate_roots(backup, original, target, *, creating=False):
         for parent in [*reversed(folder.parents), folder]:
             check(ordinary(parent), '目录异常')
         check(folder.resolve(strict=True) == folder, '目录别名无效')
-        check(all(not root.is_relative_to(other) for other in roots if other != root), '目录重叠')
+        roots.append(root)
+
+    for root in (backup, original, target):
+        validate(root)
+    source, destination = study_roots(original, target)
+    if source != original:
+        validate(source)
+        no_library(original)
+    if destination != target:
+        validate(destination)
     if creating:
         check(not os.path.lexists(backup), '备份目录已存在，拒绝覆盖')
-    check(not any(os.path.lexists(p / MIGRATING) for p in (original, target)), '正在迁移，请稍后重试')
-    empty_target(target)
+    check(not any(os.path.lexists(p / MIGRATING) for p in roots[1:]), '正在迁移，请稍后重试')
+    empty_target(target, destination)
+    return source, destination
 
 
 def check_processes():
@@ -336,7 +369,7 @@ def installed_files(original):
 
 def create_backup(original, backup, target):
     """Write a new, unmodified study tree. Leave the target and original untouched."""
-    validate_roots(backup, original, target, creating=True)
+    source, destination = validate_roots(backup, original, target, creating=True)
     program = original / 'HoshiRadio.exe'
     check(os.path.lexists(program) and not ordinary(program), '请选择包含 HoshiRadio.exe 的旧版目录')
     check_processes()
@@ -349,21 +382,21 @@ def create_backup(original, backup, target):
             except OSError:
                 raise Unsafe('请确认旧版已退出且程序文件可读') from None
             stack.callback(_winapi.CloseHandle, handle)
-        dirs, files, count = installed_files(original)
+        dirs, files, count = installed_files(source)
         total = sum(info[0] for info in files.values())
         # Reserve space for both copies, directory entries and a SQLite rollback journal.
         needed = total + 4096 * (len(dirs) + len(files) + 1)
         journal = max((info[0] for p, info in files.items() if p.name == CARDS), default=0)
-        shared = backup.parent.stat().st_dev == target.stat().st_dev
+        shared = backup.parent.stat().st_dev == destination.stat().st_dev
         check(shutil.disk_usage(backup.parent).free >= needed, '备份磁盘空间不足')
-        check(shutil.disk_usage(target).free >= needed * (2 if shared else 1) + journal,
+        check(shutil.disk_usage(destination).free >= needed * (2 if shared else 1) + journal,
               '独立备份和新版学习库所需空间不足')
         stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=backup.parent))) / 'study'
         stage.mkdir()
         for folder in sorted(dirs):
             (stage / folder).mkdir()
         for path in files:
-            src, dest = original / path, stage / path
+            src, dest = source / path, stage / path
             check(not ordinary(src), '旧库文件发生变化')
             copy_checked(src, dest)
             if path.name in DATABASES:
@@ -371,10 +404,11 @@ def create_backup(original, backup, target):
                     schema(db)
             shutil.copystat(src, dest)
         for folder in sorted(dirs, reverse=True):
-            shutil.copystat(original / folder, stage / folder)
-        check(installed_files(original) == (dirs, files, count), '备份期间旧库发生变化，请退出旧版后重试')
+            shutil.copystat(source / folder, stage / folder)
+        check(installed_files(source) == (dirs, files, count), '备份期间旧库发生变化，请退出旧版后重试')
         check_processes()
-        validate_roots(backup, original, target, creating=True)
+        check(validate_roots(backup, original, target, creating=True) == (source, destination),
+              '备份期间学习资料位置发生变化，请重新选择')
         stage.rename(backup)
     return dict(libraries=count, files=len(files), bytes=total)
 
@@ -395,7 +429,7 @@ def hold_target(stack, target):
 
 
 def migrate(backup, original, target, *, apply=False):
-    validate_roots(backup, original, target)
+    source, destination = validate_roots(backup, original, target)
     counts = Counter()
     with ExitStack() as stack:
         stage = None
@@ -403,16 +437,20 @@ def migrate(backup, original, target, *, apply=False):
             if os.name == 'nt':
                 check_processes()
             hold_target(stack, target)
-            stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=target)))
+            if destination != target:
+                hold_target(stack, destination)
+            stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=destination)))
         for key in libraries(backup):
-            library(backup, original, target, stage, key, counts)
+            library(backup, source, destination, stage, key, counts)
         if stage:
             if os.name == 'nt':
                 check_processes()
-            empty_target(target)
+            check(study_roots(original, target) == (source, destination),
+                  '迁移期间学习资料位置发生变化，请重新选择')
+            empty_target(target, destination, stage)
             with ExitStack() as undo:
                 for item in list(stage.iterdir()):
-                    dest = target / item.name
+                    dest = destination / item.name
                     check(not dest.exists() and not dest.is_symlink(), '目标文件已存在')
                     item.rename(dest)
                     undo.callback(dest.rename, item)

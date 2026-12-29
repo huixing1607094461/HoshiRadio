@@ -81,7 +81,7 @@ class UpdatePanel(QWidget):
         super().__init__()
         self.page = page
         self.current = page.host.version_tag.text()
-        self.directory = Path(page.home) / '.updates'
+        self.directory = Path(page.program_home) / '.updates'
         self.options = None
         self.job = self.release = self.path = None
         self.timer = QTimer(self)
@@ -147,7 +147,7 @@ class UpdatePanel(QWidget):
         if self.options is not None:
             return
         try:
-            self.options = load_settings(self.page.home)
+            self.options = load_settings(self.page.program_home)
             if any(self.directory.glob('HoshiRadio-*-Windows-x64.exe')):
                 self.render('已有下载', '点击「检查更新」，联网核对版本后可复用已下载的安装包。')
         except (OSError, ValueError):
@@ -172,7 +172,7 @@ class UpdatePanel(QWidget):
         if not self.auto.isEnabled():
             return False
         try:
-            save_settings(self.page.home, dict(self.options, **changes))
+            save_settings(self.page.program_home, dict(self.options, **changes))
         except (OSError, ValueError):
             self.warn('未能保存更新设置，请检查磁盘空间和写入权限。')
             self.sync()

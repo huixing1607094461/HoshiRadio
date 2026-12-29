@@ -29,7 +29,7 @@ def main():
         import Hasu
         import av, cv2, onnxruntime, soxr, sudachidict_core, sudachipy
         from PySide6 import QtMultimedia
-        if Hasu.HOME != ROOT or Hasu.APP_VERSION != '4.6.6':
+        if Hasu.HOME != ROOT or Hasu.APP_VERSION != '4.6.7':
             raise RuntimeError('desktop package mismatch')
         return
     with (ROOT / '.desktop.lock').open('a+b') as lock:

@@ -78,6 +78,13 @@ class FirstProgram(unittest.TestCase):
 
         def welcome(dialog):
             self.assertEqual(dialog.next.text(), '全新开始')
+            if self.separate:
+                self.assertEqual(dialog.destination, self.home)
+                with patch('portable_ui.QFileDialog.getExistingDirectory', return_value=str(self.home.parent)):
+                    dialog.browse.click()
+                self.library = self.home.parent / f'HoshiRadio-学习资料-{APP_VERSION}'
+                self.assertEqual(dialog.destination, self.library)
+                self.assertFalse(self.library.exists())
             dialog.next.click()
 
         def skip(dialog):
@@ -93,7 +100,8 @@ class FirstProgram(unittest.TestCase):
         window.restore_account()
         self.assertTrue(window.isVisible())
         self.assertEqual(window.current_page(), 'home')
-        self.assertEqual(window.study_home, self.home)
+        self.assertEqual(window.study_home, self.library)
+        window.db_path = self.library / '收藏.sqlite3'
         self.assertIsNone(window.account_page.session)
         return window
 
@@ -110,6 +118,17 @@ class FirstProgram(unittest.TestCase):
         apply.click()
 
     def test_skip_drag_pair_replay_and_reopen(self):
+        self.exercise_guest(False)
+
+    def test_separate_library_drag_pair_replay_and_reopen(self):
+        self.exercise_guest(True)
+        self.assertTrue((self.library / 'lessons').is_dir())
+        for name in ('lessons', 'today360.sqlite3', '收藏.sqlite3', 'ai_usage362.sqlite3'):
+            self.assertFalse((self.home / name).exists())
+
+    def exercise_guest(self, separate):
+        self.separate = separate
+        self.library = self.home
         from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
         from PySide6.QtGui import QDragEnterEvent, QDropEvent
         from PySide6.QtTest import QTest

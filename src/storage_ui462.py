@@ -4,7 +4,7 @@ from html import escape
 import threading
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
-from PySide6.QtWidgets import QDialog, QFrame, QListView, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFrame, QLineEdit, QListView, QVBoxLayout
 
 import cache462
 from design import button, label, panel, row
@@ -110,6 +110,17 @@ class StoragePanel(QFrame):
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 14, 16, 14)
         box.setSpacing(10)
+        for title, path in (('程序与模型', host.account_page.program_home),
+                            ('学习资料', host.guest_home)):
+            location = QLineEdit(str(path))
+            location.setAccessibleName(title + '目录')
+            location.setReadOnly(True)
+            location.setFocusPolicy(Qt.ClickFocus)  # Keep Tab on the existing scan controls.
+            location.setCursorPosition(0)
+            row(box, label(title), location).setStretch(1, 1)
+        hint = label('要换盘，请在安装新版时选择程序位置，再在欢迎页选择学习资料目录并迁移旧版资料。', 'muted')
+        hint.setWordWrap(True)
+        box.addWidget(hint)
         self.summary = label('', 'head')
         self.refresh_btn = button('重新扫描', self.refresh)
         row(box, label(self.library, 'tag'), self.summary, None, self.refresh_btn)

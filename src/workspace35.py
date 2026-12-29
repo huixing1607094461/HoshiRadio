@@ -22,6 +22,7 @@ from teaching_settings import TeachingSettings
 from notes355 import DEPTHS, valid_record, remember
 from recording import HOME
 from resource_setup import present
+from storage_paths import study_root
 from passage import Passage, TranscriptList
 from studio_layout import StudioLayout
 from usage_ui362 import UsageDialog
@@ -30,7 +31,10 @@ from account_ui import AccountPage
 
 class Workspace(StudioLayout):
     def layout35(self,reader_type,completion,app_version):
-        self.study_home=self.study_home or HOME
+        # Keep the selected guest root across account switches. A caller passing
+        # an isolated library explicitly must not pick up the installed profile.
+        self.guest_home = self.guest_home or self.study_home or study_root(HOME)
+        self.study_home = self.study_home or self.guest_home
         self.reverted_restore = archive35.recover(self.study_home)
         if QApplication.style().objectName().lower()!='fusion':
             QApplication.setStyle('Fusion')

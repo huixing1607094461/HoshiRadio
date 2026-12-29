@@ -5,6 +5,12 @@ __pycache__/
 *.log
 .cache/
 .updates/
+.study-location.json
+.study-external
+.study-owner
+.installation-id
+install-*.txt
+pending-*.txt
 .idea/
 .vscode/
 build/

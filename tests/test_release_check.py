@@ -80,6 +80,16 @@ class ReleaseCheck(unittest.TestCase):
         self.git('add', '--', '.updates/settings.json')
         self.assertIn('private-path', self.check(1, '--index'))
 
+    def test_install_and_library_locations_are_private(self):
+        self.write('README.md', 'fixture')
+        self.commit('README.md')
+        for name in ('.study-location.json', '.study-owner', '.study-external', '.installation-id',
+                     'install-4.6.7.txt', 'pending-4.6.7.txt'):
+            self.write(name, 'fixture')
+            self.git('add', '--', name)
+            self.assertIn('private-path', self.check(1, '--index'))
+            self.git('restore', '--staged', '--', name)
+
     def test_background_settings_are_private_even_without_images(self):
         self.write('README.md', 'fixture')
         self.commit('README.md')

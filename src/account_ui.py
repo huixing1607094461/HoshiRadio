@@ -587,13 +587,14 @@ class SectionButton(QPushButton):
 
 
 class AccountPage(AccountFlow, QWidget):
-    def __init__(self, host, home):
+    def __init__(self, host, program_home):
         super().__init__()
         self.host = host
-        self.init_login(home)
+        self.program_home = program_home
+        self.init_login(host.guest_home)
         self.offline = '服务待接入，可继续离线学习'
         try:
-            self.service = AuthService.load(home)
+            self.service = AuthService.load(program_home)
         except AccountError as error:
             self.service = None
             self.offline = str(error)
@@ -892,7 +893,7 @@ class AccountPage(AccountFlow, QWidget):
             '选择记住登录时，仅用当前 Windows 用户的系统保护机制加密保存续期所需凭据。'
             '重启会联网验证。退出或登录失效后需重新验证。\n\n'
             '课程、笔记、头像、收藏和学习统计仅保存在本机。访客库和账号库分开，退出不会删除资料。'
-            '访客资料对本机使用者可见，学习库文件没有加密。共用电脑请使用不同 Windows 用户和安装目录。\n\n'
+            '学习库文件没有加密。共用电脑请使用不同 Windows 用户，并分别选择私有的安装目录和学习资料目录。\n\n'
             'B 站登录和 AI 服务设置独立，切换放送部账号后仍可使用。发送给讲解服务的内容另行确认。\n\n'
             '软件更新默认不联网。手动检查或开启自动检查后会访问 GitHub，下载时还会连接其文件服务。'
             '更新请求不含学习资料、账号或密钥。本安装的更新设置和下载包由各学习库共用。')

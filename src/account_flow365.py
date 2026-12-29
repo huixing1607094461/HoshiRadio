@@ -301,7 +301,7 @@ class AccountFlow:
         try:
             target = library(self.home, self.service.host, session.uid) if session else self.home
             old.teaching.flush()
-            fresh = type(old)(target, startup=False)
+            fresh = type(old)(target, startup=False, guest_home=self.home)
         except PendingError:
             notice = '目标学习库有未完成的恢复，无法安全回退。请保留该库和恢复前快照，关闭占用程序后重试。'
             if self.expiring:

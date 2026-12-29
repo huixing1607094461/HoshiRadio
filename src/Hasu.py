@@ -69,7 +69,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.6.6'
+APP_VERSION = '4.6.7'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -77,9 +77,10 @@ from subtitle_ui import SubtitleTools
 from courses import track
 
 class Window(NoteJobs,SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
-    def __init__(self, study_home=None, *, startup=True):
+    def __init__(self, study_home=None, *, startup=True, guest_home=None):
         super().__init__()
         self.study_home=study_home
+        self.guest_home=guest_home
         self.retired=False
         self.setWindowTitle(WINDOW_TITLE)
         self.cues={};self.wav=None
@@ -397,7 +398,7 @@ class Window(NoteJobs,SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidge
         elif self.current_page()=='search':
             self.pending.setText(f'本地例句  {len(self.shelf.result_set)}  条')
         elif self.current_page()=='account':
-            self.pending.setText(f'絵星☆放送部  {APP_VERSION}  ·  测试版')
+            self.pending.setText(f'絵星☆放送部  {APP_VERSION}  ·  正式版')
         else:
             self.pending.setText(f'共 {len(self.rows)} 句   待讲解 {self.tasks.unfinished_tasks}')
         if self.status.toolTip()!=self.status.text():self.status.setToolTip(self.status.text())
@@ -494,8 +495,12 @@ if __name__=='__main__':
             setup_dialog.setStyleSheet(STYLE)
             setup_dialog.exec()
             setup_dialog.deleteLater()
+    from storage_paths import StudyLocationError
     try:
         win=Window(startup=startup)
+    except StudyLocationError as exc:
+        QMessageBox.critical(None, '学习库暂未打开', str(exc))
+        sys.exit(1)
     except PendingError:
         QMessageBox.critical(None, '学习库暂未打开',
                              '上次恢复未完成，无法安全回退。请保留学习库和恢复前快照，'
