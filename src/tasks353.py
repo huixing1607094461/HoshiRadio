@@ -1,4 +1,4 @@
-"""In-memory download queue. Persist only local preferences and analysis checkpoints."""
+"""Live download queue and explicitly confirmed recovery of previous sessions."""
 from dataclasses import dataclass
 from pathlib import Path
 import threading
@@ -11,6 +11,8 @@ from design import Choice, button, label, row
 from download import parse_link, worker, TIERS
 from downloads455 import DOWNLOADS, directory, video_name
 from media_title import candidate
+import taskstore465
+import resume_download465
 
 
 @dataclass
@@ -23,18 +25,21 @@ class Transfer:
     state: str = '等待'
     message: str = ''
     batch: bool = False
+    stage: str = ''
 
 
 class TaskDialog(QDialog):
     def __init__(self, host):
         super().__init__(host)
+        self.setAttribute(Qt.WA_DontShowOnScreen, host.testAttribute(Qt.WA_DontShowOnScreen))
         self.host = host
         self.setWindowTitle('下载与分析任务')
         self.resize(690, 560)
         v = QVBoxLayout(self)
         v.setContentsMargins(22, 18, 22, 20)
         v.setSpacing(10)
-        row(v, label('下载队列', 'title'), label('逐个保存 MP4', 'tag'), None,
+        self.recovery_btn = button('中断恢复', self.recover)
+        row(v, label('下载队列', 'title'), label('逐个保存 MP4', 'tag'), None, self.recovery_btn,
             button('打开目录', host.open_location, 'ghost'))
         self.links = QPlainTextEdit()
         self.links.setPlaceholderText('每行粘贴一个 B 站视频链接或 MP4 直链。仅下载有权保存的内容。')
@@ -49,7 +54,7 @@ class TaskDialog(QDialog):
             self.quality.addItem(name, q)
         row(v, self.directory, self.quality,
             button('加入队列', self.enqueue, 'go')).setStretch(0, 1)
-        self.tip = label('批量任务仅下载。完成后选中条目导入精听。退出后需重新粘贴链接。', 'muted')
+        self.tip = label('批量任务仅下载。重启后可点「中断恢复」。MP4 直链须先在上方重新粘贴。', 'muted')
         self.tip.setWordWrap(True)
         v.addWidget(self.tip)
         self.summary = label('暂无任务', 'head')
@@ -79,6 +84,26 @@ class TaskDialog(QDialog):
         self.timer.stop()
         super().hideEvent(event)
 
+    def recover(self):
+        if self.host.retired or self.host.account_page.frozen or self.host.archiving:
+            return
+        from recovery_ui465 import RecoveryDialog
+        w = self.host
+        if w.recovery_dialog is not None:
+            w.recovery_dialog.raise_()
+            return
+        self.hide()
+        w.recovery_dialog = dialog = RecoveryDialog(w)
+
+        def finished(_):
+            w.recovery_dialog = None
+            dialog.deleteLater()
+            if not w.retired:
+                w.recovery_count()
+
+        dialog.finished.connect(finished)
+        dialog.open()
+
     def enqueue(self):
         h = self.host
         pending = {job.url for job in h.transfers if job.state in ('等待', '下载中', '已暂停')}
@@ -95,6 +120,7 @@ class TaskDialog(QDialog):
             if url in pending:
                 continue
             h.transfers.append(Transfer(url, h.location/name, self.quality.currentData(), batch=True))
+            resume_download465.remember(h, h.transfers[-1])
             pending.add(url)
             added += 1
         self.links.setPlainText('\n'.join(invalid))
@@ -123,13 +149,16 @@ class TaskDialog(QDialog):
         item = self.selected()
         if item and item.state in ('失败', '已暂停', '已取消'):
             item.state, item.message = '等待', ''
+            resume_download465.remember(self.host, item)
             self.host.queue_timer.start()
             self.render()
 
     def remove_job(self):
         i = self.list.currentRow()
         if i >= 0 and self.selected() is not self.host.transfer:
-            self.host.transfers.pop(i)
+            removed = self.host.transfers.pop(i)
+            if removed.state != '完成':
+                taskstore465.drop(self.host.study_home, resume_download465.marker(removed))
             self.list.takeItem(i)
             self.render()
 
@@ -188,6 +217,8 @@ class TaskCenter:
         self.queue_timer.setInterval(450)
         self.queue_timer.timeout.connect(self.next_job)
         self.task_button = button('任务', self.show_tasks)
+        self.recovery_dialog = None
+        self.recovery_count()
         self.task_button.setToolTip('批量下载、暂停与重试')
         self.task_bar = QWidget()
         bar = QHBoxLayout(self.task_bar)
@@ -212,9 +243,16 @@ class TaskCenter:
         except OSError:
             self.status.setText('本次可继续下载，画质偏好未保存')
 
+    def recovery_count(self):
+        count = len(taskstore465.records(self.study_home))
+        self.task_button.setText(f'任务 · 待核对 {count}' if count else '任务')
+        if self.task_dialog is not None:
+            self.task_dialog.recovery_btn.setText(f'中断恢复 ({count})' if count else '中断恢复')
+
     def show_tasks(self):
         if self.task_dialog is None:
             self.task_dialog = TaskDialog(self)
+        self.recovery_count()
         self.task_dialog.show()
         self.task_dialog.raise_()
 
@@ -246,6 +284,7 @@ class TaskCenter:
             self.status.setText(job.message)
             return
         self.transfer = job
+        resume_download465.remember(self, job)
         job.state = '下载中'
         self.download_mode = job.mode
         self.options = self.analysis_options()
@@ -257,6 +296,7 @@ class TaskCenter:
         self.stack.setCurrentWidget(self.download_panel)
         self.downloading = True
         self.busy(True)
+        self.stop.transfer_stage = job.stage
         self.end.setText('取消下载')
         self.status.setText('准备下载 · '+job.dest.name)
         self.analysis_label.setText('下载中  ·  '+job.dest.name)
@@ -275,9 +315,12 @@ class TaskCenter:
         if not job:
             return
         if kind=='saved':
+            taskstore465.drop(self.study_home, resume_download465.marker(job))
             job.state, job.dest = '完成', Path(value)
         elif self.stop.is_set():
             job.state = '已暂停' if getattr(self.stop,'keep',False) else '已取消'
+            if job.state == '已取消':
+                taskstore465.drop(self.study_home, resume_download465.marker(job))
         else:
             job.state, job.message = '失败', value
         self.transfer = None

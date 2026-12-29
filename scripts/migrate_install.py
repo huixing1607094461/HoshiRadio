@@ -18,8 +18,8 @@ import zipfile
 CARDS = '收藏.sqlite3'
 DATABASES = {CARDS, 'today360.sqlite3', 'ai_usage362.sqlite3'}
 FILES = DATABASES | {'自定义词库.tsv', 'preferences353.json', 'avatar365.png',
-                     'appearance450.json', 'rolling460.json'}
-TREES = {'lessons', '下载视频', '学习备份'}
+                     'appearance450.json', 'rolling460.json', 'tasks465.json'}
+TREES = {'lessons', '下载视频', '学习备份', '中断任务备份'}
 PROFILES = 'profiles365'
 MIGRATING = '.hoshi-migrating'
 LEARNING_NAMES = {name.casefold(): name for name in TREES | FILES | {PROFILES}}
@@ -91,6 +91,8 @@ def inventory(home, *, guest, installed=False):
                            if folder else len(relative.parts) == 2 and LESSON.fullmatch(name))
             elif relative.parts[0] == '学习备份':
                 allowed = not folder and child.suffix.lower() == '.zip'
+            elif relative.parts[0] == '中断任务备份':
+                allowed = not folder and re.fullmatch(r'(?:asr353|ocr353)-[a-f0-9]{64}\.json', name)
             elif re.fullmatch(r'\.hoshi-part-[a-f0-9]{24}', relative.name):
                 allowed = not folder and name in PARTS
             else:

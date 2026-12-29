@@ -143,7 +143,7 @@ def folder_for(source,limit=0,vocals=False,home=None):
     digest=hashlib.sha256((key+str(limit)+('v3voc' if vocals else 'v2')).encode()).hexdigest()[:20]
     return home/'lessons'/digest
 def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed=None,
-            redo=0,live=False,defer=False,home=None):
+            redo=0,live=False,defer=False,home=None,recovery=''):
     from resume353 import Transcript
     from courses import write
     isweb=source.startswith(('https://','http://'))
@@ -154,7 +154,10 @@ def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed
     temp=folder/'new.wav'
     if redo and (not wav.exists() or (redo==2 and not db.exists())):
         raise ValueError('此模式需要已有缓存，请核对人声分离选项，或先按常规方式导入')
-    if not wav.exists() or (force and not redo):
+    # An interrupted replacement already owns the checked WAV. Re-decoding it
+    # would invalidate the frame checkpoint, even for the same original file.
+    fresh = (force and not recovery) or (recovery=='redo' and (force or not db.exists()))
+    if not wav.exists() or (not redo and fresh):
         emit('analysis_progress',('提取音频',0,0,0))
         try:
             if isweb:title=fetch(source,media,stop,emit,4000000 if limit else 0)
@@ -175,13 +178,14 @@ def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed
         finally:
             media.unlink(missing_ok=True);temp.unlink(missing_ok=True)
     emit('analysis_progress',('音频就绪',1,1,0))
-    if db.exists() and not force:return wav,json.loads(db.read_text(encoding='utf8')),'本地缓存'
+    if db.exists() and (not force or recovery=='ocr' and not (folder/'asr353.json').exists()):
+        return wav,json.loads(db.read_text(encoding='utf8')),'本地缓存'
     if seed:
         check(stop)
         lines=[r[:4] for r in seed]
         write(db, lines)
         return wav,lines,'外挂字幕'
-    job=Transcript(wav,emit,live,restart=force and not redo)
+    job=Transcript(wav,emit,live,restart=recovery=='redo' or (force and not redo and not recovery))
     try:lines=analyze(wav,stop,emit,device,job)
     except (RuntimeError,ValueError) as e:
         if device!='cuda':raise
@@ -193,7 +197,7 @@ def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed
         write(db,lines)
         job.path.unlink(missing_ok=True)
     return wav,lines,device.upper()
-def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,precise=False,sidecar=None,redo=0,*,home=None):
+def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,precise=False,sidecar=None,redo=0,*,home=None,recovery=''):
     try:
         from courses import timeline, write, content, read
         from captions351 import attach, original, revision
@@ -212,7 +216,7 @@ def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,pre
         defer=replace and (folder/'turbo10.json').exists()
         live=not (sidecar or data or defer)
         wav,lines,mode=prepare(source,stop,emit,device,replace,vocals=vocals,
-                               seed=seed,redo=redo,live=live,defer=defer,home=home)
+                               seed=seed,redo=redo,live=live,defer=defer,home=home,recovery=recovery)
         cached=mode=='本地缓存'
         seeded=mode=='外挂字幕'
         if redo==2 and data:
@@ -268,7 +272,7 @@ def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,pre
                     emit('analysis_progress',('加载中文字幕模型',0,0,0))
                     emit('status','加载本地中文字幕识别模型…')
                     hints=recognize_zh(source,wav,lines,stop,emit,top,precise,
-                                       restart=force and not redo,live=live)
+                                       restart=recovery=='redo' or (force and not redo and not recovery),live=live)
                     check(stop)
                     if not data:write(cache,hints)
                     wav.with_name('ocr353.json').unlink(missing_ok=True)
@@ -276,6 +280,7 @@ def run(source,stop,emit,device,force,vocals=False,top=None,audio_only=False,pre
             except InterruptedError:raise
             except Exception as e:
                 if redo==2:raise
+                emit('ocr_incomplete',None)
                 hints=['']*len(lines)
                 mode+=' · OCR 未完成，可重试 '+str(e)[:60]
         check(stop)

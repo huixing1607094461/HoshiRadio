@@ -106,6 +106,27 @@ class Migration(unittest.TestCase):
             self.assertEqual(json.loads((home / COURSE / 'course35.json').read_bytes())['source'],
                              str(home / DOWNLOAD))
 
+    def test_recovery_hints_and_preserved_checkpoints_stay_in_their_own_library(self):
+        backup = self.installed()
+        for key, value in ((Path(), b'guest'), (ACCOUNT, b'profile')):
+            root = self.original / key
+            put(root / 'tasks465.json', value)
+            for kind in ('asr', 'ocr'):
+                name = kind + '353-' + hashlib.sha256(value).hexdigest() + '.json'
+                put(root / '中断任务备份' / name, value)
+        before = snapshot(self.original)
+        migration.create_backup(self.original, backup, self.target)
+        migration.migrate(backup, self.original, self.target, apply=True)
+        self.assertEqual(snapshot(self.original), before)
+        for copy in (backup, self.target):
+            for path, (value, *_) in before.items():
+                if path.name == 'tasks465.json' or '中断任务备份' in path.parts:
+                    self.assertEqual((copy / path).read_bytes(), value)
+                    self.assertFalse(os.path.samefile(copy / path, self.original / path))
+        put(self.original / '中断任务备份' / 'other.json')
+        with self.assertRaises(migration.Unsafe):
+            migration.inventory(self.original, guest=True, installed=True)
+
     def test_upgrade_copies_rolling_ownership_and_same_named_archives_only_within_their_library(self):
         backup = self.installed()
         name = '自动-20260101-120000-' + 'd' * 32 + '.zip'

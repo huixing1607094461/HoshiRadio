@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from threading import Event
 
 from ai_usage362 import track
+import resume_ai465
 
 
 WAIT = '等待讲解…'
@@ -20,6 +21,7 @@ class Job:
     prior: str
     retry: bool
     auto: Event | None
+    pending: object = None
     error: str = ''
     result: str = ''
     cancelled: Event = field(default_factory=Event)
@@ -98,6 +100,8 @@ class NoteJobs:
     def reset_notes(self):
         for job in getattr(self, 'note_jobs', {}).values():
             job.cancelled.set()
+            if job.pending:
+                job.pending.finish(job.index)
         self.note_jobs = {}
         self._auto_stop = Event()
 
@@ -106,7 +110,7 @@ class NoteJobs:
         return bool(job and job.state == '失败' and job.unchanged(self)
                     and self.rows[i][2] == (job.prior or job.error))
 
-    def ask(self, i, auto, feature=None, *, retry=False):
+    def ask(self, i, auto, feature=None, *, retry=False, pending=False):
         if (self.retired or self.account_page.frozen or self.account_page.expiring
                 or not 0 <= i < len(self.rows) or self.rows[i][2] == WAIT):
             return
@@ -125,6 +129,7 @@ class NoteJobs:
         job = Job(i, ticket, feature or ('自动逐句' if auto else '单句'), self.depth.currentText(),
                   self.study_home, self.lesson_dir, self.key_at(i) if i in self.cues else '',
                   prior, retry, self._auto_stop if auto else None)
+        job.pending = resume_ai465.begin(self, job.feature, [i]) if pending is False else pending
         self.note_jobs[i] = job
         self.rows[i][2] = WAIT
         if i == self.lines.currentRow():
@@ -137,6 +142,8 @@ class NoteJobs:
         if job.result:
             return
         job.cancelled.set()
+        if job.pending:
+            job.pending.finish(job.index)
         i = job.index
         if (self.current_request(i, 'note', job.ticket) and self.rows[i][2] == WAIT
                 and self.study_home == job.home and self.lesson_dir == job.lesson):
@@ -187,6 +194,8 @@ class NoteJobs:
         else:
             job.result = '已完成'
             self.keep_note(i, text, job.depth, tokens)
+        if job.pending and not self.book_dirty:
+            job.pending.finish(i)
         self.rows[i][2] = text
         if i == self.lines.currentRow():
             self.line_labels(i)

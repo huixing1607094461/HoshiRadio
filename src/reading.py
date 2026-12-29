@@ -147,9 +147,12 @@ class Reader:
     def auto_notes(self):
         w=self.w
         if w.auto.isChecked():
-            for j in w.cues:
-                if not w.cues[j][-1] and not w.rows[j][2]:
-                    w.ask(j,True)
+            from resume_ai465 import begin
+            jobs = [j for j in w.cues if not w.cues[j][-1] and not w.rows[j][2]]
+            pending = begin(w,'自动逐句',jobs)
+            for j in jobs:
+                if not w.ask(j,True,pending=pending) and pending:
+                    pending.finish(j)
 
     def click(self):
         if self.job:

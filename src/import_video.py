@@ -232,14 +232,22 @@ class VideoImport(TaskCenter,BiliAccount):
         elif self.drop_captions([s]):return
         if not self.allow_switch():return
         self.launch_analysis(s,AUDIO if self.audio_only.isChecked() else VIDEO,self.analysis_options())
-    def launch_analysis(self,s,mode,options,subtitles=None):
+    def launch_analysis(self,s,mode,options,subtitles=None,*,recovery=None):
+        import analysis465
+        action, data = recovery or ('', None)
+        precise = data['precise'] if data else self.precise.isChecked()
+        redo = data['redo'] if data else self.redo.currentIndex()
+        task = analysis465.register(self.study_home,s,options,mode==AUDIO,precise,redo,subtitles,recovery)
+        if action and not task:
+            self.status.setText('未能登记恢复任务，请检查本库写入权限。')
+            return False
         self.silence()
         self.checkpoint()
         self.processing=True
         self.imported_title=''
         self.resume_at=None
         self.options=options
-        self.last_precision=self.precise.isChecked()
+        self.last_precision=precise
         self.switch('studio')
         self.focus_mode.setChecked(False)
         self.audio_only.setChecked(mode==AUDIO)
@@ -254,5 +262,9 @@ class VideoImport(TaskCenter,BiliAccount):
         self.task_progress('准备分析',0,0,0)
         self.task_bar.show()
         self.status.setText('正在读取音轨，跳过画面 OCR…' if mode==AUDIO else '正在导入录播…')
-        threading.Thread(target=run,args=(s,self.stop,self.emit,*options,mode==AUDIO,self.last_precision,subtitles,self.redo.currentIndex()),
-                         kwargs={'home': self.study_home},daemon=True).start()
+        if not task:
+            self.status.setText('本次未登记重启恢复，原有学习资料不受影响。')
+        emit = analysis465.observer(self.study_home, task, self.emit)
+        threading.Thread(target=run,args=(s,self.stop,emit,*options,mode==AUDIO,precise,subtitles,redo),
+                         kwargs={'home': self.study_home, 'recovery': action},daemon=True).start()
+        return True

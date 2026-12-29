@@ -315,9 +315,14 @@ def direct(url,path,stop,emit):
         progress(emit,'MP4',n,total)
 
 
+def staging_id(url, quality, stage=''):
+    data = [url, quality if urlsplit(url).hostname in BILI else 0]
+    return stamp(data + ([stage] if stage else []))[:24]
+
+
 @contextmanager
 def staging(directory, url, quality, stop):
-    key = stamp([url,quality if urlsplit(url).hostname in BILI else 0])[:24]
+    key = staging_id(url, quality, getattr(stop, 'transfer_stage', ''))
     root = directory/('.hoshi-part-'+key)
     root.mkdir(exist_ok=True)
     names = ('video.m4s','audio.m4s','video.resume','audio.resume','ready.mp4','ready.resume')

@@ -427,8 +427,11 @@ class Picker(Images):
             self.wait_for(started.is_set)
             token = d.loader.task
             self.w.account_page.downloads_btn.click()
+            self.wait_for(lambda: not self.w.account_page.downloads.busy)
             self.assertIs(self.controller.dialog, d)
             self.assertFalse(token.is_set())
+            # Queue a late completion before its sender is scheduled for deletion.
+            d.loader.finished.emit(token, old)
             self.w.appearance_btn.click()
             self.assertTrue(token.is_set())
             self.assertIsNone(self.controller.dialog)
@@ -436,7 +439,6 @@ class Picker(Images):
             self.w.appearance_btn.click()
             reopened = self.controller.dialog
             self.assertIsNot(reopened, d)
-            d.loader.finished.emit(token, old)
         self.assertEqual(reopened.settings, self.second)
         self.assertEqual(reopened.preview.background.pixelColor(0, 0).name(), '#0000ff')
         self.assertEqual(self.files.load(self.home), self.second)

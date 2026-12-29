@@ -109,6 +109,8 @@ class NoteDesk(QDialog):
         self.confirming = False
         self.jobs.clear()
         self.queue = deque()
+        self.pending = None
+        self.feature = '批量'
         self.failed = []
         self.counts = []
         self.total = 0
@@ -165,7 +167,7 @@ class NoteDesk(QDialog):
         for i,line in self.unsent.items():
             rows.setdefault(i, ('已取消', '批量', line, '未发送'))
         for i,line in self.queue:
-            feature = w.note_jobs[i].feature if i in self.retry_tickets and i in w.note_jobs else '批量'
+            feature = w.note_jobs[i].feature if i in self.retry_tickets and i in w.note_jobs else self.feature
             rows[i] = ('等待中', feature, line, '')
         self.running = any(state in ('等待中','请求中') for state, *_ in rows.values())
         self.cancel_all.setVisible(self.running)
@@ -283,6 +285,12 @@ class NoteDesk(QDialog):
             self.show_jobs()
             self.detail.setText('课程、讲解或配置有变化，请重新核对后再确认。')
             return
+        self.send_jobs(jobs, selected)
+
+    def send_jobs(self, jobs, selected, feature='批量'):
+        from resume_ai465 import begin
+        self.pending = begin(self.w, feature, (i for i,_ in jobs))
+        self.feature = feature
         self.tabs.setCurrentIndex(0)
         self.retry_tickets = selected
         self.cancel_requested = None
@@ -301,10 +309,12 @@ class NoteDesk(QDialog):
             self.active_index = i
             if self.retry_tickets:
                 if w.can_retry(i) and w.note_jobs[i].ticket == self.retry_tickets[i]:
-                    self.ticket = w.ask(i,False,retry=True)
+                    self.ticket = w.ask(i,False,retry=True,pending=self.pending)
             elif i in w.cues and w.rows[i][1]==line and not w.note_for(i) and not w.cues[i][-1]:
-                self.ticket = w.ask(i,False,feature='批量')
+                self.ticket = w.ask(i,False,feature=self.feature,pending=self.pending)
             if not self.ticket:
+                if self.pending:
+                    self.pending.finish(i)
                 self.reason = '台词或讲解已变更，请重新核对'
         if self.reason:
             self.drop_queue()
@@ -320,6 +330,9 @@ class NoteDesk(QDialog):
             self.detail.setText('等待当前请求结束，此后不再发送。')
 
     def drop_queue(self):
+        if self.pending:
+            for i,_ in self.queue:
+                self.pending.finish(i)
         self.unsent.update(self.queue)
         self.queue.clear()
 
@@ -347,6 +360,8 @@ class NoteDesk(QDialog):
                 self.reason = '本地保存失败，已暂停发送，请检查目录权限'
         else:
             self.failed.append((i,ticket[2]))
+            if self.feature == '自动逐句':
+                self.reason = '自动讲解失败，已停止后续请求'
         self.advance()
 
     def refresh(self):
