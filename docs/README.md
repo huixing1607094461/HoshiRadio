@@ -2,11 +2,11 @@
 
 絵星☆放送部（HoshiRadio）把日语影音节目变成可逐句回听、查词、校正和复习的材料。面向刚学完五十音的中文学习者，校对以日语原声为准。产品定位见[项目首页](../README.md)，当前基线、未决问题与验证范围见[交接进度](progress.md)。
 
-**每版开工先读**　[项目维护约定](../AGENTS.md#每版分工与验收) · [逐版执行清单](iteration.md) · [最新交接](progress.md)。主代理按清单分工和验收，子代理开发前先查 GitHub，交付时逐项核对提交、学习资料和回退版本。
+**每版开工先读**　[项目维护约定](../AGENTS.md#每版分工与验收) · [逐版执行清单](iteration.md) · [最新交接](progress.md)。主代理按清单分工和验收，子代理开发前先查 GitHub，交付时逐项核对提交、[正式版与 Latest](构建与资源.md#正式版发布与核验)、学习资料和回退版本。
 
 ## 当前开发顺序
 
-2026-12-29 更新。当前桌面版为 [4.6.6「软件更新与旧版迁移」](specs/updates.md)。[Windows x64 预发行版](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.6)首次联网，见[入门图解](first-program.md)、[构建流程](构建与资源.md#windows-x64-联网安装包)和[分发记录](distribution.md#windows-联网安装版)。全新系统与外部用户验收待完成。4.6 系列已完成内部验收，4.7 已规划。可查看[大版本范围](../AGENTS.md#开发计划)或直接查阅[50 个小版本的开发计划与验收示例](roadmap.md)。
+2026-12-29 更新。当前桌面版为 [4.6.6「软件更新与旧版迁移」](specs/updates.md)。[Windows x64 正式版](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.6)首次联网，见[入门图解](first-program.md)、[构建流程](构建与资源.md#windows-x64-联网安装包)和[分发记录](distribution.md#windows-联网安装版)。全新系统与外部用户验收待完成。4.6 系列已完成内部验收，4.7 已规划。可查看[大版本范围](../AGENTS.md#开发计划)或直接查阅[50 个小版本的开发计划与验收示例](roadmap.md)。
 
 | 版本或计划范围 | 功能 | 原计划与状态 |
 | --- | --- | --- |
@@ -29,7 +29,7 @@
 | 组织一次迭代或补丁 | [分工与开源复用](iteration.md#分工与开源复用) · [主代理验收](iteration.md#主代理验收) | [逐版交付](iteration.md#逐版交付) · [交接记录模板](iteration.md#交接记录模板) |
 | 桌面升级、视频迁移与续学验收 | [启动与升级](使用说明.md#启动与升级) · [更新和回归](构建与资源.md#更新和回归) | [课程扫描](../src/courses.py) · [学习备份](../src/archive35.py) · [续学测试](../tests/test_library.py) |
 | 接手旧任务、判断能否发布 | [维护指令](../AGENTS.md) · [进度](progress.md) · [隐私检查](../AGENTS.md#隐私检查) | [变更记录](../CHANGELOG.md) · [构建与资源](构建与资源.md) |
-| 4.0.0 开源准备（尚未公开发布） | [自有源码与基础词表许可（MIT）](../LICENSE) · [第三方分发清单](distribution.md) | [发布检查工具](../scripts/check-release.py) · [隔离测试](../tests/test_release_check.py) |
+| 4.0.0 开源准备与分发范围 | [自有源码与基础词表许可（MIT）](../LICENSE) · [第三方分发清单](distribution.md) | [发布检查工具](../scripts/check-release.py) · [隔离测试](../tests/test_release_check.py) |
 | 4.0.4 便携包预检 | [内部包依赖](distribution.md#402-内部包复核) · [候选包检查](构建与资源.md#候选包检查) | [包清单](../scripts/audit_portable.py) · [首个节目](../tests/test_first_program.py) |
 | 版本交接 | [升级与回退](构建与资源.md#更新和回归) · [两版资源保留](构建与资源.md#两版资源保留) · [仅在每版交付时检查 60 GiB 上限](构建与资源.md#工程空间检查) | [识别资源预览](../scripts/prune_resources.py) · [保留测试](../tests/test_prune_resources.py) |
 | 企划词库、读音和检索别名 | [使用说明](使用说明.md#企划词库) · [五列格式与验收](specs/terms.md) · [来源记录](distribution.md#虹咲角色与声优) | [内置数据](../assets/terms.json) · [读取与匹配](../src/study.py) · [回归测试](../tests/test_terms.py) |

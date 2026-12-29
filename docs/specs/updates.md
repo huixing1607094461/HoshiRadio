@@ -2,7 +2,7 @@
 
 [知识库](../README.md) · [首个节目](../first-program.md) · [构建与资源](../构建与资源.md#windows-x64-联网安装包)
 
-2026-12-29，4.6.6 测试版。4.6.5 及以前的程序没有检查入口，请先从[本项目 Releases](https://github.com/huixing1607094461/HoshiRadio/releases) 下载 Windows x64 EXE。
+2026-12-29，4.6.6 正式版。4.6.5 及以前的程序没有检查入口，请先从[最新正式版](https://github.com/huixing1607094461/HoshiRadio/releases/latest) 下载 Windows x64 EXE。
 
 ## 学习者操作
 
@@ -14,6 +14,8 @@
 6. 用新版核对首页续学、笔记与原声。桌面快捷方式按版本区分，需要时在欢迎页勾选。要回退时关闭新版，从原目录打开旧版。两边的学习进度各自保存，不自动合并。已有新版学习库时不触发覆盖。
 
 ## 实现和边界
+
+[逐版发布流程](../构建与资源.md#正式版发布与核验)从 4.6.6 起将通过验收的版本发布为正式版并设为 Latest。4.6.6 客户端仍从发布列表按版本号选择，候选包须保持草稿状态。仅切换同一版本的发布标记不会提示重装。
 
 - [服务](../../src/update_service.py)匿名读取[原仓库的 GitHub Releases 列表](https://docs.github.com/en/rest/releases/releases#list-releases)，最多取最近 30 条。跳过草稿，包含当前项目的预发行版。只接受 `vX.Y.Z` 或 `vX.Y.Z.N`，按数字比较。目标附件必须唯一，名为 `HoshiRadio-<版本>-Windows-x64.exe`。限制元数据 2 MiB、附件 256 MiB。缺失摘要或附件时不回落到旧包。
 - 使用原仓库固定 HTTPS 地址，重定向只允许指定 GitHub 附件主机。下载临时文件完整核对字节数和 GitHub 提供的 SHA-256 后才放入缓存。摘要校验不能替代独立签名，当前安装包未签名，不会静默执行。

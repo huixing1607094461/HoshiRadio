@@ -1,5 +1,9 @@
 # 絵星☆放送部更新日志
 
+## 2026-12-29 · 4.6.6 转为正式版
+
+- GitHub 的[最新正式版](https://github.com/huixing1607094461/HoshiRadio/releases/latest)入口现可直接找到 Windows 安装包。4.6.6 沿用原文件，已安装的用户无需重复下载。此包「我的」页脚仍显示「测试版」。
+
 ## 2026-12-29 · 4.6.6 Windows x64 联网安装版（文档）
 
 - [下载 4.6.6](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.6)。旧版用户请先退出程序，在新版欢迎页选择「备份并迁移…」。已核对公开附件、离线首课和重启续学。详见[升级步骤](docs/specs/updates.md)与[复核记录](docs/distribution.md#windows-联网安装版)。

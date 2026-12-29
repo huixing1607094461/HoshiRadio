@@ -1,7 +1,7 @@
 # 絵星☆放送部
 
 **HoshiRadio · 绘星的日语影音精听工具**  
-Windows x64 · PySide6 · **4.6.6 测试版**
+Windows x64 · PySide6 · **4.6.6 正式版**
 
 把喜欢的日语生放送回放、广播、综艺和演唱会 MC 变成可以反复听、逐句查、回到原片复习的日语教材。界面和讲解使用简体中文，适合刚学完五十音的学习者。
 
@@ -9,11 +9,11 @@ Windows x64 · PySide6 · **4.6.6 测试版**
 
 ## 从这里开始
 
-**[下载 4.6.6 Windows x64 联网安装包（约 31 MiB）](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.6/HoshiRadio-4.6.6-Windows-x64.exe)** · [发布说明与校验值](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.6)
+**[下载 4.6.6 Windows x64 联网安装包（约 31 MiB）](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.6/HoshiRadio-4.6.6-Windows-x64.exe)** · [4.6.6 说明与校验值](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.6) · [最新正式版](https://github.com/huixing1607094461/HoshiRadio/releases/latest)
 
 | 我想做什么 | 第一步 |
 | --- | --- |
-| 在 Windows 上学习 | 在 [GitHub Releases](https://github.com/huixing1607094461/HoshiRadio/releases) 选择 Windows x64 的 `.exe`，双击打开。首次联网自动准备组件，免装系统 Python。[图解和常见问题](docs/first-program.md) |
+| 在 Windows 上学习 | 在 [最新正式版](https://github.com/huixing1607094461/HoshiRadio/releases/latest) 展开 Assets，选择 Windows x64 的 `.exe`，双击打开。首次联网自动准备组件，免装系统 Python。[图解和常见问题](docs/first-program.md) |
 | 从旧版继续学 | 先退出旧版，按[升级步骤](docs/使用说明.md#402-便携安装与升级)备份并迁移。核对续学和回听前请保留旧版。 |
 | 参与开发 | 按[从源码运行](#从源码运行)准备 Python 和依赖，启动后可先跳过模型。打包和分发请先看[第三方分发清单](docs/distribution.md)。 |
 
@@ -21,7 +21,7 @@ Windows x64 · PySide6 · **4.6.6 测试版**
 
 **再次打开**　用同一个 EXE 或桌面快捷方式。程序和学习库保存在 `%LOCALAPPDATA%\HoshiRadio\4.6.6`，请勿删除。没有部署账号服务也可本地学习。程序未签名，请从本仓库下载并核对发布页的 SHA-256。
 
-**已有旧版**　4.6.5 及更早版本请先下载上方 EXE。在欢迎页核对旧版，选择「备份并迁移」或手动选择目录。4.6.6 起可在「我的 → 软件更新」检查新版，也可勾选启动时自动检查和后台下载。安装前需要确认，详见[更新与回退](docs/specs/updates.md)。
+**已有旧版**　4.6.5 及更早版本请先下载上方 EXE。在欢迎页核对旧版，选择「备份并迁移」或手动选择目录。4.6.6 起可在「我的 → 软件更新」检查新版，也可勾选启动时自动检查和后台下载。安装前需要确认，详见[更新与回退](docs/specs/updates.md)。 已安装 4.6.6 的用户无需重装，原包「我的」页脚仍显示「测试版」。
 
 只有视频时，可从旧版导入转写模型或主动下载约 1.51 GiB 的模型。用 CPU 即可，GPU 和人声分离均可选。跳过后可以从「设置 → 识别资源」重新打开。
 

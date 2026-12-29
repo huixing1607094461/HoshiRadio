@@ -4,7 +4,7 @@
 
 ## 1. 打开程序
 
-**公开下载**　在 [Releases](https://github.com/huixing1607094461/HoshiRadio/releases) 的 Assets 里选 `HoshiRadio-4.6.6-Windows-x64.exe`。两份 Source code 压缩包仅供开发。双击 EXE，等待自动安装并打开欢迎页。首次需要联网下载约 384 MiB，系统盘至少留 2 GiB 空间。下载慢可点「稍后继续」，下次打开同一文件会续传。程序未签名，请核对发布页的文件名与 SHA-256。
+**公开下载**　在 [最新正式版](https://github.com/huixing1607094461/HoshiRadio/releases/latest) 的 Assets 里选 `HoshiRadio-4.6.6-Windows-x64.exe`。两份 Source code 压缩包仅供开发。双击 EXE，等待自动安装并打开欢迎页。首次需要联网下载约 384 MiB，系统盘至少留 2 GiB 空间。下载慢可点「稍后继续」，下次打开同一文件会续传。程序未签名，请核对发布页的文件名与 SHA-256。
 
 **已经有便携版**　完整解压原 ZIP 到自己的可写新目录，打开里面的 `HoshiRadio.exe`。两种版本都将学习资料存在各自的程序目录，请保留整份目录和原片。
 
