@@ -17,7 +17,7 @@ from interaction import Navigation
 from review_ui import ReviewPage
 from courses import read, write, content, update_info
 from examples352 import Hit, validate
-from archive35 import backup, restore
+import archive35
 from teaching_settings import TeachingSettings
 from notes355 import DEPTHS, valid_record, remember
 from recording import HOME
@@ -31,6 +31,7 @@ from account_ui import AccountPage
 class Workspace(StudioLayout):
     def layout35(self,reader_type,completion,app_version):
         self.study_home=self.study_home or HOME
+        self.reverted_restore = archive35.recover(self.study_home)
         if QApplication.style().objectName().lower()!='fusion':
             QApplication.setStyle('Fusion')
         self.setObjectName('root')
@@ -46,6 +47,7 @@ class Workspace(StudioLayout):
         self.resume_at=None
         self.processing=False
         self.archiving=False
+        self.restore_preview=None
         self.last_state=None
         self.status=label('就绪','muted')
         self.status.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
@@ -451,68 +453,140 @@ class Workspace(StudioLayout):
         self.resume_at = (position, None)
 
     def archive(self, restoring):
-        if self.archiving or self.retired or self.account_page.frozen:
+        if self.archiving or self.retired or self.account_page.frozen or not self.available():
             return
-        if self.shelf.fetching:
-            self.status.setText('请先等待标题补全完成')
-            return
-        if not self.available() or self.checking_account:
-            return
-        self.checkpoint()
-        if getattr(self,'book_dirty',False):return
-        self.shelf.stopped_search(keep=True)
         if restoring:
-            path=QFileDialog.getOpenFileName(self,'恢复本机学习备份','','学习备份 (*.zip)')[0]
-            if not path or QMessageBox.question(self,'确认恢复','仅打开自己创建的可信备份。将先备份当前数据，再覆盖同名文件（包括收藏库和词库）。其余课程保留。完成后请重新启动。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
-                return
+            path = QFileDialog.getOpenFileName(self, '恢复本机学习备份', '', '学习备份 (*.zip)')[0]
         else:
-            default=self.study_home/datetime.now().strftime('学习备份-%Y%m%d-%H%M%S.zip')
-            path=QFileDialog.getSaveFileName(self,'备份课程、讲解、收藏及词库，不含原片和密钥',str(default),'学习备份 (*.zip)')[0]
-            if not path:
-                return
-        self.claim_audio()
-        if not self.today.save() and not restoring:
+            default = self.study_home / datetime.now().strftime('学习备份-%Y%m%d-%H%M%S.zip')
+            path = QFileDialog.getSaveFileName(self, '备份课程、讲解、收藏及词库，不含原片和密钥',
+                                               str(default), '学习备份 (*.zip)')[0]
+        if not path or self.retired or self.account_page.frozen:
             return
+        # A native file chooser runs a nested event loop. Recheck all writers.
+        if (not self.account_page.idle() or not self.available()
+                or self.account_page.refreshing or self.account_page.restoring or self.account_page.expiring):
+            self.status.setText('请等待当前任务完成后重试')
+            return
+        if self.checkpoint() is False or getattr(self, 'book_dirty', False):
+            return
+        self.claim_audio()
         if restoring:
+            self.silence()
+            self.collection.stop()
+            self.shelf.stop_preview()
             self.today.activity.tick(leave=True)
+        if not self.today.save():
+            return
+        self.shelf.stopped_search(keep=True)
+        self._archive_job(None if restoring else False, Path(path))
+
+    def _archive_job(self, restoring, source, plan=None):
+        # None is a read-only preview. Keep the player and review session until confirmation.
+        home = self.study_home
+        self.archiving = True
+        title = ('正在校验备份并准备预览…' if restoring is None else
+                 '正在保存恢复前快照并恢复…' if restoring else '正在备份学习数据…')
+        self.progress = QProgressDialog(title, '', 0, 0, self)
+        self.progress.setAttribute(Qt.WA_DontShowOnScreen, self.testAttribute(Qt.WA_DontShowOnScreen))
+        self.progress.setWindowTitle('本地学习数据')
+        if restoring is None:
+            self.progress.setCancelButtonText('取消预览')
+            self.progress.canceled.connect(lambda: self.status.setText('正在结束校验…'))
+        else:
+            self.progress.setCancelButton(None)
+        self.progress.setWindowModality(Qt.ApplicationModal)
+        self.progress.setWindowFlags(Qt.Dialog | Qt.CustomizeWindowHint | Qt.WindowTitleHint)
+        self.setEnabled(False)
+        self.progress.setEnabled(True)
+        self.progress.show()
+
+        def job():
+            try:
+                if restoring is None:
+                    result = home, source, archive35.preview(home, source)
+                elif restoring:
+                    result = archive35.restore(home, source, plan=plan)
+                else:
+                    archive35.backup(home, source)
+                    result = source
+            except Exception as exc:
+                self.emit('archive', (restoring, None, exc.with_traceback(None)))
+            else:
+                self.emit('archive', (restoring, result, None))
+
+        try:
+            threading.Thread(target=job, daemon=True).start()
+        except RuntimeError as exc:
+            self.archive_done(restoring, None, exc)
+
+    def _confirm_restore(self, home, source, plan):
+        from restore_ui461 import RestorePreview
+        self.restore_preview = dialog = RestorePreview(self, source, plan)
+
+        def decided(result):
+            self.restore_preview = None
+            dialog.deleteLater()
+            if (not result or self.retired or home != self.study_home or self.account_page.frozen
+                    or self.account_page.expiring):
+                self.archiving = False
+                self.status.setText('已取消恢复')
+                return
             self.release_media()
             self.collection.leave()
             self.shelf.search_index.clear()
             self.shelf.stopped_search()
-        self.archiving=True
-        self.progress=QProgressDialog('正在校验并恢复…' if restoring else '正在备份学习数据…','',0,0,self)
-        self.progress.setWindowTitle('本地学习数据')
-        self.progress.setCancelButton(None)
-        self.progress.setWindowModality(Qt.ApplicationModal)
-        self.progress.setWindowFlags(Qt.Dialog|Qt.CustomizeWindowHint|Qt.WindowTitleHint)
-        self.progress.show()
-        self.setEnabled(False)
-        def job():
-            try:
-                result=(restore if restoring else backup)(self.study_home,Path(path))
-                self.emit('archive',(restoring,result or path,None))
-            except Exception as e:
-                self.emit('archive',(restoring,None,str(e)[:160]))
-        threading.Thread(target=job,daemon=True).start()
+            self._archive_job(True, source, plan)
 
-    def archive_done(self,restoring,path,error):
-        self.progress.close()
+        dialog.finished.connect(decided)
+        dialog.open()
+
+    def archive_done(self, restoring, path, error):
+        canceled = restoring is None and self.progress.wasCanceled()
+        self.progress.reset()
+        self.progress.deleteLater()
         self.setEnabled(True)
-        self.archiving=False
+        if restoring is None and not error and not canceled:
+            self._confirm_restore(*path)
+            return
+        if isinstance(error, archive35.PendingError):
+            self.today.restored = True
+            self.lesson_dir = None
+            QMessageBox.critical(self, '恢复未完成', '当前库需要回退。请保留学习库和备份，关闭其他窗口后重新启动。')
+            self.archiving = False
+            self.close()
+            return
+        if canceled:
+            self.archiving = False
+            self.status.setText('已取消恢复')
+            return
         if error:
-            QMessageBox.warning(self,'操作未完成',error)
-            if restoring and self.current_page()=='review':self.collection.enter()
+            if isinstance(error, archive35.ChangedError):
+                text = '备份或当前库已有变化，请重新选择并核对预览。'
+            elif isinstance(error, archive35.BusyError):
+                text = '学习库正在使用，请关闭其他窗口后重试。'
+            elif isinstance(error, archive35.SpaceError):
+                text = '磁盘空间不足，无法安全完成操作。'
+            elif restoring is False:
+                text = '备份未完成，请检查学习库、剩余空间和目录权限。'
+            else:
+                text = '恢复未完成，请检查备份完整性、文件权限和可用空间。'
+            self.archiving = False
+            QMessageBox.warning(self, '操作未完成', text)
+            if restoring and self.current_page() == 'review':
+                self.collection.enter()
             if restoring and self.wav:
                 self.player.setSource(QUrl.fromLocalFile(str(Path(self.active or self.wav).resolve())))
             return
         if restoring:
-            self.today.restored=True
-            self.lesson_dir=None
-            QMessageBox.information(self,'恢复完成',f'恢复前的自动备份位于\n{path}\n请重新启动程序。')
+            self.today.restored = True
+            self.lesson_dir = None
+            QMessageBox.information(self, '恢复完成', f'恢复前的独立快照位于\n{path}\n请重新启动程序。')
+            self.archiving = False
             self.close()
         else:
-            QMessageBox.information(self,'备份完成',f'已保存至\n{path}\n备份含个人学习资料，请妥善保管。')
-
+            self.archiving = False
+            QMessageBox.information(self, '备份完成', f'已保存至\n{path}\n备份含个人学习资料，请妥善保管。')
 
     def open_entry(self,entry,target=None):
         if not self.available():

@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from auth365 import AccountError, EXPIRED, Expired
+from archive35 import PendingError
 from profiles365 import LoginStore, has_guest_data, import_guest, library
 
 
@@ -300,6 +301,13 @@ class AccountFlow:
             target = library(self.home, self.service.host, session.uid) if session else self.home
             old.teaching.flush()
             fresh = type(old)(target, startup=False)
+        except PendingError:
+            notice = '目标学习库有未完成的恢复，无法安全回退。请保留该库和恢复前快照，关闭占用程序后重试。'
+            if self.expiring:
+                old.status.setText(notice)
+            else:
+                self.failed_switch(notice)
+            return
         except Exception:
             if self.expiring:
                 old.status.setText('暂时无法打开访客库，请检查学习目录或重启。')
@@ -333,6 +341,8 @@ class AccountFlow:
             fresh.teaching.dirty = True
         if not restored:
             fresh.switch('account')
+        if fresh.reverted_restore:
+            message += '。上次恢复中断，已回退到恢复前的资料。'
         if session:
             page.persist(session, remember, message)
         else:

@@ -141,8 +141,10 @@ class BackupWindow(library.Fixtures):
             self.assertTrue(page.appearance_btn.isChecked() and page.downloads_btn.isChecked())
             self.assertEqual(page.overview.horizontalScrollBar().maximum(), 0)
         view = page.overview.viewport()
-        self.wait_for(lambda: view.rect().contains(p.open_btn.mapTo(view, p.open_btn.rect().bottomRight())))
-        self.assertTrue(view.rect().contains(page.backup_btn.mapTo(view, page.backup_btn.rect().topLeft())))
+        # The body may enter the viewport before the queued header scroll is applied.
+        self.wait_for(lambda: (
+            view.rect().contains(p.open_btn.mapTo(view, p.open_btn.rect().bottomRight()))
+            and view.rect().contains(page.backup_btn.mapTo(view, page.backup_btn.rect().topLeft()))))
         w.nav['home'].click()
         self.assertFalse(page.backup_btn.isChecked() or p.isVisible())
         w.nav['account'].click()

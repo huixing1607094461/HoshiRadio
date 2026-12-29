@@ -65,6 +65,7 @@ def backup_zip(path):
 
 def inventory(home, *, guest, installed=False):
     """Never recurse through an install, a browser profile or the login vault."""
+    check(not os.path.lexists(home / '.recover461.json'), '学习库恢复未完成，请先用原版打开并核对后再迁移')
     dirs, files = set(), set()
 
     def visit(relative):

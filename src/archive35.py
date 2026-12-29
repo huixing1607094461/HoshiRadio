@@ -1,5 +1,6 @@
 """Explicit allowlist for local learning archives. Never walk the application profile."""
-from datetime import datetime
+from recovery461 import (BusyError, ChangedError, PendingError, SpaceError, Plan,
+                         preview, recover, restore)
 import json
 from pathlib import Path
 import re
@@ -138,47 +139,3 @@ def validate(path):
             raise ValueError('偏移无效')
     else:
         path.read_text('utf-8-sig')
-
-
-def restore(home, source):
-    if any((home/(name+s)).exists() for name in (DB,ACTIVITY,AI_USAGE) for s in ('-wal','-shm','-journal')):
-        raise ValueError('请先关闭其他正在使用学习数据库的窗口')
-    with tempfile.TemporaryDirectory(dir=home) as tmp:
-        folder = Path(tmp)
-        with zipfile.ZipFile(source) as z:
-            names = z.namelist()
-            if (META not in names or len(names) != len(set(names)) or len(names) < 2
-                    or any(n != META and not allowed(n) for n in names)
-                    or z.getinfo(META).file_size != len(FORMAT) or z.read(META) != FORMAT):
-                raise ValueError('请选择本程序导出的学习备份')
-            names.remove(META)
-            if sum(i.file_size for i in z.infolist()) >= shutil.disk_usage(home).free:
-                raise ValueError('磁盘空间不足')
-            for name in names:
-                path = folder/name
-                if (home/name).resolve() != home.resolve()/name:
-                    raise ValueError('目标为外部链接')
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with z.open(name) as f, path.open('xb') as out:
-                    shutil.copyfileobj(f, out)
-                validate(path)
-        dest = home/'学习备份'
-        dest.mkdir(exist_ok=True)
-        safety = dest/datetime.now().strftime('恢复前-%Y%m%d-%H%M%S-%f.zip')
-        backup(home, safety, allow_empty=True)
-        applied = []
-        try:
-            for name in names:
-                target = home/name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                (folder/name).replace(target)
-                applied.append(name)
-        except OSError:
-            with zipfile.ZipFile(safety) as z:
-                for name in reversed(applied):
-                    if name in z.namelist():
-                        z.extract(name, home)
-                    else:
-                        (home/name).unlink(missing_ok=True)
-            raise
-    return safety
