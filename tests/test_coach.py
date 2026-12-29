@@ -90,6 +90,9 @@ class Desk(library.Fixtures):
         self.assertIn('近义辨析',self.api.call_args.args[1])
         self.assertEqual(w.note_for(0),'')
         self.assertEqual(w.note_for(1),'模拟讲解')
+        from PySide6.QtCore import Qt
+        self.assertFalse(d.retry.isEnabled())
+        d.jobs.item(0).setCheckState(Qt.Checked)
         d.retry.click()
         self.finish()
         self.assertEqual(calls,['こんにちは！','ご飯を食べた。','こんにちは！'])

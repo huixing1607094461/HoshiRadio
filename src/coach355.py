@@ -1,10 +1,11 @@
 """Explicit, serial explanation batches and per-line history."""
 from collections import deque
+from html import escape
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QProgressBar,
-                               QMessageBox, QTextBrowser, QSizePolicy)
+                               QMessageBox, QTextBrowser, QSizePolicy, QTabWidget, QListWidget, QListWidgetItem)
 from design import Choice, Percent, panel, row, label, button
 from notes355 import DEPTHS, versions, plan, usage_label
 
@@ -13,6 +14,7 @@ class NoteDesk(QDialog):
     def __init__(self,w):
         super().__init__(w)
         self.w = w
+        self.setAttribute(Qt.WA_DontShowOnScreen, w.testAttribute(Qt.WA_DontShowOnScreen))
         self.setWindowTitle('讲解管理')
         self.resize(760,610)
         root = QVBoxLayout(self)
@@ -33,11 +35,14 @@ class NoteDesk(QDialog):
         self.depth.currentIndexChanged.connect(w.depth.setCurrentIndex)
         w.depth.currentIndexChanged.connect(self.depth.setCurrentIndex)
         self.run = button('开始批量讲解',lambda:self.begin(),'go')
-        self.retry = button('重试失败句',lambda:self.begin(True))
         self.stop = button('停止后续请求',self.cancel)
-        row(v,label('批量讲解','head'),None,label('讲解深度','muted'),self.depth)
-        row(v,label('第'),self.first,label('至'),self.last,label('句'),None,self.retry,self.stop,self.run)
+        self.stop.setToolTip('只停止尚未发出的批量请求，保留当前请求的结果。')
+        self.cancel_all = button('取消当前及后续', self.cancel_current)
+        self.cancel_all.setToolTip('停止逐句和批量讲解，丢弃还未采用的回答。已发请求仍可能计费。')
+        row(v,label('批量讲解','head'),None,self.stop,self.cancel_all,label('讲解深度','muted'),self.depth)
+        row(v,label('第'),self.first,label('至'),self.last,label('句'),None,self.run)
         self.preview_text = label('','muted')
+        self.preview_text.setWordWrap(True)
         v.addWidget(self.preview_text)
         self.bar = QProgressBar()
         self.bar.setFixedHeight(6)
@@ -49,8 +54,25 @@ class NoteDesk(QDialog):
         self.detail = label('','hint')
         self.detail.setWordWrap(True)
         v.addWidget(self.detail)
-        box,v = panel(16,9)
-        root.addWidget(box,1)
+        self.tabs = QTabWidget()
+        root.addWidget(self.tabs, 1)
+        box,v = panel(12,7)
+        self.tabs.addTab(box,'本期任务')
+        self.jobs = QListWidget()
+        self.jobs.setAccessibleName('本期每句的最近一次讲解任务，空格勾选可重试的失败句')
+        self.jobs.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.jobs.setTextElideMode(Qt.ElideRight)
+        self.jobs.setUniformItemSizes(True)
+        self.jobs.setStyleSheet('QListWidget::indicator:unchecked {border:1px solid #8188a5;border-radius:2px}')
+        self.jobs.itemChanged.connect(self.update_retry)
+        self.task_hint = label('', 'muted')
+        self.task_hint.setWordWrap(True)
+        self.retry = button('重试勾选的失败句',lambda:self.begin(True))
+        self.retry.setAutoDefault(False)
+        row(v,self.task_hint,self.retry).setStretch(0,1)
+        v.addWidget(self.jobs,1)
+        box,v = panel(12,7)
+        self.tabs.addTab(box,'讲解历史')
         self.heading = label('','head')
         self.pick = Choice()
         self.pick.setMinimumContentsLength(12)
@@ -72,7 +94,7 @@ class NoteDesk(QDialog):
         self.tip = label('','muted')
         self.tip.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         v.addWidget(self.tip)
-        row(root,label('云端请求可能计费。关闭面板后任务会继续，已发出的请求无法撤回。','hint'),
+        row(root,label('关闭面板后任务继续。已发请求无法撤回，取消或重试仍可能计费。','hint'),
             None,button('返回精听室',self.accept))
         self.reset()
         for field in (w.model,w.url,w.key):
@@ -80,6 +102,12 @@ class NoteDesk(QDialog):
 
     def reset(self):
         self.ticket = None
+        self.running = False
+        self.retry_tickets = {}
+        self.unsent = {}
+        self.cancel_requested = None
+        self.confirming = False
+        self.jobs.clear()
         self.queue = deque()
         self.failed = []
         self.counts = []
@@ -107,7 +135,70 @@ class NoteDesk(QDialog):
         self.refresh()
         if self.ticket:
             self.load_history()
+        self.tabs.setCurrentIndex(int(not self.jobs.count() and bool(self.history)))
         self.exec()
+
+    def checked(self):
+        return {item.data(Qt.UserRole): item.data(Qt.UserRole+1)
+                for item in (self.jobs.item(i) for i in range(self.jobs.count()))
+                if item.checkState() == Qt.Checked}
+
+    def retry_valid(self, selected):
+        return selected and all(self.w.can_retry(i) and self.w.note_jobs[i].ticket == ticket
+                                for i,ticket in selected.items())
+
+    def update_retry(self):
+        count = len(self.checked())
+        self.retry.setEnabled(bool(count and not self.ticket and not self.running))
+        if count:
+            text = f'已勾选 {count} 句。超时后重试可能重复计费。'
+        elif self.jobs.count():
+            text = '每句仅显示最近一次任务。勾选失败句后可重试。'
+        else:
+            text = '本期暂无任务。单句、自动逐句和批量讲解的状态会显示在这里。'
+        self.task_hint.setText(text)
+
+    def show_jobs(self):
+        w = self.w
+        selected = self.checked()
+        rows = {i: (job.state, job.feature, job.line, job.error) for i,job in w.note_jobs.items()}
+        for i,line in self.unsent.items():
+            rows.setdefault(i, ('已取消', '批量', line, '未发送'))
+        for i,line in self.queue:
+            feature = w.note_jobs[i].feature if i in self.retry_tickets and i in w.note_jobs else '批量'
+            rows[i] = ('等待中', feature, line, '')
+        self.running = any(state in ('等待中','请求中') for state, *_ in rows.values())
+        self.cancel_all.setVisible(self.running)
+        current = self.jobs.currentRow()
+        scroll = self.jobs.verticalScrollBar().value()
+        with QSignalBlocker(self.jobs):
+            self.jobs.clear()
+            for i,(state,feature,line,error) in sorted(rows.items()):
+                retryable = state == '失败' and w.can_retry(i)
+                if state == '失败' and not retryable:
+                    error = '内容已变化，请重新核对。'
+                text = '　'.join(x for x in (f'第 {i+1} 句', state, feature, error, ' '.join(line.split())) if x)
+                item = QListWidgetItem(text)
+                item.setData(Qt.UserRole,i)
+                item.setToolTip('<span>' + escape(text) + '</span>')
+                if retryable:
+                    ticket = w.note_jobs[i].ticket
+                    item.setData(Qt.UserRole+1, ticket)
+                    item.setCheckState(Qt.Checked if selected.get(i) == ticket else Qt.Unchecked)
+                else:
+                    item.setFlags(item.flags() & ~Qt.ItemIsUserCheckable)
+                self.jobs.addItem(item)
+            self.jobs.setCurrentRow(current)
+            self.jobs.verticalScrollBar().setValue(scroll)
+        self.update_retry()
+
+    def batch_plan(self):
+        w = self.w
+        jobs, saved, flagged = plan(w, range(self.first.value()-1, self.last.value()))
+        # Starting a new range must not silently resend a failed request.
+        fresh = [(i,line) for i,line in jobs if not (
+                 (old := w.note_jobs.get(i)) and old.state == '失败' and old.line == line)]
+        return fresh, saved, flagged, len(jobs) - len(fresh)
 
     def preview(self):
         w = self.w
@@ -119,14 +210,17 @@ class NoteDesk(QDialog):
         elif a>b:
             msg = '结束句不能早于开始句。'
         else:
-            jobs,saved,flagged = plan(w,range(a-1,b))
+            jobs,saved,flagged,failed = self.batch_plan()
             msg = f'预计请求 {len(jobs)} 次    ·    跳过已讲解 {saved} 句    ·    待核对或空白 {flagged} 句'
-            self.run.setEnabled(bool(jobs) and not self.ticket)
+            if failed:
+                msg += f'    ·    失败 {failed} 句需在「本期任务」勾选'
+            self.run.setEnabled(bool(jobs) and not self.ticket and not self.running)
         self.preview_text.setText(msg)
 
     def begin(self,retry=False):
         w = self.w
-        if self.ticket or not w.lesson_dir or not w.cues or w.streaming or w.analyzing or not w.available():
+        if (self.ticket or self.confirming or (not retry and (not w.lesson_dir or not w.cues))
+                or w.streaming or w.analyzing or w.retired or w.account_page.frozen or not w.available()):
             self.detail.setText('请先打开本地节目并等待分析、通读或其他请求结束。')
             return
         current = w.lines.currentRow()
@@ -138,11 +232,15 @@ class NoteDesk(QDialog):
             if w.book_dirty:
                 self.detail.setText('请检查课程目录权限，保存完成后重试。')
                 return
+        selected = self.checked() if retry else {}
         if retry:
-            indices = [i for i,line in self.failed if i in w.cues and w.rows[i][1]==line]
+            if not self.retry_valid(selected):
+                self.show_jobs()
+                self.detail.setText('请勾选仍可重试的失败句。原文或讲解变动后需重新核对。')
+                return
+            jobs = [(i,w.rows[i][1]) for i in selected]
         else:
-            indices = range(self.first.value()-1,self.last.value())
-        jobs,_,_ = plan(w,indices)
+            jobs = self.batch_plan()[0]
         if not jobs:
             self.detail.setText('没有可请求的台词。已保存、原文变更的失败句不会重试。')
             return
@@ -157,12 +255,37 @@ class NoteDesk(QDialog):
                 or host=='api.deepseek.com' and not cfg[2]):
             self.detail.setText('请在「讲解设置」中检查接口、模型和密钥。')
             return
-        action = '仅重试失败句' if retry else f'第 {self.first.value()} 至 {self.last.value()} 句'
+        action = f'第 {self.first.value()} 至 {self.last.value()} 句'
+        notice = '已保存和待核对的台词将跳过。'
+        if retry:
+            numbers = '、'.join(str(i+1) for i in list(selected)[:12])
+            action = '仅重试勾选的失败句（' + numbers + ('…' if len(selected)>12 else '') + '）'
+            notice = '原请求可能已处理。重试会重复发送，可能重复计费。成功后旧讲解仍留在历史中。'
         question = (f'{action}，以「{self.depth.currentText()}」模式向 {host} 的 {cfg[1]} 发送 {len(jobs)} 次请求？\n\n'
                     '每次发送目标日文、前后各三句、中文参考、相关词条和已有通读摘要。'
-                    '不发送音视频。云端可能按次计费。已保存和待核对的台词将跳过。')
-        if QMessageBox.question(self,'确认批量讲解',question,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+                    '不发送音视频。云端可能按次计费。' + notice)
+        def context():
+            return (w.study_home, w.lesson_dir, w.course, w.lines.currentRow(), w.edit.text(),
+                    self.depth.currentIndex(), self.first.value(), self.last.value())
+        origin = context()
+        self.confirming = True
+        try:
+            confirmed = QMessageBox.question(self,'确认重试' if retry else '确认批量讲解',
+                                              question,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+        finally:
+            self.confirming = False
+        if confirmed != QMessageBox.Yes:
             return
+        if (origin != context()
+                or w.retired or w.account_page.frozen or w.reader.cfg() != cfg or not w.available()
+                or (retry and (self.checked() != selected or not self.retry_valid(selected)))
+                or (not retry and self.batch_plan()[0] != jobs)):
+            self.show_jobs()
+            self.detail.setText('课程、讲解或配置有变化，请重新核对后再确认。')
+            return
+        self.tabs.setCurrentIndex(0)
+        self.retry_tickets = selected
+        self.cancel_requested = None
         self.queue = deque(jobs)
         self.total = len(jobs)
         self.counts = []
@@ -175,26 +298,48 @@ class NoteDesk(QDialog):
         self.ticket = None
         if self.queue and not self.reason:
             i,line = self.queue.popleft()
-            if i not in w.cues or w.rows[i][1]!=line or w.note_for(i) or w.cues[i][-1]:
-                self.reason = '台词已变更，请重新选择范围'
-            else:
-                self.active_index = i
+            self.active_index = i
+            if self.retry_tickets:
+                if w.can_retry(i) and w.note_jobs[i].ticket == self.retry_tickets[i]:
+                    self.ticket = w.ask(i,False,retry=True)
+            elif i in w.cues and w.rows[i][1]==line and not w.note_for(i) and not w.cues[i][-1]:
                 self.ticket = w.ask(i,False,feature='批量')
+            if not self.ticket:
+                self.reason = '台词或讲解已变更，请重新核对'
+        if self.reason:
+            self.drop_queue()
         self.refresh()
         w.status.setText(self.result.text())
 
     def cancel(self,*_):
         if self.ticket:
             self.reason = '已停止后续请求'
+            self.drop_queue()
+            self.show_jobs()
             self.stop.setEnabled(False)
             self.detail.setText('等待当前请求结束，此后不再发送。')
+
+    def drop_queue(self):
+        self.unsent.update(self.queue)
+        self.queue.clear()
+
+    def cancel_current(self):
+        if not self.running:
+            return
+        self.cancel_requested = self.ticket
+        self.w.cancel_notes()
+        if self.ticket:
+            self.reason = '已取消当前及后续讲解'
+        self.refresh()
 
     def record_result(self,i,ticket,ok,tokens,valid):
         if self.ticket!=ticket:
             if self.isVisible():
                 self.refresh()
             return
-        if not valid:
+        if not valid and ticket == self.cancel_requested:
+            self.reason = '已取消当前及后续讲解'
+        elif not valid:
             self.reason = '原文已修改，已丢弃过期结果并停止后续请求'
         elif ok:
             self.counts.append(tokens)
@@ -206,11 +351,11 @@ class NoteDesk(QDialog):
 
     def refresh(self):
         busy = bool(self.ticket)
+        self.show_jobs()
         for widget in (self.first,self.last,self.depth,self.w.depth):
             widget.setEnabled(not busy)
         self.stop.setVisible(busy)
         self.stop.setEnabled(busy and not self.reason)
-        self.retry.setVisible(bool(self.failed) and not busy)
         if busy:
             self.run.setEnabled(False)
             self.preview_text.setText(f'本批已确认 {self.total} 次请求    ·    尚有 {len(self.queue)} 句等待发送')
@@ -220,7 +365,12 @@ class NoteDesk(QDialog):
         self.bar.setRange(0,max(1,self.total))
         self.bar.setValue(done)
         if self.total:
-            title = f'正在讲解第 {self.active_index+1} 句' if busy else ('已停止' if self.reason else '批量讲解完成')
+            if busy and self.ticket == self.cancel_requested:
+                title = '已取消，等待当前请求结束'
+            elif busy:
+                title = f'正在讲解第 {self.active_index+1} 句'
+            else:
+                title = '已停止' if self.reason else '批量讲解完成'
             self.result.setText(f'{title}    {done} / {self.total}    ·    成功 {len(self.counts)}    ·    失败 {len(self.failed)}')
             errors = '、'.join(str(i+1) for i,_ in self.failed[:12])
             if len(self.failed)>12:
@@ -229,7 +379,7 @@ class NoteDesk(QDialog):
                                 '失败句号 '+errors if errors else '') if x))
         else:
             self.result.setText('选择台词范围，确认后开始')
-            self.detail.setText('使用节目中的原始序号。每句完成后自动保存，已有结果可在下方对比。')
+            self.detail.setText('使用节目中的原始序号。每句完成后自动保存，已有版本可在「讲解历史」对比。')
         if not busy or (self.isVisible() and self.active_index==self.target):
             self.load_history()
         else:
@@ -289,5 +439,6 @@ class NoteDesk(QDialog):
             w.note_visibility(w.edit.text())
             w.line_labels(i)
         w.save_book()
+        self.show_jobs()
         self.load_history()
         self.tip.setText('已切换讲解，未发起请求。' if not w.book_dirty else '本地写入失败，将重试保存。')

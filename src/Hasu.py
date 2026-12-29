@@ -9,6 +9,7 @@ import wave,winsound,tempfile
 from PySide6.QtGui import QColor
 from notes355 import prompt_for,token_count
 from coach355 import NoteDesk
+from note_jobs464 import NoteJobs, Request
 from passage import PassageRequest
 from sentences import BoundaryRequest
 from ai_usage362 import failed as usage_failed, successful as usage_successful, UsageStore, track as usage_track
@@ -68,14 +69,14 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.6.3'
+APP_VERSION = '4.6.4'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
 from subtitle_ui import SubtitleTools
 from courses import track
 
-class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
+class Window(NoteJobs,SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
     def __init__(self, study_home=None, *, startup=True):
         super().__init__()
         self.study_home=study_home
@@ -88,12 +89,14 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
             self.status.setText('上次恢复中断，已回退到恢复前的资料。请核对后再继续。')
         self.ai_usage = UsageStore(self.study_home)
         self.rows=[];self.events=queue.Queue();self.tasks=queue.Queue();self.stop=threading.Event()
+        self._note_inflight=threading.Event()
+        self.reset_notes()
         self.desk=NoteDesk(self)
         self.playback_keys = PlaybackKeys(self)
         self.lines.currentRowChanged.connect(self.showrow)
         self.auto.toggled.connect(self.toggle)
         self.timer=QTimer(self);self.timer.timeout.connect(self.tick);self.timer.start(120)
-        self.generation=0;self.requests={};self.serial=0;self.course=0
+        self.requests={};self.serial=0;self.course=0
         threading.Thread(target=self.worker,daemon=True).start()
         self.backup_schedule = BackupSchedule(self)
         if startup:self.account_page.restore_login()
@@ -102,7 +105,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.backup_schedule.check(manual)
 
     def toggle(self,on):
-        if not on:self.generation+=1
+        if not on:self.stop_auto_notes()
         elif QMessageBox.question(self,'确认自动讲解','每个新识别片段将连同前后各三句、可用的语境摘要、字幕参考及相关词条发给当前接口，云端可能逐次收费。继续？',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:self.auto.setChecked(False)
     def emit(self,k,v):self.events.put((k,v))
     def browse(self):
@@ -121,6 +124,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
             self.processing=False
             QMessageBox.warning(self,'字幕时间轴',str(exc))
             return
+        self.reset_notes()
         self.prepare_course(wav,active,origin,clean,opening)
         self.refresh_vocabulary()
         self.timeline = timeline
@@ -170,6 +174,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
             self.desk.cancel()
             self.rows[i][2]=''
             for j in (i,i+1):
+                if j in self.note_jobs:self._cancel_job(self.note_jobs[j])
                 for kind in ('note','candidate'):self.requests.pop((j,kind),None)
                 if j<len(self.rows) and self.rows[j][2]=='等待讲解…':self.rows[j][2]=''
         self.rows[i][1]=line
@@ -267,7 +272,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         if not self.today.restored:
             self.today.activity.tick(leave=True)
             self.today.save()
-        self.desk.cancel()
+        self.cancel_notes()
         self.collection.leave()
         self.queue_timer.stop()
         if self.reader.job:self.reader.job.set()
@@ -279,7 +284,7 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
         self.end_session()
         # Clearing the source can synchronously emit positionChanged(0).
         self.retired=True
-        self.silence();self.player.setSource(QUrl());self.stop.set();self.generation+=1
+        self.silence();self.player.setSource(QUrl());self.stop.set()
         self.shelf.stop_preview()
         self.timer.stop()
         self.today.timer.stop()
@@ -336,17 +341,10 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
             self.correct()
             if self.rows[i][1]!=s:return
         elif i<0 or self.rows[i][1]!=s:self.add('手动',s);i=len(self.rows)-1
+        if self.can_retry(i):
+            self.status.setText('上次讲解失败。请在「批量与历史」勾选要重试的句子。');return
         if self.note_for(i) and QMessageBox.question(self,'重新讲解','已保存本句讲解。重新请求可能产生费用，成功后原版仍可在「批量与历史」中查看。',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         self.ask(i,False)
-    def ask(self,i,auto,feature=None):
-        if self.rows[i][2]=='等待讲解…':return
-        self.rows[i][2]='等待讲解…'
-        if i==self.lines.currentRow():self.notes.setPlainText('等待讲解…')
-        ticket=self.issue(i,'note')
-        self.tasks.put((i,self.generation if auto else None,self.reader.cfg(),self.rows[i][1],
-                        self.rows[i][3],self.context(i),False,ticket,self.depth.currentText(),
-                        feature or ('自动逐句' if auto else '单句')))
-        return ticket
     def worker(self):
         while True:
             task=self.tasks.get()
@@ -375,26 +373,17 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
                 self.tasks.task_done()
                 del task
                 continue
-            i,g,c,s,p,context,proof,ticket,depth,*kind=task
-            feature=kind[0] if kind else ('校对' if proof else '单句')
-            if proof:
-                try:
-                    with usage_track(self.ai_usage,'校对',self.program_label()):
-                        self.emit('candidate',(i,ticket,s,teach(c,s,p,context,True)))
-                except Exception as e:self.emit('status','校对失败，请检查讲解设置 · '+type(e).__name__)
-                self.tasks.task_done();continue
-            ok=False
-            usage=[]
-            if g is not None and g!=self.generation:out='已取消，可手动讲解'
-            else:
-                try:
-                    with usage_track(self.ai_usage,feature,self.program_label()):
-                        out=teach(c,s,p,context,depth=depth,usage=usage)
-                    ok=True
-                except Exception as e:
-                    out='讲解失败，请检查接口、模型名称和密钥，或使用「复制提问词」。\n'+type(e).__name__
-                    if g is not None:self.generation+=1;self.emit('disable',None);g=None
-            self.emit('note',(i,ticket,out,ok,depth,usage[0] if usage else None));self.tasks.task_done()
+            if isinstance(task, Request):
+                try:self.emit('note',task.run(self,teach))
+                finally:self.tasks.task_done()
+                del task
+                continue
+            i,_,c,s,p,context,_,ticket,_=task
+            try:
+                with usage_track(self.ai_usage,'校对',self.program_label()):
+                    self.emit('candidate',(i,ticket,s,teach(c,s,p,context,True)))
+            except Exception as e:self.emit('status','校对失败，请检查讲解设置 · '+type(e).__name__)
+            self.tasks.task_done()
     def tick(self):
         if self.retired:return
         if self.current_page() in ('home','library'):
@@ -468,22 +457,9 @@ class Window(SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidget):
                         if aborted:
                             self.resume_at=(self.info.get('position',0),None)
                             self.media_ready(self.player.mediaStatus())
-            if k=='disable':self.auto.setChecked(False)
-            if k=='note':
-                i,ticket,n,ok,depth,tokens=v
-                if not self.current_request(i,'note',ticket):
-                    self.desk.record_result(i,ticket,ok,tokens,False)
-                    continue
-                if ok:self.keep_note(i,n,depth,tokens)
-                else:
-                    self.status.setText(n)
-                    n=self.note_for(i) or n
-                self.rows[i][2]=n
-                if i==self.lines.currentRow():
-                    self.line_labels(i)
-                    self.explain.setText('重新讲解' if ok or self.note_for(i) else '讲解此句')
-                if i==self.lines.currentRow() and self.edit.text().strip()==self.rows[i][1]:self.notes.setPlainText(n)
-                self.desk.record_result(i,ticket,ok,tokens,True)
+            if k=='note_started' and self.desk.isVisible() and v.current(self):
+                self.desk.refresh()
+            if k=='note':self.finish_note(*v)
     def save(self):
         path=QFileDialog.getSaveFileName(self,'导出笔记','日语精听.txt','文本 (*.txt)')[0]
         if path:

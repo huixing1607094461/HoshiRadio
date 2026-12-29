@@ -175,6 +175,7 @@ class AccountFlow:
         self.expiry_message = self.forget_login(EXPIRED)
         w = self.host
         w.queue_timer.stop()
+        w.cancel_notes()
         if w.playback_full:
             w.toggle_fullscreen()
         for dialog in w.findChildren(QDialog):
