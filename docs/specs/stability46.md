@@ -2,6 +2,14 @@
 
 [返回知识库](../README.md) · [使用说明](../使用说明.md) · [路线图](../roadmap.md#46-备份恢复与长期稳定性)
 
+## 缓存清理预览
+
+`cache462.scan` 识别完整音轨、正式台词和匹配的已完成断点。OCR 断点还要核对当前库下载媒体的身份与参数，非主用的字幕必须与主用内容逐字节一致。`clean` 从当前库重新推导路径，核对选择、文件身份、摘要与占用状态，排除链接、附加流和跨课程引用。仅清理确认项。窗口折叠取消扫描，清理期间阻止换库，备份定时检查避开扫描。与交接后工程大小检查相互独立。
+
+**分工与复用**　逻辑、界面和兼容测试分别参考 [huggingface_hub 0.34.4 缓存计划](https://github.com/huggingface/huggingface_hub/blob/84a92a92c24b7755963ab4195bf2c8b4129c911f/src/huggingface_hub/utils/_cache_manager.py#L417-L492)（Apache-2.0）、[Kdenlive 25.12.0 选择与确认](https://github.com/KDE/kdenlive/blob/1a576d68f76ac68f314cdb2175c410fadf73e875/src/project/dialogs/temporarydata.cpp#L678-L713)（GPL-3.0-only 或 KDE 认可许可）和 [pip 25.3 选择性清理测试](https://github.com/pypa/pip/blob/25.3/tests/functional/test_cache.py#L336-L360)（MIT）。主审复核 [Qt 的列表视图](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/itemviews/qlistview.cpp#L305)，复用现有模块，无新依赖。
+
+**验证**　`test_cache462`、`test_storage_ui462`、`test_protection462` 覆盖硬链接、附加流、旧课、繁忙拦截和独立账号。 实测只勾一项时另一份原样保留，取消不清理。重搜、续学、回听和模拟转写、字幕续跑通过。只在合成学习库执行清理。
+
 ## 旧库恢复与回退
 
 `archive35.preview` 在临时目录验证文件清单、格式和数据，记录当前库、归档身份和目标内容。`restore` 复验后保留快照，在同卷暂存原件，用 `.recover461.json` 记录恢复范围，逐项核对写入。遇到异常立即回退。重启或登录打开新库先执行 `recover`，遇到内容冲突、异常标记或数据库忙时保留现场并拒绝写入。迁移遇到待恢复标记时停止。未识别的临时文件不自动删除。
