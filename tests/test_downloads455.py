@@ -184,11 +184,11 @@ class Window(library.Fixtures):
         self.ready(view)
         self.assertEqual(view.items[0].name, 'ok.mp4')
 
-    def test_long_label_preserves_the_full_name_and_columns_in_both_palettes(self):
+    def test_long_name_and_metadata_remain_accessible_in_both_palettes(self):
         from PySide6.QtCore import Qt
         from appearance450 import Settings
         self.root.mkdir(exist_ok=True)
-        name = '日本語の番組'*11 + '.mp4'
+        name = '日本語の番組🎙️'*8 + '.mp4'
         (self.root/name).write_bytes(b'media')
         view = self.view()
         self.ready(view)
@@ -197,7 +197,7 @@ class Window(library.Fixtures):
         kind, filename, size, modified = row.data(Qt.UserRole)
         self.assertEqual((kind, filename, size), ('视频', name, '5 B'))
         self.assertRegex(modified, r'\d{4}-\d{2}-\d{2}  \d{2}:\d{2}')
-        backgrounds = []
+        backgrounds, icons = [], []
         for mode in ('light', 'dark'):
             self.assertTrue(self.w.appearance.apply(None, Settings(theme=mode)))
             row.setSelected(False)
@@ -206,7 +206,90 @@ class Window(library.Fixtures):
             self.assertGreater(rect.height(), view.list.fontMetrics().height())
             image = view.list.viewport().grab(rect).toImage()
             backgrounds.append(image.pixelColor(2, 2).name())
+            icons.append(row.icon().pixmap(72, 72).toImage())
+            self.assertFalse(icons[-1].isNull())
         self.assertNotEqual(*backgrounds)
+        self.assertNotEqual(*icons)
+
+    def test_grid_reflows_from_one_to_many_columns_without_losing_the_selection(self):
+        from PySide6.QtWidgets import QListWidget
+        self.root.mkdir(exist_ok=True)
+        for i in range(24):
+            ext = '.m4a' if i%2 else '.mp4'
+            (self.root/f'{i} 本日のニュース{ext}').write_bytes(b'no actual media')
+        view = self.view()
+        self.ready(view)
+        grid = view.list
+        self.assertEqual(grid.viewMode(), QListWidget.IconMode)
+        self.assertEqual(grid.movement(), QListWidget.Static)
+        self.assertEqual(grid.resizeMode(), QListWidget.Adjust)
+        self.assertTrue(grid.isWrapping())
+        icons = {item.kind: grid.item(i).icon().pixmap(72, 72).toImage()
+                 for i, item in enumerate(view.items)}
+        self.assertNotEqual(icons['视频'], icons['音频'])
+        grid.setCurrentRow(7)
+        selected = view.items[7].path
+        for width, columns in ((220, 1), (410, 2), (900, 5), (905, 5), (410, 2)):
+            with self.subTest(width=width):
+                grid.setFixedSize(width, 410)
+                self.app.processEvents()
+                boxes = [grid.visualItemRect(grid.item(i)) for i in range(grid.count())]
+                self.assertEqual(sum(b.top() == boxes[0].top() for b in boxes), columns)
+                self.assertEqual(grid.horizontalScrollBar().maximum(), 0)
+                self.assertTrue(all(0 <= b.left() <= b.right() < grid.viewport().width() for b in boxes))
+                self.assertEqual(view.items[grid.currentRow()].path, selected)
+                self.assertTrue(grid.item(7).isSelected())
+        (self.root/'new.mp4').write_bytes(b'new')
+        view.refresh_btn.click()
+        self.ready(view)
+        self.assertEqual(view.items[grid.currentRow()].path, selected)
+
+    def test_keyboard_double_click_and_blank_area_open_only_the_requested_file(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.root.mkdir(exist_ok=True)
+        for i in range(5):
+            (self.root/f'番組 {i}.mp4').write_bytes(b'video')
+        view = self.view()
+        self.ready(view)
+        grid = view.list
+        grid.setFixedSize(570, 440)
+        grid.setFocus()
+        self.app.processEvents()
+        with patch('downloads455.QDesktopServices.openUrl', return_value=True) as launch:
+            QTest.keyClick(grid, Qt.Key_Right)
+            self.assertEqual(grid.currentRow(), 1)
+            QTest.keyClick(grid, Qt.Key_Down)
+            self.assertEqual(grid.currentRow(), 4)
+            launch.assert_not_called()
+            QTest.keyClick(grid, Qt.Key_Return)
+            self.assertEqual(launch.call_count, 1)
+            self.assertEqual(Path(launch.call_args.args[0].toLocalFile()), view.items[4].path)
+            target = grid.visualItemRect(grid.item(2)).center()
+            QTest.mouseClick(grid.viewport(), Qt.LeftButton, pos=target)
+            QTest.mouseDClick(grid.viewport(), Qt.LeftButton, pos=target)
+            self.assertEqual(launch.call_count, 2)
+            self.assertEqual(Path(launch.call_args.args[0].toLocalFile()), view.items[2].path)
+            blank = grid.visualItemRect(grid.item(4)).center()
+            blank.setX(target.x())
+            self.assertIsNone(grid.itemAt(blank))
+            QTest.mouseClick(grid.viewport(), Qt.LeftButton, pos=blank)
+            QTest.mouseDClick(grid.viewport(), Qt.LeftButton, pos=blank)
+            QTest.keyClick(grid, Qt.Key_Return)
+            self.assertEqual(launch.call_count, 2)
+            self.assertFalse(view.open_file.isEnabled())
+
+    def test_elision_preserves_suffix_and_unicode_at_narrow_widths(self):
+        from download_icons456 import _lines
+        font = self.w.font()
+        name = '放送部🎙️特別編👩‍🚀'*8 + '.webm'
+        for width in (1, 16, 52, 100, 132, 160, 191, 225):
+            with self.subTest(width=width):
+                lines = _lines(name, font, width)
+                self.assertLessEqual(len(lines), 2)
+                self.assertNotIn('\ufffd', ''.join(lines))
+                if width >= 100:
+                    self.assertTrue(lines[-1].endswith('.webm'))
 
     def test_single_and_batch_cannot_redirect_downloads_to_the_legacy_directory(self):
         from import_video import SaveDialog

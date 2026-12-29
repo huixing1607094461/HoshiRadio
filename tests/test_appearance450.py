@@ -185,6 +185,32 @@ class Picker(Images):
         self.assertFalse(self.config.exists())
         self.banners()
 
+    def test_theme_tiles_have_one_tab_stop_and_save_keyboard_changes_before_escape(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.start()
+        d = self.dialog()
+        self.assertEqual(list(d.themes), ['light', 'dark', 'system'])
+        self.assertEqual(d.theme, 'system')
+        self.assertNotIn('固定彩羽', d.message.text())
+        for key, expected in ((Qt.Key_Right, 'light'), (Qt.Key_Left, 'system'),
+                              (Qt.Key_Home, 'light'), (Qt.Key_Down, 'dark'),
+                              (Qt.Key_End, 'system'), (Qt.Key_Up, 'dark')):
+            QTest.keyClick(d.themes[d.theme], key)
+            self.assertEqual(self.files.load(self.home).theme, expected)
+            self.assertEqual(d.theme, expected)
+            self.assertIs(self.w.focusWidget(), d.themes[expected])
+            for name, tile in d.themes.items():
+                self.assertEqual(tile.accessibleName(), tile.text())
+                self.assertEqual(tile.isChecked(), name == expected)
+                self.assertEqual(bool(tile.focusPolicy() & Qt.TabFocus), name == expected)
+        with patch('appearance450.save') as save:
+            QTest.keyClick(d.themes['dark'], Qt.Key_Space)
+            save.assert_not_called()
+        QTest.keyClick(d.themes['dark'], Qt.Key_Escape)
+        self.assertIsNone(self.controller.dialog)
+        self.assertTrue(self.dialog().themes['dark'].isChecked())
+
     def test_preview_is_isolated_until_apply_then_restart_and_restore_fixed_art(self):
         files = {p: p.read_bytes() for p in self.photos.iterdir()}
         self.start()
@@ -251,6 +277,13 @@ class Picker(Images):
         self.choose(d, self.home/'missing')
         self.assertFalse(d.apply_btn.isEnabled())
         self.assertNotIn(str(self.home), d.message.text())
+        failed_preview = d.message.text()
+        with patch('appearance450.save', side_effect=OSError(str(self.config))):
+            d.themes['dark'].click()
+        self.assertEqual(d.message.text(), failed_preview)
+        self.assertIn('失败', d.theme_note.text())
+        self.assertTrue(d.themes['system'].isChecked())
+        self.assertFalse(d.apply_btn.isEnabled())
         self.banners('#ff0000')
         self.choose(d, self.photos)
         d.picker.setCurrentIndex(d.picker.findData(self.blue.name))

@@ -85,7 +85,8 @@ class AccountTabs(library.Fixtures):
         self.enterContext(patch('Hasu.HOME', self.home))
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.home / 'fake.dpapi'))
 
-    def test_inline_draft_is_discarded_on_switch_to_my_downloads(self):
+    def test_switch_to_my_downloads_keeps_theme_but_discards_layout_draft(self):
+        from appearance450 import Settings, load
         from PySide6.QtWidgets import QDialog
         write(self.folder / 'course35.json', dict(title='音声', audio=True))
         root = self.home / '下载视频'
@@ -100,11 +101,13 @@ class AccountTabs(library.Fixtures):
         self.assertIs(page.window(), w)
         self.assertNotIsInstance(page, QDialog)
         self.assertTrue(a.isAncestorOf(page))
+        page.compact.click()
         page.themes['dark'].click()
         a.downloads_btn.click()
         self.wait_for(lambda: not a.downloads.busy)
         self.assertIsNone(w.appearance.dialog)
-        self.assertFalse((self.home / 'appearance450.json').exists())
+        self.assertEqual(load(self.home), Settings(theme='dark'))
+        self.assertTrue(w.property('dark'))
         self.assertEqual({r.name for r in a.downloads.items}, {'音声.wav', '节目.mp4'})
         self.assertTrue(a.downloads_btn.isChecked())
         w.switch('home')
@@ -112,6 +115,24 @@ class AccountTabs(library.Fixtures):
         self.assertTrue(a.overview.isVisible() and a.overview_btn.isChecked())
         w.close()
         self.assertTrue(a.downloads.closed)
+
+    def test_pending_picture_cannot_overwrite_new_theme_or_commit_early(self):
+        from appearance450 import Settings, load
+        from test_appearance450 import picture
+        picture(self.home / '彩.png', '#123456')
+        w = self.launch()
+        w.nav['account'].click()
+        w.appearance_btn.click()
+        page = w.appearance.dialog
+        page.request(Settings(folder=str(self.home), name='彩.png'))
+        self.assertTrue(page.loader.busy)
+        page.themes['dark'].click()
+        self.wait_for(lambda: page.slide is not None)
+        self.assertEqual(load(self.home), Settings(theme='dark'))
+        self.assertEqual(page.slide.settings.theme, 'dark')
+        page.apply_btn.click()
+        self.assertIsNone(w.appearance.dialog)
+        self.assertEqual(load(self.home), Settings(folder=str(self.home), name='彩.png', theme='dark'))
 
     def test_system_recolor_keeps_selection_and_does_not_restore_hidden_answers(self):
         from PySide6.QtCore import Qt

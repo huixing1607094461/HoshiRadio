@@ -1,4 +1,5 @@
 """Window-owned banner preferences. Only worker threads decode personal images."""
+from dataclasses import replace
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -6,7 +7,7 @@ from PySide6.QtWidgets import QApplication
 
 import appearance450 as files
 from reading453 import ReadingStyle
-from themes454 import effective
+from themes454 import effective, preset
 from colors455 import WindowColors
 from twilight import Landscape
 
@@ -106,8 +107,24 @@ class Appearance(QObject):
             return
         if self.settings.theme == 'system':
             self._color(effective('system', scheme))
-        elif self.dialog is not None and self.dialog.theme == 'system':
-            self.dialog.preview_theme()
+
+    def set_theme(self, key):
+        """Save only the color mode, even while a different background is loading in the editor."""
+        if (not self._current() or self.host.account_page.frozen or self.host.archiving
+                or self.loader.busy):
+            return False
+        try:
+            settings = preset(self.settings, key)
+            if settings == self.settings:
+                return True
+            files.save(self.home, settings)
+        except (OSError, ValueError):
+            return False
+        self.settings = settings
+        if self.slide is not None:
+            self.slide = replace(self.slide, settings=settings)
+        self._color(effective(key))
+        return True
 
     def _current(self):
         return not self.closed and not self.host.retired and self.home == self.host.study_home

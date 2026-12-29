@@ -163,6 +163,8 @@ class EffectsWindow(local.Images):
         self.assertTrue(all(b.effects == (-22, 45, 12) for b in self.controller.banners))
         d = self.dialog()
         d.themes['dark'].click()
+        settings = replace(settings, theme='dark')
+        self.assertEqual(self.files.load(self.home), settings)
         d.defaults.click()
         self.assertEqual(d.settings, settings)
         d.apply_btn.click()

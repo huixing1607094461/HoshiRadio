@@ -7,13 +7,13 @@ from pathlib import Path
 import tempfile
 import threading
 
-from PySide6.QtCore import Qt, QSize, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QPalette
-from PySide6.QtWidgets import (QFileDialog, QListWidget, QListWidgetItem, QStyle,
-                               QStyledItemDelegate, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
 import appearance450 as local
 from design import button, label, row
+from download_icons456 import MediaGrid
 from profiles365 import DOWNLOADS, MEDIA, PROFILES
 
 
@@ -185,32 +185,6 @@ def _size(n):
         n /= 1024
 
 
-class _MediaRow(QStyledItemDelegate):
-    def sizeHint(self, option, index):
-        return QSize(1, option.fontMetrics.height() + 22)
-
-    def paint(self, painter, option, index):
-        selected = option.state & QStyle.State_Selected
-        hover = option.state & QStyle.State_MouseOver
-        palette, metrics = option.palette, option.fontMetrics
-        kind, name, size, modified = index.data(Qt.UserRole)
-        painter.save()
-        painter.fillRect(option.rect, palette.brush(
-            QPalette.Highlight if selected else QPalette.AlternateBase if hover else QPalette.Base))
-        painter.setPen(palette.color(QPalette.HighlightedText if selected else QPalette.Text))
-        rect = option.rect.adjusted(12, 0, -12, 0)
-        for text, sample in ((modified, '0000-00-00  00:00'), (size, '999.9  MB')):
-            width = metrics.horizontalAdvance(sample) + 16
-            if rect.width() > width+140:
-                painter.drawText(rect, Qt.AlignVCenter | Qt.AlignRight, text)
-                rect.adjust(0, 0, -width, 0)
-        painter.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, kind)
-        rect.adjust(metrics.horizontalAdvance(kind) + 18, 0, 0, 0)
-        painter.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft,
-                         metrics.elidedText(name, Qt.ElideMiddle, rect.width()))
-        painter.restore()
-
-
 class Downloads(QWidget):
     finished = Signal(object, object, str)
 
@@ -228,10 +202,8 @@ class Downloads(QWidget):
         self.open_folder = button('打开文件夹', lambda: self.open())
         self.open_file = button('打开文件', self.open_selected, 'go')
         row(layout, label('下载资源', 'head'), None, self.refresh_btn, self.recover_btn)
-        self.list = QListWidget()
+        self.list = MediaGrid()
         self.list.setAccessibleName('本库下载的音视频')
-        self.list.setItemDelegate(_MediaRow(self.list))
-        self.list.setUniformItemSizes(True)
         self.list.currentRowChanged.connect(self.controls)
         self.list.itemActivated.connect(self.open_selected)
         layout.addWidget(self.list, 1)
@@ -342,11 +314,7 @@ class Downloads(QWidget):
                 modified = datetime.fromtimestamp(item.stamp[3] / 1e9).strftime('%Y-%m-%d  %H:%M')
             except (ValueError, OSError, OverflowError):
                 modified = '—'
-            values = item.kind, item.name, _size(item.size), modified
-            record = QListWidgetItem('    '.join(values))
-            record.setData(Qt.UserRole, values)
-            record.setToolTip(item.name)
-            self.list.addItem(record)
+            self.list.add_file(item.kind, item.name, _size(item.size), modified)
         if items:
             self.list.setCurrentRow(next((i for i, item in enumerate(items) if item.path == selected), 0))
         self.message.setText(msg)

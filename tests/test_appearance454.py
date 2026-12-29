@@ -1,4 +1,4 @@
-"""Theme previews, window-local styling and reset in disposable study libraries."""
+"""Immediate theme changes and independent layout drafts in disposable study libraries."""
 from contextlib import closing
 from dataclasses import asdict, replace
 import json
@@ -107,60 +107,64 @@ class ThemeWindow(local.Images):
         for banner in self.controller.banners:
             self.assertEqual(banner.effects, (expected.brightness, expected.mask, expected.blur))
 
-    def test_each_theme_previews_locally_then_applies_once_to_the_actual_window(self):
+    def test_each_theme_applies_once_and_only_saves_the_selected_color_mode(self):
         from themes454 import THEMES, preset
         self.files.save(self.home, self.rotation)
         self.start()
-        before = self.rotation
+        d = self.themes()
+        d.simple.setChecked(True)
         for key in KEYS[1:] + KEYS[:1]:
             with self.subTest(key=key), patch('appearance450.save', wraps=self.files.save) as save:
-                d = self.themes()
                 d.themes[key].click()
                 self.assertIn(THEMES[key].name, d.themes[key].text())
                 self.assertEqual([k for k, b in d.themes.items() if b.isChecked()], [key])
-                expected = preset(before, key)
-                self.assertEqual(d.settings, expected)
-                self.assertEqual(d.slide.settings, expected)
+                expected = preset(self.rotation, key)
+                self.assertEqual(d.settings, replace(expected, simple=True))
+                self.assertEqual(d.slide.settings, d.settings)
+                self.assertEqual(self.controller.slide.settings, expected)
                 self.assertEqual(d.preview.effects, (expected.brightness, expected.mask, expected.blur))
                 self.assertEqual(d.preview.background.pixelColor(0, 0).name(), '#ff0000')
-                self.check_live(before)
-                save.assert_not_called()
-                d.apply_btn.click()
-                save.assert_called_once_with(self.home, expected)
-                self.assertIsNone(self.controller.dialog)
-                self.assertTrue(self.controller.timer.isActive())
                 self.check_live(expected)
+                d.themes[key].click()
+                save.assert_called_once_with(self.home, expected)
                 self.banners('#ff0000')
-                before = expected
+        d.cancel_btn.click()
+        self.assertIsNone(self.controller.dialog)
+        self.assertTrue(self.controller.timer.isActive())
+        self.check_live(preset(self.rotation, 'light'))
 
-    def test_rapid_preview_cancel_escape_and_close_preserve_custom_values_and_timer(self):
+    def test_cancel_escape_and_close_keep_new_theme_and_resume_existing_timer(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         old = replace(self.rotation, theme='dark')
         self.files.save(self.home, old)
-        original = self.config.read_bytes()
         self.start()
         for action in ('cancel', 'escape', 'close'):
-            with self.subTest(action=action), patch('appearance450.save') as save:
+            with self.subTest(action=action), patch('appearance450.save', wraps=self.files.save) as save:
                 timer = self.controller.timer
                 timer.start(15000)
                 d = self.themes()
                 self.assertFalse(timer.isActive())
+                d.compact.setChecked(False)
                 d.themes['system'].click()
                 d.themes['light'].click()
+                expected = replace(old, theme='light')
+                self.check_live(expected)
+                original = self.config.read_bytes()
+                save.reset_mock()
                 if action == 'cancel':
                     d.cancel_btn.click()
                 elif action == 'escape':
                     QTest.keyClick(d, Qt.Key_Escape)
                 else:
                     d.defaults.click()
-                    self.assertEqual(d.settings, replace(self.default, size=4, mask=45))
+                    self.assertEqual(d.settings, replace(self.default, size=4, mask=45, theme='light'))
                     d.close()
                 save.assert_not_called()
                 self.assertIsNone(self.controller.dialog)
                 self.assertTrue(0 < timer.remainingTime() < 20000)
                 self.assertEqual(self.config.read_bytes(), original)
-                self.check_live(old)
+                self.check_live(expected)
                 self.banners('#ff0000')
 
     def test_save_failure_is_retryable_and_startup_rotation_keeps_manual_adjustments(self):
@@ -170,16 +174,27 @@ class ThemeWindow(local.Images):
         self.start()
         original = self.config.read_bytes()
         d = self.themes()
-        d.themes['dark'].click()
         d.startup.setChecked(True)
-        expected = replace(preset(self.rotation, 'dark'), startup=True)
+        with patch.object(QSaveFile, 'commit', return_value=False):
+            d.themes['dark'].click()
+        self.assertIn('失败', d.theme_note.text())
+        self.assertTrue(d.themes['system'].isChecked() and d.startup.isChecked())
+        self.assertEqual(d.settings, replace(self.rotation, startup=True))
+        self.assertEqual(self.config.read_bytes(), original)
+        self.check_live(self.rotation)
+        d.themes['dark'].click()
+        self.assertNotIn('失败', d.theme_note.text())
+        saved = preset(self.rotation, 'dark')
+        self.check_live(saved)
+        original = self.config.read_bytes()
+        expected = replace(saved, startup=True)
         self.assertEqual(d.settings, expected)
         with patch.object(QSaveFile, 'commit', return_value=False):
             d.apply_btn.click()
         self.assertTrue(d.isVisible() and d.apply_btn.isEnabled())
         self.assertIn('无法应用', d.message.text())
         self.assertEqual(self.config.read_bytes(), original)
-        self.check_live(self.rotation)
+        self.check_live(saved)
         d.apply_btn.click()
         self.check_live(expected)
         self.assertTrue(self.w.close())
@@ -190,13 +205,13 @@ class ThemeWindow(local.Images):
         self.assertTrue(d.themes['dark'].isChecked())
         d.reject()
 
-    def test_full_reset_keeps_original_images_lesson_grades_and_account_preferences(self):
+    def test_layout_reset_keeps_theme_images_lesson_grades_and_account_preferences(self):
         from profiles365 import LoginStore
         import review354
         account = LoginStore(self.home)
         self.assertTrue(account.save_method('phone'))
         old = replace(self.rotation, theme='dark', simple=True, blur=7, brightness=-10, font='serif')
-        restored = replace(self.default, size=4, mask=45, blur=7, brightness=-10, font='serif')
+        restored = replace(self.default, size=4, mask=45, blur=7, brightness=-10, font='serif', theme='dark')
         self.files.save(self.home, old)
         self.start()
         self.w.save_card(self.folder.name, '', 4, 8, 'ご飯を食べた。', '吃过饭了。', '笔记', b'')
@@ -237,17 +252,17 @@ class ThemeWindow(local.Images):
             token = d.loader.task
             d.defaults.click()
             self.assertTrue(token.is_set())
-            self.assertEqual(d.settings, self.default)
+            self.assertEqual(d.settings, preset(self.default, 'dark'))
             d.themes['light'].click()
             d.loader.finished.emit(token, slide)
         self.assertIsNone(d.slide)
         self.assertIsNone(d.preview.background)
-        self.assertFalse(self.config.exists())
+        self.check_live(preset(self.default, 'light'))
         d.apply_btn.click()
         self.check_live(preset(self.default, 'light'))
         self.banners()
 
-    def test_reset_is_local_to_the_current_library_and_window(self):
+    def test_instant_change_and_reset_are_local_to_the_current_library_and_window(self):
         from themes454 import preset, stylesheet
         other = self.home/'profiles365'/('a'*32)
         other.mkdir(parents=True)
@@ -260,12 +275,91 @@ class ThemeWindow(local.Images):
         self.files.save(self.home, preset(self.default, 'light'))
         self.start()
         d = self.themes()
+        d.themes['system'].click()
+        self.check_live(self.default)
         d.defaults.click()
         d.apply_btn.click()
         self.check_live(self.default)
         self.assertEqual(peer.styleSheet(), stylesheet('dark'))
         self.assertEqual(peer.appearance.settings, peer_settings)
         self.assertEqual(self.files.load(other), peer_settings)
+
+    def test_theme_can_be_saved_while_an_existing_background_is_unavailable(self):
+        old = replace(self.rotation, name='missing.png')
+        self.files.save(self.home, old)
+        self.start()
+        d = self.themes()
+        self.assertFalse(d.apply_btn.isEnabled())
+        d.themes['dark'].click()
+        d.cancel_btn.click()
+        expected = replace(old, theme='dark')
+        self.assertEqual(self.files.load(self.home), expected)
+        self.assertTrue(self.w.close())
+        self.start()
+        self.assertTrue(self.controller.failed)
+        self.check_live(expected)
+        self.banners()
+
+    def test_invalid_or_stale_commands_do_not_change_the_library(self):
+        self.start()
+        with patch('appearance450.save') as save:
+            self.assertFalse(self.controller.set_theme('invalid'))
+            with patch.object(self.w, 'archiving', True):
+                self.assertFalse(self.controller.set_theme('dark'))
+            with patch.object(self.w, 'retired', True):
+                self.assertFalse(self.controller.set_theme('light'))
+            self.assertTrue(self.w.close())
+            self.assertFalse(self.controller.set_theme('dark'))
+            save.assert_not_called()
+        self.assertFalse(self.config.exists())
+
+    def test_qt_color_notifications_keep_system_preference_after_restart(self):
+        from PySide6.QtCore import Qt
+        from themes454 import THEMES, effective, is_dark, stylesheet
+        self.files.save(self.home, replace(self.default, theme='light'))
+        self.start()
+        hints = self.app.styleHints()
+        # The Windows plugin can exercise Qt's entire palette update in this
+        # process. Headless plugins and high contrast may only report Unknown.
+        native = self.app.platformName() == 'windows' and hints.colorScheme() != Qt.ColorScheme.Unknown
+
+        def switch(scheme):
+            if native:
+                hints.setColorScheme(scheme)
+                self.assertEqual(hints.colorScheme(), scheme)
+            else:
+                hints.colorSchemeChanged.emit(scheme)
+            self.app.processEvents()
+
+        try:
+            switch(Qt.ColorScheme.Dark)
+            self.check_live(replace(self.default, theme='light'))
+            self.assertTrue(self.controller.set_theme('system'))
+            self.check_live(self.default)
+            saved = self.config.read_bytes()
+            self.assertTrue(self.w.close())
+            self.start()
+            self.check_live(self.default)
+            page = self.themes()
+            page.simple.setChecked(True)
+            changes = []
+            self.controller.changed.connect(changes.append)
+            for scheme in (Qt.ColorScheme.Light, Qt.ColorScheme.Dark, Qt.ColorScheme.Light):
+                switch(scheme)
+                mode = effective('system', scheme)
+                self.assertEqual(self.controller.colors.mode, mode)
+                self.assertEqual(self.w.styleSheet(), stylesheet(mode))
+                self.assertEqual(is_dark(self.w.jp_caption), mode == 'dark')
+                self.assertEqual(self.w.lines.palette().base().color().lightness() < 100, mode == 'dark')
+                self.assertEqual(self.controller.settings.theme, 'system')
+                self.assertTrue(page.themes['system'].isChecked() and page.simple.isChecked())
+                self.assertIn(THEMES[mode].name, page.theme_note.text())
+                self.assertEqual(self.config.read_bytes(), saved)
+            self.assertEqual(changes[-2:], ['dark', 'light'])
+        finally:
+            if native:
+                hints.setColorScheme(Qt.ColorScheme.Unknown)
+                self.app.processEvents()
 
     def test_system_tracks_live_changes_but_manual_modes_and_closed_windows_ignore_them(self):
         from PySide6.QtCore import QObject, Qt, Signal

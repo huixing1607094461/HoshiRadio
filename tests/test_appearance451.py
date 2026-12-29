@@ -171,6 +171,25 @@ class RotationWindow(local.Images):
         self.assertFalse(self.controller.timer.isActive())
         self.banners('#0000ff')
 
+    def test_saving_a_theme_does_not_commit_pending_rotation_or_restart_its_timer(self):
+        c = self.rotate(minutes=1)
+        c.timer.start(10000)
+        d = self.dialog()
+        d.next_btn.click()
+        self.wait_for(lambda: not d.loader.busy)
+        d.interval.setCurrentIndex(d.interval.findData(5))
+        d.startup.click()
+        d.themes['dark'].click()
+        self.assertEqual(d.slide.settings, replace(self.second, theme='dark', minutes=5, startup=True))
+        saved = replace(self.first, theme='dark', minutes=1)
+        self.assertEqual(self.files.load(self.home), saved)
+        self.assertEqual(c.slide.settings, saved)
+        self.assertFalse(c.timer.isActive())
+        d.cancel_btn.click()
+        self.assertTrue(0 < c.timer.remainingTime() < 15000)
+        self.assertEqual(c.settings, saved)
+        self.banners('#ff0000')
+
     def test_real_timeout_does_not_pause_seek_switch_or_replace_the_studio_draft(self):
         c = self.rotate(minutes=1)
         w = self.w
