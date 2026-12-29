@@ -10,6 +10,8 @@
 
 | 边界 | 主要责任 | 改动时一起核对 |
 | --- | --- | --- |
+| [软件更新](../src/update_ui.py) 与 [发布查询](../src/update_service.py) | 从「我的」或启动检查进入，工作线程匿名检查指定仓库的 Releases，下载并核对大小和摘要 | 安装目录的 `.updates` 由各学习库共用，排除在学习备份和发行包外。取消后清理未完成的下载。见[更新规范](specs/updates.md) |
+| [安装交接](../src/update_install.py) 与 [欢迎页](../src/portable_ui.py) | 用户确认后复核文件、保存进度、退出再启动安装器。欢迎页重新判断旧目录并单独确认迁移 | [迁移工具](../scripts/migrate_install.py)先生成独立备份，再向空白库迁移。登录凭据保留在原处，识别资源另行导入 |
 | [整句工具](../src/sentence_ui.py) 与 [整句数据](../src/sentences.py) | 本机建议和独立确认的 AI 范围请求，按台词键与原文重新定位 | 收藏库 ranges361 保存关联、笔记及标难，drills361 记录评分当天的手动难句。见[规范](specs/sentences.md) |
 | [Today](../src/today_ui.py) 与 [Activity](../src/today.py) | 监听播放器状态与阅读操作，按日合并时段，首页读取最近课程和评分历史 | today360.sqlite3 单独保存时段、句键摘要、目标，随学习备份恢复。详见[今日学习](specs/today.md) |
 | [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习、我的。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
