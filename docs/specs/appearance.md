@@ -1,10 +1,31 @@
 # 背景与个性化
 
-[返回知识库](../README.md) · [操作说明](../使用说明.md#456-系统主题与下载图标)
+[返回知识库](../README.md) · [操作说明](../使用说明.md#457-我的菜单与下载预览)
+
+## 我的菜单与下载预览
+
+2026-12-29 在 4.5.7 根据使用反馈收起原先占一行的三个栏目，减少冗余布局开关，让下载的节目可以看图辨认。下文旧版章节保留当时的设计。
+
+- **导航**　[AccountMenu](../../src/account_ui.py) 锚定顶部「我的」。再点、点外部或按 Esc 关闭，鼠标或键盘确认「个人中心」「外观」「我的下载」才切页。在播放或编辑背景时只展开和收起菜单，播放状态和草稿应保持不变。切换栏目后重新展开，当前项有选中提示。
+- **布局**　[外观页](../../src/appearance_ui.py) 保留三档主题和背景、轮播。选主题立即保存，恢复固定彩羽后点「应用」才保存背景。旧设置中的 `compact` 和 `simple` 仅为回退保留，不因启动重写文件。即使两项原先都开，[工作区](../../src/workspace35.py)也用默认间距，[播放条](../../src/studio_layout.py)保留单句循环、逐句停和 A–B。已存的字体、字号和遮罩等参数继续生效。
+- **预览**　[下载网格](../../src/download_icons456.py) 按比例展示画面。[调度器](../../src/download_previews457.py) 在滚动或调整尺寸后优先加载可见项，至多两个后台任务。每个窗口仅在内存缓存，平时最多 128 项，大视口按可见数量临时增至最多 512 项。刷新重试失败文件，切页、关闭或切换学习库时丢弃过期结果。加载中、无图或超限仍有原图标。
+- **文件边界**　核对下载目录、文件身份和读前读后的状态。[解码器](../../src/media_preview457.py) 只向已有 PyAV 提供本地文件流，限制格式并拒绝另开资源。单次读取预算 16 MiB，检查取消和两秒协作截止时间。视频优先取接近前三分之一且不晚于 45 秒的关键帧起点，短片从头开始，最多试 24 帧避开黑场。音频只读文件内标记为附图的 JPEG、PNG、BMP 或 WebP，优先正面封图。没有读取旁边图片或联网补图的功能。
+
+### 4.5.7 复用依据
+
+- 对照 [Qt 6 的菜单事件](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/widgets/qmenu.cpp#L2307-L2316)和[键盘操作](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/widgets/qmenu.cpp#L2919-L2943)（商业许可或 LGPL-3.0-only、GPL-2.0-only、GPL-3.0-only），沿用 PySide6 的 QMenu。参考 [Arke 设置兼容处理](https://github.com/Koimsurai/Arke/blob/00edfa5389300ec144a1b2aa86dfda242087c554/crates/app/src/settings.rs#L1388-L1399)（AGPL-3.0-only，另有 NOTICE），本项目继续保留旧字段，取消对应界面和运行时分支。
+- 对照 [Dolphin 25.08.0 可见项调度](https://github.com/KDE/dolphin/blob/dc91aba463788ee2df4dfd9aaed8425ca0ab7215/src/kitemviews/kfileitemmodelrolesupdater.cpp#L900-L939)（GPL-2.0-or-later）和 [Qt 异步缩图示例](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/examples/qtconcurrent/imagescaling/imagescaling.cpp#L68-L90)（商业许可或 BSD-3-Clause），按现有学习库生命周期取消任务，无需引入文件管理器组件。
+- 复用 [PyAV 19.1.0 文件接口](https://github.com/PyAV-Org/PyAV/blob/91ae9870e771b8c37e5bd101d3b6852cf4dc8283/av/container/core.nim#L458-L505)与[附图标记](https://github.com/PyAV-Org/PyAV/blob/91ae9870e771b8c37e5bd101d3b6852cf4dc8283/av/stream.nim#L14-L26)（BSD-3-Clause）。核对 FFmpeg 9.0 的 [ID3](https://github.com/FFmpeg/FFmpeg/blob/d32b387f2b0a484599d4587d651891f0c63c4238/libavformat/id3v2.c#L1207)、[FLAC](https://github.com/FFmpeg/FFmpeg/blob/d32b387f2b0a484599d4587d651891f0c63c4238/libavformat/flac_picture.c#L172) 和 [MOV](https://github.com/FFmpeg/FFmpeg/blob/d32b387f2b0a484599d4587d651891f0c63c4238/libavformat/mov.c#L252) 封面处理（所查源文件 LGPL-2.1-or-later）。未移植上游代码或新增依赖，打包库的许可仍按[分发清单](../distribution.md)核对。
+
+### 4.5.7 验收
+
+分工覆盖媒体解码、网格绘制与任务调度、布局兼容三部分。主代理负责菜单、集成审查、独立实测和桌面交接。
+
+用 [菜单测试](../../tests/test_account455.py)、[旧设置与全屏测试](../../tests/test_appearance453.py)、[下载页测试](../../tests/test_downloads455.py)和[媒体样本测试](../../tests/test_media_preview457.py)复核上述行为。Windows 临时库中实测鼠标、键盘、主题切换、带封面和无封面音频、黑片头、损坏文件、滚动和刷新。308 项合成目录中 203 个可见项均按预期显示，缩窗后缓存回到 128 项。复测仅有容器时长的视频可跳过黑片头，大窗口可见项超过 128 个时仍能加载。更新播放列表交接测试，在确认菜单不切页后选择个人中心，验证换库停止旧音频。未穷举编解码组合，未实测实体跨屏或调用外部播放器。
 
 ## 系统主题与下载图标
 
-2026-12-29 在 4.5.6 调整主题操作和下载浏览方式。下方 4.5.5 及更早章节保留当时的行为。当前操作见[使用说明](../使用说明.md#456-系统主题与下载图标)。
+2026-12-29 在 4.5.6 调整主题操作和下载浏览方式。此处记录当时行为，当前操作见[使用说明](../使用说明.md#457-我的菜单与下载预览)。
 
 - [主题卡](../../src/theme_tiles456.py)依次显示浅色、深色及左右分色的跟随系统。三张卡共用一个 Tab 停靠点，方向键循环切换，Home 和 End 跳首尾。选中的边框表示偏好，旁边的文字说明实际配色。系统变化只刷新跟随系统的窗口，未知时沿用浅色回退。
 - [主题保存](../../src/appearance.py)只替换当前库已提交设置中的 `theme`，沿用原配置和原子写入。重复选中不写盘，写入失败恢复原选择。主题与背景读取、轮播计时、布局草稿分开，迟到的预览采用最新主题。取消或「重置背景与布局」都保留已存主题。
