@@ -10,6 +10,14 @@
 
 自 `183d1b6` 起，资源脚本导出时一并复制[项目许可](../LICENSE)与[随包素材说明](../notices/HoshiRadio.txt)。表中 53 份声明是此前的测试包记录。已用临时目录验证导出结果，尚未据此重建公开包。
 
+## Windows 联网安装版
+
+2026-12-29 单独核对 4.6.5 Windows x64 测试成品。用户授权发布此下载包。内测 ZIP 仍保留原有分发待办。
+
+- **随 EXE 交付**　自有 C# 启动器、应用 Python 源码、迁移和资源清单、六份公开素材与词典、[两份 OCR](#另行获取的模型)、LICENSE、RoseSI 许可和 notices。项目源码按 MIT 提供，素材及词典见[署名和改动说明](../notices/HoshiRadio.txt)。不含内部 ZIP、Qt 或其他运行库、转写模型、Kim 权重、独立 GPU 包、账号配置和学习资料。
+- **首次联网**　[固定清单](../scripts/runtime.tsv)对应 [Python 3.14.11 嵌入包](https://www.python.org/downloads/release/python-31411/)和 [PyPI](https://pypi.org/) 官方托管的 37 个 wheel。版本与[开发依赖](../src/requirements.txt)一致，省去打包工具及两项独立 NVIDIA 包。文件由本机直接从上游取得，保留各 wheel 自带声明和库，包括 CTranslate2 自带组件。清单只用于校验和安装，不能据此将用户安装后的目录重新分发。Qt 与音视频组件分别参见 [Qt 说明](https://www.qt.io/development/open-source-lgpl-obligations) 和 [FFmpeg 说明](https://ffmpeg.org/legal.html)。
+- **技术选择**　参考 [CPython Windows 布局](https://github.com/python/cpython/blob/v3.14.0/PC/layout/main.py)（PSF）、[installer 0.7.0](https://github.com/pypa/installer/blob/0.7.0/src/installer/_core.py)（MIT）的 wheel 路径处理和 [Squirrel.Windows 2.0.1](https://github.com/Squirrel/Squirrel.Windows/blob/2.0.1/src/Update/Program.cs)（MIT）的用户安装入口。复用系统 .NET Framework、Python 标准库及原有首次使用流程，未复制外部实现或引入更新服务。详见[构建与复验](构建与资源.md#windows-x64-联网安装包)。
+
 ## 源码仓库先核对
 
 | 对象与来源 | 现有许可和分发位置 | 分发要求和核对结果 |
