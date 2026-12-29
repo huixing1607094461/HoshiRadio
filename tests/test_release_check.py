@@ -73,6 +73,13 @@ class ReleaseCheck(unittest.TestCase):
         self.assertTrue(proc.stdout.isascii())
         return proc.stdout.decode('ascii')
 
+    def test_update_preferences_stay_local(self):
+        self.write('README.md', 'fixture')
+        self.commit('README.md')
+        self.write('.updates/settings.json', '{"auto":true}')
+        self.git('add', '--', '.updates/settings.json')
+        self.assertIn('private-path', self.check(1, '--index'))
+
     def test_background_settings_are_private_even_without_images(self):
         self.write('README.md', 'fixture')
         self.commit('README.md')

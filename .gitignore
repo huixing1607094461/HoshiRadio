@@ -4,6 +4,7 @@ __pycache__/
 .env*
 *.log
 .cache/
+.updates/
 .idea/
 .vscode/
 build/

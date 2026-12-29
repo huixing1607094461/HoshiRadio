@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QVBoxLayout
 from design import STYLE, Check, button, label, panel, row
 import migrate_install as migration
 from auth365 import AuthService, AccountError
+from update_service import version_key
 
 WELCOME_DONE = '.hoshi-welcome'
 
@@ -20,6 +21,51 @@ def fresh_install(root):
     # Even a partial library must never be merged with a different installation.
     known = migration.TREES | migration.FILES | {migration.PROFILES}
     return not any(os.path.lexists(root / name) for name in known)
+
+
+def _desktop(root):
+    marker = root / '.desktop-ready'
+    try:
+        return (migration.ordinary(root) and not migration.ordinary(root / 'HoshiRadio.exe')
+                and not migration.ordinary(marker) and marker.stat().st_size == len(root.name)
+                and marker.read_bytes() == root.name.encode('ascii'))
+    except (OSError, migration.Unsafe):
+        return False
+
+
+def previous_install(root, version, hint=None):
+    """Suggest a sibling desktop library only. A hint never authorizes copying."""
+    current = version_key(version)
+    if not current or root.name != version or not root.is_absolute() or root.anchor.startswith(('\\', '//')):
+        return None
+    try:
+        if os.name == 'nt':
+            import ctypes
+            if ctypes.windll.kernel32.GetDriveTypeW(root.anchor) not in (2, 3):
+                return None
+        if not all(migration.ordinary(p) for p in reversed(root.parents)) or not _desktop(root):
+            return None
+        if root.resolve(strict=True) != root or not fresh_install(root):
+            return None
+        # Before 4.6.6 there was no handoff. Never guess between two old libraries.
+        candidates = (Path(hint),) if hint is not None else root.parent.iterdir()
+        selected = None
+        for path in candidates:
+            key = version_key(path.name)
+            if not key or key >= current or path.parent != root.parent:
+                continue
+            if not _desktop(path) or fresh_install(path):
+                continue
+            for name in migration.FILES | migration.TREES | {migration.PROFILES}:
+                entry = path / name
+                if os.path.lexists(entry) and migration.ordinary(entry) != (name not in migration.FILES):
+                    return None
+            if selected or any(os.path.lexists(path / name) for name in (migration.MIGRATING, '.recover461.json')):
+                return None
+            selected = path
+        return selected
+    except (OSError, ValueError, RuntimeError):
+        return None
 
 
 def shortcut(root, desktop, version):
@@ -68,6 +114,7 @@ class Welcome(QDialog):
         super().__init__()
         self.root = root
         self.version = version
+        self.previous = previous_install(root, version, os.environ.get('HOSHIRADIO_UPDATE_FROM'))
         self.setWindowTitle('开始使用 · 絵星☆放送部')
         self.setStyleSheet(STYLE)
         self.resize(540, 360)
@@ -76,6 +123,7 @@ class Welcome(QDialog):
         self.timer.timeout.connect(self.poll)
         self.busy = False
         self.account_note = ''
+        self.update_options = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(14)
@@ -86,22 +134,40 @@ class Welcome(QDialog):
         layout.addWidget(location)
         box, body = panel()
         layout.addWidget(box)
-        body.addWidget(label('已经用过旧版？', 'head'))
+        title = f'从 {self.previous.name} 继续学习' if self.previous else '已经用过旧版？'
+        body.addWidget(label(title, 'head'))
+        if self.previous:
+            source = label(str(self.previous), 'muted')
+            source.setWordWrap(True)
+            body.addWidget(source)
         tips = label('请先退出旧版。可在打开新学习库之前，独立备份并分别复制访客和账号资料。'
                      '不会迁移登录凭据。外部原片保留原路径。', 'muted')
         tips.setWordWrap(True)
         body.addWidget(tips)
-        self.upgrade = button('选择旧版程序目录…', self.choose)
-        body.addWidget(self.upgrade)
+        if self.previous:
+            self.upgrade = button('备份并迁移…', self.use_previous, 'go')
+            self.choices = (self.upgrade, button('选择其他旧版…', self.choose))
+            row(body, *self.choices)
+        else:
+            self.upgrade = button('选择旧版程序目录…', self.choose)
+            self.choices = (self.upgrade,)
+            body.addWidget(self.upgrade)
         self.link = Check('在桌面创建本版本的快捷方式')
         layout.addWidget(self.link)
-        self.message = label('首次使用可直接开始，无需注册。', 'muted')
+        self.message = label('请核对旧版目录。选择备份位置后，还需确认迁移。' if self.previous
+                             else '首次使用可直接开始，无需注册。', 'muted')
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
-        self.next = button('全新开始', self.accept, 'go')
+        self.next = button('全新开始', self.accept, 'ghost' if self.previous else 'go')
         self.quit = button('退出', self.reject, 'ghost')
         row(layout, self.quit, None, self.next)
-        self.next.setDefault(True)
+        (self.upgrade if self.previous else self.next).setDefault(True)
+
+    def use_previous(self):
+        if previous_install(self.root, self.version, self.previous) != self.previous:
+            self.message.setText('无法核实旧版目录，请点「选择其他旧版」重新选择。')
+            return
+        self.prepare(self.previous)
 
     def choose(self):
         chosen = QFileDialog.getExistingDirectory(self, '选择包含旧版 HoshiRadio.exe 的目录',
@@ -112,11 +178,23 @@ class Welcome(QDialog):
         if source == self.root or not (source / 'HoshiRadio.exe').is_file() or fresh_install(source):
             self.message.setText('请选择另一个包含程序和学习资料的旧版文件夹。')
             return
+        self.prepare(source)
+
+    def prepare(self, source):
         location = QFileDialog.getExistingDirectory(self, '选择独立备份的存放位置', str(self.root.parent))
         if not location:
             return
         backup = Path(location) / datetime.now().strftime('放送部-学习资料备份-%Y%m%d-%H%M%S')
         self.account_note = account_warning(source, self.root)
+        self.update_options = None
+        if source == self.previous and previous_install(self.root, self.version, source) == source:
+            from update_ui import load_settings
+            try:
+                options = load_settings(source)
+                if options.get('auto'):
+                    self.update_options = {'auto': True, 'download': options.get('download', False)}
+            except (OSError, ValueError):
+                pass
         question = QMessageBox(self)
         question.setWindowTitle('确认迁移')
         question.setTextFormat(self.message.textFormat())
@@ -124,11 +202,18 @@ class Welcome(QDialog):
                          '备份包含未加密的个人资料，请勿放在共享位置。原目录会保留。'
                          + (self.account_note or '使用账号库需要同一账号服务和重新登录。'))
         question.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+        if self.update_options:
+            action = '自动检查并下载更新' if self.update_options['download'] else '自动检查更新'
+            keep = Check('沿用旧版设置 · ' + action)
+            keep.setChecked(True)
+            question.setCheckBox(keep)
         question.setDefaultButton(QMessageBox.Cancel)
         if question.exec() != QMessageBox.Ok:
             return
+        if self.update_options and not keep.isChecked():
+            self.update_options = None
         self.busy = True
-        for control in (self.next, self.quit, self.link, self.upgrade):
+        for control in (self.next, self.quit, self.link, *self.choices):
             control.setEnabled(False)
         self.message.setText('正在备份、复制并核对资料。完成前请勿打开旧版。')
         self.timer.start(150)
@@ -144,14 +229,27 @@ class Welcome(QDialog):
         self.link.setEnabled(True)
         if error:
             self.message.setText('迁移已停止，旧库保留。' + error)
-            self.upgrade.setEnabled(fresh_install(self.root))
+            for choice in self.choices:
+                choice.setEnabled(fresh_install(self.root))
             return
+        if self.update_options:
+            from update_ui import save_settings
+            try:
+                save_settings(self.root, self.update_options)
+            except (OSError, ValueError):
+                self.account_note += ' 请到「我的 → 软件更新」重新设置自动检查。'
+        self.previous = None
         self.message.setText('学习资料已核对。下一步可从同一旧版目录导入识别资源。' + self.account_note)
         self.next.setText('继续')
         self.next.setEnabled(True)
+        self.next.setDefault(True)
 
     def accept(self):
         if not self.busy and self.next.isEnabled():
+            if self.previous and QMessageBox.question(
+                    self, '要全新开始吗？', '旧版学习资料会保留在原目录。全新开始后，新版将不再显示迁移入口。',
+                    QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
+                return
             super().accept()
 
     def reject(self):

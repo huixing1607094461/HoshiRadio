@@ -15,12 +15,12 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("絵星☆放送部")]
 [assembly: AssemblyProduct("絵星☆放送部")]
-[assembly: AssemblyVersion("4.6.5.0")]
-[assembly: AssemblyFileVersion("4.6.5.0")]
+[assembly: AssemblyVersion("4.6.6.0")]
+[assembly: AssemblyFileVersion("4.6.6.0")]
 
 sealed class Launcher : Form
 {
-    const string VersionName = "4.6.5";
+    const string VersionName = "4.6.6";
     const string Title = "絵星☆放送部  " + VersionName;
     const int MiB = 1024 * 1024;
     static readonly string Base = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "HoshiRadio");

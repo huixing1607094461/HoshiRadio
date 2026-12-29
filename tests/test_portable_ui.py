@@ -51,6 +51,113 @@ class FirstRun(unittest.TestCase):
             self.assertEqual(prompt.call_count, 2)
         self.assertTrue(ui.fresh_install(self.root))
 
+    def desktop(self, version, library=False):
+        path = self.tmp / version
+        path.mkdir()
+        (path / 'HoshiRadio.exe').write_bytes(b'fixture')
+        (path / '.desktop-ready').write_text(version, encoding='ascii')
+        if library:
+            (path / 'lessons').mkdir()
+        return path
+
+    def test_only_recommend_a_unique_older_sibling_or_explicit_handoff(self):
+        root = self.desktop('4.6.10')
+        a = self.desktop('4.6.9.1', True)
+        self.desktop('4.6.10.0', True)
+        self.desktop('4.6.10.1', True)
+        self.desktop('4.6.8')
+        self.assertEqual(ui.previous_install(root, root.name), a)
+        for hint in ('', a.name, self.tmp.parent / a.name, root, self.tmp / '4.6.10.1'):
+            with self.subTest(hint=hint):
+                self.assertIsNone(ui.previous_install(root, root.name, hint))
+        b = self.desktop('4.6.5', True)
+        self.assertIsNone(ui.previous_install(root, root.name))
+        with patch.dict(ui.os.environ, HOSHIRADIO_UPDATE_FROM=str(b)):
+            d = ui.Welcome(root, root.name)
+            self.addCleanup(d.close)
+            self.assertEqual(d.previous, b)
+        (root / 'lessons').mkdir()
+        self.assertIsNone(ui.previous_install(root, root.name, b))
+
+    def test_reject_unmarked_incomplete_or_aliased_desktops(self):
+        root = self.desktop('4.6.6')
+        old = self.desktop('4.6.5', True)
+        for marker in (root / '.desktop-ready', old / '.desktop-ready'):
+            marker.write_bytes(b'4.6.0')
+            self.assertIsNone(ui.previous_install(root, root.name, old))
+            marker.write_text(marker.parent.name, encoding='ascii')
+        for marker in (old / ui.migration.MIGRATING, old / '.recover461.json'):
+            marker.touch()
+            self.assertIsNone(ui.previous_install(root, root.name))
+            marker.unlink()
+        regular = ui.migration.ordinary
+        for blocked in (old, old / 'lessons', old / 'HoshiRadio.exe', old / '.desktop-ready', root.parent):
+            def reject_link(path):
+                if path == blocked:
+                    raise ui.migration.Unsafe('fixture link')
+                return regular(path)
+            with self.subTest(blocked=blocked), patch.object(ui.migration, 'ordinary', side_effect=reject_link):
+                self.assertIsNone(ui.previous_install(root, root.name, old))
+        (root / '.desktop-ready').unlink()
+        with patch.object(Path, 'iterdir', side_effect=AssertionError('portable scan')):
+            self.assertIsNone(ui.previous_install(root, root.name))
+
+    def test_handoff_requires_backup_selection_confirmation_and_a_live_source(self):
+        root = self.desktop('4.6.6')
+        old = self.desktop('4.6.5', True)
+        with patch.dict(ui.os.environ, HOSHIRADIO_UPDATE_FROM=str(old)), \
+                patch.object(ui, 'transfer') as work, \
+                patch.object(ui.QFileDialog, 'getExistingDirectory', side_effect=['', str(self.tmp)]) as pick, \
+                patch.object(QMessageBox, 'exec', return_value=QMessageBox.Cancel) as confirm:
+            d = ui.Welcome(root, root.name)
+            self.addCleanup(d.close)
+            self.assertTrue(d.upgrade.isDefault())
+            self.assertEqual(d.previous, old)
+            pick.assert_not_called()
+            d.upgrade.click()
+            confirm.assert_not_called()
+            d.upgrade.click()
+            confirm.assert_called_once()
+            self.assertIn('独立备份', pick.call_args.args[1])
+            (old / '.desktop-ready').unlink()
+            d.upgrade.click()
+            self.assertIn('无法核实', d.message.text())
+            work.assert_not_called()
+            self.assertTrue(ui.fresh_install(root))
+            with patch.object(QMessageBox, 'question', return_value=QMessageBox.Cancel):
+                d.next.click()
+            self.assertNotEqual(d.result(), QDialog.Accepted)
+
+    def test_handoff_success_uses_the_existing_migration_and_preserves_desktop_choice(self):
+        from update_ui import load_settings, save_settings
+        root = self.desktop('4.6.6')
+        old = self.desktop('4.6.5', True)
+        save_settings(old, {'auto': True, 'download': True, 'checked': 123, 'dismissed': '4.6.6'})
+        with patch.dict(ui.os.environ, HOSHIRADIO_UPDATE_FROM=str(old)), \
+                patch.object(ui.QFileDialog, 'getExistingDirectory', return_value=str(self.tmp)), \
+                patch.object(QMessageBox, 'exec', return_value=QMessageBox.Ok), \
+                patch.object(ui.migration, 'create_backup') as backup, patch.object(ui.migration, 'migrate') as migrate:
+            d = ui.Welcome(root, root.name)
+            self.addCleanup(d.close)
+            d.link.setChecked(True)
+            d.upgrade.click()
+            self.assertTrue(d.busy)
+            self.assertTrue(all(not c.isEnabled() for c in d.choices))
+            deadline = time.monotonic() + 5
+            while d.busy and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(.01)
+            self.assertFalse(d.busy)
+            source, snapshot, target = backup.call_args.args
+            self.assertEqual((source, target, snapshot.parent), (old, root, self.tmp))
+            migrate.assert_called_once_with(snapshot, source, target, apply=True)
+            self.assertEqual(load_settings(root), {'auto': True, 'download': True})
+            self.assertTrue(d.link.isChecked())
+            with patch.object(QMessageBox, 'question') as start_over:
+                d.next.click()
+                start_over.assert_not_called()
+            self.assertEqual(d.result(), QDialog.Accepted)
+
     def test_migration_must_finish_before_continue(self):
         d = ui.Welcome(self.root, '4.0.2')
         d.setAttribute(Qt.WA_DontShowOnScreen)

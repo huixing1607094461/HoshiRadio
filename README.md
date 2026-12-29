@@ -1,7 +1,7 @@
 # 絵星☆放送部
 
 **HoshiRadio · 绘星的日语影音精听工具**  
-Windows x64 · PySide6 · **4.6.5 测试版** · 原名莲听
+Windows x64 · PySide6 · **4.6.6 测试版**
 
 把喜欢的日语生放送回放、广播、综艺和演唱会 MC 变成可以反复听、逐句查、回到原片复习的日语教材。界面和讲解使用简体中文，适合刚学完五十音的学习者。
 
@@ -9,7 +9,7 @@ Windows x64 · PySide6 · **4.6.5 测试版** · 原名莲听
 
 ## 从这里开始
 
-**[下载 4.6.5 Windows x64 联网安装包（约 31 MiB）](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.5/HoshiRadio-4.6.5-Windows-x64.exe)** · [发布说明与校验值](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.5)
+**[下载 4.6.6 Windows x64 联网安装包（约 31 MiB）](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.6/HoshiRadio-4.6.6-Windows-x64.exe)** · [发布说明与校验值](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.6)
 
 | 我想做什么 | 第一步 |
 | --- | --- |
@@ -19,7 +19,9 @@ Windows x64 · PySide6 · **4.6.5 测试版** · 原名莲听
 
 **第一次使用**　请留出至少 2 GiB 空间。首次从 Python 官网和 PyPI 下载约 384 MiB，可暂停续传。欢迎页可勾选桌面快捷方式，再点「全新开始」。访客无需注册。已有日文字幕时，点「暂时跳过」，把本地视频和字幕一起拖进程序，检查预览后点「应用字幕」。
 
-**再次打开**　用同一个 EXE 或桌面快捷方式。程序和学习库保存在 `%LOCALAPPDATA%\HoshiRadio\4.6.5`，请勿删除。没有部署账号服务也可本地学习。程序未签名，请从本仓库下载并核对发布页的 SHA-256。
+**再次打开**　用同一个 EXE 或桌面快捷方式。程序和学习库保存在 `%LOCALAPPDATA%\HoshiRadio\4.6.6`，请勿删除。没有部署账号服务也可本地学习。程序未签名，请从本仓库下载并核对发布页的 SHA-256。
+
+**已有旧版**　4.6.5 及更早版本请先下载上方 EXE。在欢迎页核对旧版，选择「备份并迁移」或手动选择目录。4.6.6 起可在「我的 → 软件更新」检查新版，也可勾选启动时自动检查和后台下载。安装前需要确认，详见[更新与回退](docs/specs/updates.md)。
 
 只有视频时，可从旧版导入转写模型或主动下载约 1.51 GiB 的模型。用 CPU 即可，GPU 和人声分离均可选。跳过后可以从「设置 → 识别资源」重新打开。
 
@@ -111,7 +113,7 @@ B 站下载优先使用原标题。播放器支持单击和拖动定位。要让
 
 ## 后续计划
 
-4.6.5 已完成内部验收。下一阶段计划缩短从原声回听到听写、再练的操作路径，改善日语识别、资源管理和周报。详见[4.7 路线图](docs/roadmap.md#47-日常学习体验与听力质量)。
+4.6.6 增加软件更新与旧版迁移入口。下一阶段计划缩短从原声回听到听写、再练的操作路径，改善日语识别、资源管理和周报。详见[4.7 路线图](docs/roadmap.md#47-日常学习体验与听力质量)。
 
 Windows 体验包仍需核对二进制依赖、模型分发条件和新机器上的首次运行。当前可按下方步骤从源码运行。
 
@@ -138,7 +140,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 源码启动会直接检查识别资源，便携版的欢迎页仅在打包后显示。跳过资源准备后，可按[字幕导入步骤](docs/first-program.md)试用。模型和 GPU 动态库未提交。如需准备完整的开发资源，可用下面的脚本。
 
-**已有莲听 3.4.1 安装目录**，把示例路径换成包含 model 和 assets 的目录。此脚本只复制模型及 GPU 库，已有自定义词库会保留。
+**已有 3.4.1 安装目录**，把示例路径换成包含 model 和 assets 的目录。此脚本只复制模型及 GPU 库，已有自定义词库会保留。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/resources.py --from-dir ..\Hasu34

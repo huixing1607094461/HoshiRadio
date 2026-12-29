@@ -22,6 +22,7 @@ from profiles365 import AVATAR
 from today import cards
 from today_ui import duration
 from twilight import IRIS, Landscape, icon
+from update_ui import UpdatePanel
 
 MAINLAND_NOTICE = '当前仅支持中国大陆手机号（+86）。'
 
@@ -600,6 +601,8 @@ class AccountPage(AccountFlow, QWidget):
         layout.setContentsMargins(0, 2, 0, 0)
         self.downloads = None
         self.overview = QScrollArea()
+        self._anchor = None
+        self.overview.verticalScrollBar().rangeChanged.connect(self._resize_sections)
         layout.addWidget(self.overview)
         self.overview.setWidgetResizable(True)
         view = QWidget()
@@ -669,6 +672,10 @@ class AccountPage(AccountFlow, QWidget):
         self.downloads_btn, self.downloads_box = self._section(layout, '我的资源', 'download', self.toggle_downloads)
         self.backup_btn, self.backup_box = self._section(layout, '备份与恢复', 'archive', self.toggle_backup)
         self.storage_btn, self.storage_box = self._section(layout, '存储管理', 'shelf', self.toggle_storage)
+        self.update_btn, self.update_box = self._section(layout, '软件更新', 'settings', self.toggle_update)
+        self.update_panel = UpdatePanel(self)
+        self.update_btn.insert_panel(self.update_box, self.update_panel)
+        self.update_panel.hide()
         layout.addStretch()
         self.refresh()
 
@@ -685,7 +692,18 @@ class AccountPage(AccountFlow, QWidget):
     def _available(self):
         return not self.host.retired and not self.frozen and self.host.current_page() == 'account'
 
+    def _resize_sections(self, minimum, maximum):
+        # A late media scan may add or remove the grid above the opened section.
+        # Respect scrolling since it was opened, including scrolls to another card.
+        if self._anchor:
+            header, section, previous = self._anchor
+            self._anchor = None
+            if (header.isChecked() and self._available()
+                    and self.overview.verticalScrollBar().value() in (previous, min(previous, maximum))):
+                self._reveal(header, section)
+
     def _reveal(self, header, section):
+        self._anchor = None
         # Wait for the outer scroll area to recompute its range. If the panel
         # is taller than the viewport, keep the toggle and first controls in view.
         def reveal():
@@ -696,6 +714,7 @@ class AccountPage(AccountFlow, QWidget):
             rect = section.geometry()
             bottom = rect.bottom() + 12 - scroll.viewport().height()
             bar.setValue(min(rect.top() - 8, max(bar.value(), bottom)))
+            self._anchor = header, section, bar.value()
         QTimer.singleShot(0, self, reveal)
 
     def toggle_appearance(self, opened):
@@ -768,6 +787,16 @@ class AccountPage(AccountFlow, QWidget):
                 self.storage_panel.collapse()
         self.storage_btn.setChecked(self.storage_panel is not None and not self.storage_panel.isHidden())
 
+    def toggle_update(self, opened):
+        if self._available():
+            if opened:
+                self.update_panel.load()
+                self.update_panel.show()
+                self._reveal(self.update_btn, self.update_box)
+            else:
+                self.update_panel.hide()
+        self.update_btn.setChecked(not self.update_panel.isHidden())
+
     def show_overview(self):
         draft = self.host.appearance.dialog
         if draft is not None:
@@ -781,9 +810,12 @@ class AccountPage(AccountFlow, QWidget):
         if self.storage_panel is not None:
             self.storage_panel.collapse()
         self.storage_btn.setChecked(False)
+        self.update_panel.hide()
+        self.update_btn.setChecked(False)
         self.overview.verticalScrollBar().setValue(0)
 
     def shutdown(self):
+        self.update_panel.shutdown()
         if self.storage_panel is not None:
             self.storage_panel.collapse()
         if self.downloads is not None:
@@ -861,4 +893,6 @@ class AccountPage(AccountFlow, QWidget):
             '重启会联网验证。退出或登录失效后需重新验证。\n\n'
             '课程、笔记、头像、收藏和学习统计仅保存在本机。访客库和账号库分开，退出不会删除资料。'
             '访客资料对本机使用者可见，学习库文件没有加密。共用电脑请使用不同 Windows 用户和安装目录。\n\n'
-            'B 站登录和 AI 服务设置独立，切换放送部账号后仍可使用。发送给讲解服务的内容另行确认。')
+            'B 站登录和 AI 服务设置独立，切换放送部账号后仍可使用。发送给讲解服务的内容另行确认。\n\n'
+            '软件更新默认不联网。手动检查或开启自动检查后会访问 GitHub，下载时还会连接其文件服务。'
+            '更新请求不含学习资料、账号或密钥。本安装的更新设置和下载包由各学习库共用。')

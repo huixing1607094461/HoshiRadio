@@ -69,7 +69,7 @@ from workspace35 import Workspace
 from reading import Reader
 from practice import Practice
 from import_video import VideoImport
-APP_VERSION = '4.6.5'
+APP_VERSION = '4.6.6'
 APP_NAME = '絵星☆放送部'
 WINDOW_TITLE = f'{APP_NAME} {APP_VERSION}  ·  视频精学'
 
@@ -100,6 +100,10 @@ class Window(NoteJobs,SubtitleTools,Workspace,VideoImport,Practice,Studio,QWidge
         threading.Thread(target=self.worker,daemon=True).start()
         self.backup_schedule = BackupSchedule(self)
         if startup:self.account_page.restore_login()
+
+    def install_update(self, release, path):
+        from update_install import install
+        return install(self, HOME, APP_VERSION, release, path)
 
     def run_rolling_backup(self, manual=False):
         self.backup_schedule.check(manual)
@@ -654,6 +658,7 @@ if __name__=='__main__':
         (HOME/'test-result.txt').write_text(result,encoding='utf8')
     else:
         win.show()
+        win.account_page.update_panel.start_auto()
         if win.account_page.restoring:
             win.account_page.resume_bili=True
         else:
