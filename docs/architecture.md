@@ -15,11 +15,12 @@
 | [Workspace.layout35 与 switch](../src/workspace35.py) | 组织首页、节目库、精听室、搜台词、收藏与复习、我的。切页协调暂停、进度及焦点 | [PlaybackKeys.eventFilter](../src/playback_ui.py) 通过 Workspace.current_page 按名称分派快捷键，导航条和页面栈按 sections 同序注册 |
 | [AccountPage](../src/account_ui.py) 与 [AccountFlow](../src/account_flow365.py) | [AuthService](../src/auth365.py) 在后台处理验证码、续期和账号资料。界面接收有效回调，切换前保存进度并重建窗口 | [凭据与本机库](../src/profiles365.py) 按项目与服务端 UID 选择目录。[头像](../src/avatar365.py) 仅保存裁剪副本。B 站和讲解设置独立，详见[账号规范](specs/account365.md) |
 | [Library.refresh](../src/shelf.py) 与 [courses.programs](../src/courses.py) | 扫描课程，按节目归组，保存各学习记录的入口 | [搜台词界面](../src/example_ui.py) 与 [本地检索](../src/examples352.py) 依赖原句及来源，卡片合并不代表合并磁盘数据 |
-| [主题预设与恢复](specs/appearance.md#主题预设与恢复) | [themes454](../src/themes454.py) 按内置表生成配色与选项，[外观控制器](../src/appearance.py) 在写入当前学习库成功后更新窗口 | 预览与主窗隔离，预设保留选图和轮播。恢复全部只重置外观，不改课程、成绩或账号 |
-| [字体与布局](specs/appearance.md#字体与布局) | [ReadingStyle](../src/reading453.py) 应用精听字体，[StudioLayout](../src/studio_layout.py) 移动原有控件，[工作区](../src/workspace35.py) 调整间距 | 独立保存阅读样式、紧凑布局和简洁播放，沿用已有播放对象和快捷键 |
-| [背景可读性](specs/appearance.md#背景可读性) | [Landscape](../src/twilight.py) 仅处理宽幅背景层，[AppearanceDialog](../src/appearance_ui.py) 预览调节 | 背景和文字分层绘制，保留原始图片与媒体。默认值、范围和兼容性由 [Settings](../src/appearance450.py) 管理 |
+| [我的与外观](specs/appearance.md#我的外观与下载) | [AccountPage](../src/account_ui.py) 承载三页，[themes454](../src/themes454.py) 解析配色，[WindowColors](../src/colors455.py) 处理窗口样式，[ReadingBrowser](../src/reading455.py) 更新已显示的富文本 | [Appearance](../src/appearance.py) 保存成功才应用。跟随系统时响应通知，切换配色不恢复已清空的答案 |
+| [我的下载](使用说明.md#查看下载的节目) | [任务](../src/tasks353.py) 和 [下载列表](../src/downloads455.py) 共用当前库的下载目录。[直接听音轨](../src/recording.py) 提取完毕后[另存 WAV](../src/download_audio455.py) | 只展示当前库下载目录第一层的媒体。找回时显式多选复制，保留原件与课程缓存。后台结果随窗口和学习库失效 |
+| [字体与布局](specs/appearance.md#字体与布局) | [ReadingStyle](../src/reading453.py) 应用精听字体，[StudioLayout](../src/studio_layout.py) 移动原有控件，[工作区](../src/workspace35.py) 调整间距 | 固定原有字体和字号，保留紧凑布局和简洁播放，沿用已有播放对象和快捷键 |
+| [背景可读性](specs/appearance.md#背景可读性) | [Landscape](../src/twilight.py) 仅处理宽幅背景层，[AppearancePage](../src/appearance_ui.py) 沿用已有参数 | 背景和文字分层绘制，保留原始图片与媒体。默认值、范围和兼容性由 [Settings](../src/appearance450.py) 管理 |
 | [轮播方式](specs/appearance.md#轮播方式) | [next_slide](../src/appearance450.py) 从单层目录选择下一张，[Appearance](../src/appearance.py) 管理一次性定时器和异步结果 | 启动与定时分开，应用后按学习库记住位置。外观预览暂时停表，不操作播放器和编辑框 |
-| [本地背景与预览](specs/appearance.md#本地背景与预览) | [appearance450](../src/appearance450.py) 校验图片并读写本机设置，[Appearance](../src/appearance.py) 管理窗口和后台任务，[AppearanceDialog](../src/appearance_ui.py) 负责预览 | 复用宽幅 Landscape，取消、切库和退出后忽略过期结果 |
+| [本地背景与预览](specs/appearance.md#本地背景与预览) | [appearance450](../src/appearance450.py) 校验图片并读写本机设置，[Appearance](../src/appearance.py) 管理窗口和后台任务，[AppearancePage](../src/appearance_ui.py) 负责预览 | 复用宽幅 Landscape，取消、切库和退出后忽略过期结果 |
 | [每周回顾与建议](specs/today.md#每周回顾与建议) | [weekly443](../src/weekly443.py) 以周一为起点合并统计，[Weekly](../src/weekly_ui.py) 显示收获、弱项和建议 | 复用单日和整段统计。当前周截止今天，不从手动标难推断日期，切换时取消旧查询 |
 | [常忘词与难句趋势](specs/today.md#常忘词与难句趋势) | [trends442](../src/trends442.py) 读取评分和自评，[Trends](../src/trends_ui.py) 展示七天明细，[StudyStats](../src/stats_ui.py) 控制取消和定位 | 只读当前学习库。核对原卡或原句后再进入全部收藏或单句听懂自评，切页与换日废弃过期查询 |
 | [彩虹热力图](specs/today.md#彩虹热力图) | [heat441](../src/heat441.py) 生成月格和档位，[HeatCalendar](../src/heat_ui.py) 提交选日，[StudyStats](../src/stats_ui.py) 统一刷新 | 一次查询所选月已过去的日期和今天。连续天数可跨月，缺记录不补时长 |

@@ -1,6 +1,25 @@
 # 背景与个性化
 
-[返回知识库](../README.md) · [操作说明](../使用说明.md#450-本地背景与预览)
+[返回知识库](../README.md) · [操作说明](../使用说明.md#455-我的外观与下载)
+
+## 我的外观与下载
+
+2026-12-29 在 4.5.5 按使用反馈减少设置项，集中管理下载。下面 4.5.0 到 4.5.4 各节保留设计沿革。旧顶部入口、独立外观对话框、六套预设和阅读调节项以本节为准。
+
+- [个人中心](../../src/account_ui.py)用互斥按钮切换个人中心、外观和我的下载。[外观页](../../src/appearance_ui.py)在主窗内编辑草稿。打开时暂停轮播，应用成功才保存。取消、Esc、换页或关闭都丢弃草稿和过期加载结果。保存失败时保留可重试的选择。
+- [配色](../../src/themes454.py)限定为 `light`、`dark`、`system`。无配置或读取到旧版六个主题标识时跟随系统，无法判断系统颜色时使用浅色。跟随模式监听 Qt 通知，只改变当前库窗口，不写系统设置。验证切换后精听词块、搜索与复习文字、热力图都能读清，隐藏的答案保持隐藏。
+- [配置](../../src/appearance450.py)保留原格式和已保存的字体、字号、亮度、遮罩与模糊，无旧值则沿用原默认效果。更换背景和「恢复默认外观」也要保留这五项。继续提供选图、轮播、紧凑布局和简洁播放。
+- [我的下载](../../src/downloads455.py)按 `Window.study_home` 隔离访客与账号。沿用 `下载视频` 以兼容课程、收藏和升级路径。单次下载可改文件名，批量任务使用同一目录。列表后台读取目录第一层，排除空文件、链接、暂存片段和子目录。按时间倒序，打开时复核文件身份，工作线程在窗口关闭后丢弃结果。
+- [独立音轨](../../src/download_audio455.py)在在线提取完成后另存课程 WAV，原缓存继续用于精听。打开列表时检查当前库有 `audio=true` 且无本地 `source` 的课程，用文件大小和内容比对去重。课程名变化不会重复复制。只删除下载副本时可再次补齐。识别依据来自旧元数据，缺失或有本地来源的课程不自动补录。
+- 旧偏好只记录一个目录，无法确认该处每个文件是否由本应用下载。仅在「找回旧下载」提供起始位置，由学习者多选，复制到临时文件，完成后再命名，冲突时加编号。原文件和课程路径不动。下载媒体与位置只留本机，不放入学习 ZIP。
+
+### 4.5.5 调研与验证
+
+- 主代理负责整合、复查、回归和交接。直接使用现有 PySide6 对应的 Qt 6.12.1 [QStackedWidget](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/widgets/qstackedwidget.cpp#L20-L43)、[QButtonGroup](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/widgets/qbuttongroup.cpp#L29-L54) 和 [QStyleHints](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/gui/kernel/qstylehints.cpp#L133-L156)。沿用 Qt 商业或 LGPL-3.0 / GPL-2.0 / GPL-3.0 许可选项和[分发审查](../distribution.md)。
+- 界面分工参考 Windows Terminal 1.23.12811.0（MIT）的[设置草稿](https://github.com/microsoft/terminal/blob/96f13a15deed0f2a0e4fc5e8a66847b51c0e78db/src/cascadia/TerminalSettingsEditor/MainPage.cpp#L504-L512)与[预览](https://github.com/microsoft/terminal/blob/96f13a15deed0f2a0e4fc5e8a66847b51c0e78db/src/cascadia/TerminalSettingsEditor/GlobalAppearanceViewModel.cpp#L18-L25)。本项目复用已有轮播控制器，避免引入另一套设置存储。
+- 配色与兼容性分工参考 [Anki 25.02.7](https://github.com/ankitects/anki/blob/98253c81cb3c4d203acec48d6eae6b488bf484d0/qt/aqt/theme.py#L210-L244)（AGPL-3.0-or-later）的三档切换和 [KColorScheme 6.18.0](https://github.com/KDE/kcolorscheme/blob/ba3ccfcd1b049e7b6a078765e5ef76803dde2afb/src/kcolorschememanager.cpp#L155-L166)（LGPL-2.0-or-later）的系统通知逻辑，按库限制刷新范围。
+- 下载分工参考 Chromium 133.0.6943.53（BSD-3-Clause）的[历史记录](https://github.com/chromium/chromium/blob/9a80935019b0925b01cc21d254da203bc3986f04/components/history/core/browser/download_database.cc#L322-L326)与[主动打开](https://github.com/chromium/chromium/blob/9a80935019b0925b01cc21d254da203bc3986f04/chrome/browser/ui/webui/downloads/downloads_dom_handler.cc#L268-L280)，以及 qBittorrent 5.0.4 的[打开本机文件和父目录](https://github.com/qbittorrent/qBittorrent/blob/100ee5dbe0eacfff30147ad1ee666d5c5eb35eb5/src/gui/utils.cpp#L126-L159)（[源码 GPL-2.0+、包 GPL-3.0+](https://github.com/qbittorrent/qBittorrent/blob/100ee5dbe0eacfff30147ad1ee666d5c5eb35eb5/COPYING)）。本库直接列出现存文件，无需新建历史数据库。以上外部应用仅参考交互，未复制源码或新增依赖。
+- [整合测试](../../tests/test_account455.py)覆盖换页、旧音轨、重复刷新及隐藏答案。[下载测试](../../tests/test_downloads455.py)覆盖同名、失败、打开、队列和跨库隔离。[主题测试](../../tests/test_appearance454.py)用模拟系统通知核对响应。曾在深色下复现统计空白日底色过暗，保留热力图原来的文字和底色搭配后复查通过。
 
 ## 本地背景与预览
 
