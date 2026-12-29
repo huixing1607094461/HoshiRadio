@@ -140,7 +140,7 @@ class RotationWindow(local.Images):
         self.assertFalse(self.controller.failed)
         self.banners('#ff0000')
 
-    def test_dialog_pauses_and_cancel_resumes_remaining_time_then_stop_persists(self):
+    def test_appearance_page_pauses_and_cancel_resumes_remaining_time_then_stop_persists(self):
         c = self.rotate(startup=True, minutes=1)
         self.assertTrue(c.timer.isSingleShot() and c.timer.isActive())
         c.timer.start(10000)
@@ -249,7 +249,7 @@ class RotationWindow(local.Images):
                 self.app.processEvents()
         self.assertEqual(len(workers), 1)
 
-    def test_stop_in_dialog_discards_in_flight_rotation_even_if_the_result_was_queued(self):
+    def test_stop_in_page_discards_in_flight_rotation_even_if_the_result_was_queued(self):
         c = self.rotate(minutes=1)
         with self.pending(c) as (token, result):
             c.advance()

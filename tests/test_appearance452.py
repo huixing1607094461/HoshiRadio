@@ -120,47 +120,41 @@ class EffectsWindow(local.Images):
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.home/'fake.dpapi'))
         self.addCleanup(clips.Playlist.check_callbacks, self, self.enterContext(patch('sys.excepthook')))
         self.assertTrue(stripes().save(str(self.red)))
-        self.start()
 
-    def sliders(self, d, brightness, mask, blur):
-        self.assertEqual((d.brightness.value(), d.mask.value(), d.blur.value()), (brightness, mask, blur))
+    def start_effects(self, brightness, mask, blur):
+        saved = replace(self.default, brightness=brightness, mask=mask, blur=blur)
+        self.files.save(self.home, saved)
+        self.start()
+        return saved
 
     def test_live_preview_is_cancelled_without_changing_the_banner_or_source(self):
+        from PySide6.QtWidgets import QSlider
+        self.start()
         source = self.red.read_bytes()
         d = self.dialog()
-        self.assertEqual(d.tabs.currentIndex(), 0)
+        self.assertEqual(d.findChildren(QSlider), [])
         self.choose(d, self.photos)
-        d.tabs.setCurrentIndex(1)
         self.app.processEvents()
         original = d.preview.grab().toImage()
-        for control, low, high in ((d.brightness, -50, 50), (d.mask, 0, 80), (d.blur, 0, 20)):
-            self.assertTrue(control.isVisible() and control.isEnabled() and control.accessibleName())
-            self.assertEqual((control.minimum(), control.maximum()), (low, high))
-            control.setValue(high)
-            self.assertNotEqual(d.preview.grab().toImage(), original)
-            self.banners()
-            control.setValue(0)
-            self.assertEqual(d.preview.grab().toImage(), original)
-        d.mask.setValue(45)
+        d.picker.setCurrentIndex(d.picker.findData(self.blue.name))
+        self.wait_for(lambda: not d.loader.busy)
+        self.assertNotEqual(d.preview.grab().toImage(), original)
+        self.banners()
         d.cancel_btn.click()
         self.assertFalse(self.config.exists())
         self.assertEqual(self.red.read_bytes(), source)
         self.banners()
 
-    def test_switch_to_fixed_art_preserves_effects_until_explicit_reset_and_restart(self):
+    def test_switch_to_fixed_art_and_reset_preserve_legacy_effects_across_restart(self):
+        settings = self.start_effects(-22, 45, 12)
         d = self.dialog()
         self.choose(d, self.photos)
         d.interval.setCurrentIndex(d.interval.findData(5))
-        d.tabs.setCurrentIndex(1)
-        d.brightness.setValue(-22)
-        d.mask.setValue(45)
-        d.blur.setValue(12)
-        d.tabs.setCurrentIndex(0)
+        self.assertEqual(d.preview.effects, (-22, 45, 12))
         d.reset.click()
-        self.sliders(d, -22, 45, 12)
+        self.assertEqual(d.preview.effects, (-22, 45, 12))
         self.assertIsNone(d.preview.background)
         d.apply_btn.click()
-        settings = replace(self.default, brightness=-22, mask=45, blur=12)
         self.assertEqual(self.files.load(self.home), settings)
         self.assertFalse(self.controller.timer.isActive())
         self.assertTrue(self.w.close())
@@ -168,26 +162,21 @@ class EffectsWindow(local.Images):
         self.assertEqual(self.controller.settings, settings)
         self.assertTrue(all(b.effects == (-22, 45, 12) for b in self.controller.banners))
         d = self.dialog()
-        d.tabs.setCurrentIndex(1)
-        self.sliders(d, -22, 45, 12)
-        d.reset_effects.click()
-        self.sliders(d, 0, 0, 0)
+        d.themes['dark'].click()
+        d.defaults.click()
+        self.assertEqual(d.settings, settings)
         d.apply_btn.click()
-        self.assertEqual(self.files.load(self.home), self.default)
-        self.assertTrue(all(b.effects == (0, 0, 0) for b in self.controller.banners))
+        self.assertEqual(self.files.load(self.home), settings)
+        self.assertTrue(all(b.effects == (-22, 45, 12) for b in self.controller.banners))
 
-    def test_preview_timer_and_reset_keep_the_selected_picture_and_schedule_in_sync(self):
+    def test_preview_timer_and_stop_keep_the_selected_picture_and_legacy_effects_in_sync(self):
+        self.start_effects(12, 30, 9)
         d = self.dialog()
         self.choose(d, self.photos)
         d.interval.setCurrentIndex(d.interval.findData(1))
-        d.tabs.setCurrentIndex(1)
-        d.brightness.setValue(12)
-        d.mask.setValue(30)
-        d.blur.setValue(9)
-        d.tabs.setCurrentIndex(0)
         d.next_btn.click()
         self.wait_for(lambda: not d.loader.busy)
-        self.sliders(d, 12, 30, 9)
+        self.assertEqual(d.preview.effects, (12, 30, 9))
         d.apply_btn.click()
         settings = replace(self.second, minutes=1, brightness=12, mask=30, blur=9)
         self.assertEqual(self.files.load(self.home), settings)
@@ -199,26 +188,21 @@ class EffectsWindow(local.Images):
         self.assertEqual(self.files.load(self.home), expected)
         self.assertTrue(all(b.effects == (12, 30, 9) for b in self.controller.banners))
         d = self.dialog()
-        d.tabs.setCurrentIndex(1)
-        d.reset_effects.click()
+        d.stop.click()
         d.apply_btn.click()
-        self.assertEqual(self.files.load(self.home), replace(self.first, minutes=1))
-        self.assertTrue(self.controller.timer.isActive())
+        self.assertEqual(self.files.load(self.home), replace(expected, minutes=0))
+        self.assertFalse(self.controller.timer.isActive())
 
     def apply_stripes(self):
-        d = self.dialog()
-        self.choose(d, self.photos)
-        d.tabs.setCurrentIndex(1)
-        d.brightness.setValue(-50)
-        d.mask.setValue(80)
-        d.blur.setValue(20)
-        d.apply_btn.click()
+        # A rotation applies a prepared slide without navigating away from the tested widget.
+        slide = self.files.load_slide(replace(self.first, brightness=-50, mask=80, blur=20))
+        self.assertTrue(self.controller.apply(slide))
         self.app.processEvents()
-        self.assertIsNone(self.controller.dialog)
         self.assertTrue(all(b.effects == (-50, 80, 20) for b in self.controller.banners))
 
     def test_program_thumbnail_keeps_its_own_original_while_the_header_changes(self):
         from twilight import Landscape
+        self.start()
         self.w.switch('library')
         shelf = self.w.shelf
         self.wait_for(lambda: not shelf.resize_delay.isActive() and shelf.cards.count()
@@ -239,6 +223,7 @@ class EffectsWindow(local.Images):
         from PySide6.QtCore import QRectF, Qt
         from PySide6.QtGui import QImage, QPainter
         from PySide6.QtMultimedia import QVideoFrame
+        self.start()
         w, v = self.w, self.w.video
         w.shelf.continue_top()
         self.wait_for(lambda: w.player.duration() > 0)

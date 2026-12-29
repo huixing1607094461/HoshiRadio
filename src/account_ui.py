@@ -9,7 +9,7 @@ import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QFrame, QLabel, QLineEdit, QMessageBox, QScrollArea,
-                               QSizePolicy, QVBoxLayout, QHBoxLayout, QWidget)
+                               QSizePolicy, QStackedWidget, QVBoxLayout, QHBoxLayout, QWidget)
 
 from account_flow365 import AccountFlow, run_request
 from auth365 import (AccountError, AuthService, Expired, PHONE_DISABLED, PHONE_FORMAT,
@@ -531,7 +531,7 @@ def group(layout, title, symbol):
     return box
 
 
-class AccountPage(AccountFlow, QScrollArea):
+class AccountPage(AccountFlow, QWidget):
     def __init__(self, host, home):
         super().__init__()
         self.host = host
@@ -542,9 +542,30 @@ class AccountPage(AccountFlow, QScrollArea):
         except AccountError as error:
             self.service = None
             self.offline = str(error)
-        self.setWidgetResizable(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 2, 0, 0)
+        layout.setSpacing(4)
+        tabs = QHBoxLayout()
+        tabs.setContentsMargins(16, 0, 16, 0)
+        layout.addLayout(tabs)
+        self.sections = QButtonGroup(self)
+        self.overview_btn = button('个人中心', self.show_overview, 'navTab')
+        self.appearance_btn = button('外观', self.edit_appearance, 'navTab')
+        self.downloads_btn = button('我的下载', self.show_downloads, 'navTab')
+        for tab in (self.overview_btn, self.appearance_btn, self.downloads_btn):
+            tab.setCheckable(True)
+            self.sections.addButton(tab)
+            tabs.addWidget(tab)
+        tabs.addStretch()
+        self.overview_btn.setChecked(True)
+        self.views = QStackedWidget()
+        layout.addWidget(self.views, 1)
+        self.downloads = None
+        self.overview = QScrollArea()
+        self.views.addWidget(self.overview)
+        self.overview.setWidgetResizable(True)
         view = QWidget()
-        self.setWidget(view)
+        self.overview.setWidget(view)
         layout = QVBoxLayout(view)
         layout.setContentsMargins(16, 10, 16, 12)
         layout.setSpacing(16)
@@ -611,6 +632,45 @@ class AccountPage(AccountFlow, QScrollArea):
         layout.addWidget(data)
         layout.addStretch()
         self.refresh()
+
+    def show_overview(self):
+        draft = self.host.appearance.dialog
+        if draft is not None:
+            draft.reject()
+        self.views.setCurrentWidget(self.overview)
+        self.overview_btn.setChecked(True)
+
+    def edit_appearance(self):
+        self.host.appearance.open()
+        if self.host.appearance.dialog is None:
+            # A backup or library handoff may have started since the last click.
+            (self.overview_btn if self.views.currentWidget() is self.overview
+             else self.downloads_btn).setChecked(True)
+
+    def show_appearance(self, page):
+        self.views.addWidget(page)
+        self.views.setCurrentWidget(page)
+        self.appearance_btn.setChecked(True)
+
+    def leave_appearance(self, page):
+        self.views.setCurrentWidget(self.overview)
+        self.views.removeWidget(page)
+        self.overview_btn.setChecked(True)
+
+    def show_downloads(self):
+        if self.host.appearance.dialog is not None:
+            self.host.appearance.dialog.reject()
+        if self.downloads is None:
+            from downloads455 import Downloads
+            self.downloads = Downloads(self.host)
+            self.views.addWidget(self.downloads)
+        self.views.setCurrentWidget(self.downloads)
+        self.downloads_btn.setChecked(True)
+
+    def shutdown(self):
+        if self.downloads is not None:
+            self.downloads.shutdown()
+        super().shutdown()
 
     def refresh(self):
         session = self.session

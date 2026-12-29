@@ -1,4 +1,6 @@
 """Widget styles and reusable navigation."""
+import re
+
 from PySide6.QtCore import Qt, QSize, QPointF
 from PySide6.QtGui import QPainter, QPen, QColor
 from PySide6.QtWidgets import QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox
@@ -87,6 +89,60 @@ QMenu::item:selected {background:#eceaff;color:#5249b7}
 QToolTip {background:#202343;color:white;padding:5px;border:0}
 """
 
+# Color roles shared by the base sheet and the smaller, widget-local sheets.
+# Intentional pairs such as rating chips and the heat map keep their own colors.
+_NIGHT = {
+    '#151826': 'f5f6fb',
+    '#202437': 'fff ffffff f6f6fc f8f8fd f9f9fe f6f6ff f6f6fe',
+    '#272c42': 'eeedfb f1f2fa f2f3fa f0f1f7 eff0f6 fafafd eeeff8 fbfaff fcfcff',
+    '#303650': 'eeeef9 ececf8 f6f5ff fdfcff eeeefd e5e5fb eeeff7 f2f4ff',
+    '#3b4263': 'e0dffc d9d6f7 e9e5ff f0efff',
+    '#494f78': 'cfcbf6 dfe1f0 c9cbe0',
+    '#37335f': 'edeafd eeedfd e9e8ff edecff eceaff',
+    '#434962': 'e3e5f1 e6e7f2 e1e3f0 d6d3f1 dedfee d4e4e5 d6d8e8 e1e2ef ececf6 e4e4f8',
+    '#656c8e': 'c7c1f4 c9c8ef bdc2db c4c6df e2e2ef',
+    '#eef0fc': '232345 3b4164 242445 414763 292949 272845 39395c 413b69',
+    '#d1d5ea': '606784 525977 595f7e 555875 4a5174 515979 666a88 686987 59558c 5046b8',
+    '#bfc4da': '666c89 676b92 9fa4b8 9a9fb4 56717a',
+    '#c7c0ff': '6861c8 544caf 554fad 3d349a 504abf 4940ad 5146bf 332d82 38309a 40369e 5249b7 6655b9 5344c3',
+    '#aaa0ff': '8079df 6962cb 7166d7 847be4 8273ef a09bea',
+    '#6b5bd6': '665bdb 625acf 655bd6',
+    '#81dfd0': '11635d 247567',
+    '#f5a8cf': 'aa4572',
+    '#9cc3ff': '3664b1',
+    '#ffc08d': 'a15c21',
+    '#e6202437': 'eaf9f9ff',
+}
+_COLORS = {'#' + old: new for new, group in _NIGHT.items() for old in group.split()}
+_HEX = re.compile(r'#[0-9a-f]{3,8}\b')
+
+
+def dark_sheet(source):
+    # The heat map and its legend use the same fixed light chips with dark numbers.
+    if 'QWidget#root' in source or 'QDateEdit' in source or 'QTableWidget' in source:
+        source = source.replace('#252945', '#eef0fc')
+    elif 'color:#252945' in source and 'background:#' in source:
+        return source
+    if source.startswith('color:#6259ce'):
+        source = source.replace('#6259ce', '#c7c0ff')
+    source = source.replace('background:white', 'background:#202437')
+    return _HEX.sub(lambda m: _COLORS.get(m[0], m[0]), source)
+
+
+DARK_STYLE = dark_sheet(STYLE) + """
+QWidget#stationNav QPushButton#navTab:hover {background:#383d5b;color:#eef0fc}
+QWidget#stationNav QPushButton#navTab:checked {color:#d6d2ff}
+QTextEdit, QTextBrowser, QAbstractItemView, QDateEdit {background:#202437;color:#eef0fc}
+QLineEdit,QPlainTextEdit,QTextEdit {placeholder-text-color:#b0b5cf}
+QHeaderView::section, QTableCornerButton::section {background:#303650;color:#eef0fc}
+QDialog, QMessageBox, QMainWindow {background:#151826}
+QTabWidget::pane {background:#202437;border:1px solid #434962}
+QTabBar::tab {background:#303650;color:#d1d5ea}
+QTabBar::tab:selected {background:#4942b2;color:white}
+QMenu::item:disabled {color:#a7abc3}
+QScrollBar:horizontal {background:#202437}
+"""
+
 
 def label(text, style=''):
     widget=QLabel(str(text))
@@ -103,6 +159,8 @@ def button(text, fn=None, style='', symbol=None):
         b.clicked.connect(fn)
     if symbol:
         b.setIcon(icon(symbol, 'white' if style=='go' else IRIS if style=='hero' else INK))
+        if style != 'go':
+            b.setProperty('glyph', symbol)
         b.setIconSize(QSize(18,18))
     return b
 
@@ -138,7 +196,7 @@ class Arrows:
         super().paintEvent(event)
         p=QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor('#707594'),1.5,Qt.SolidLine,Qt.RoundCap))
+        p.setPen(QPen(self.palette().buttonText().color(),1.5,Qt.SolidLine,Qt.RoundCap))
         x=self.width()-13
         spin=isinstance(self,(QSpinBox,QDoubleSpinBox))
         for sign in ((-1,1) if spin else (1,)):

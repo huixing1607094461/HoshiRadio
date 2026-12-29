@@ -4,10 +4,11 @@ import sqlite3
 
 from PySide6.QtCore import Qt
 from PySide6.QtMultimedia import QMediaPlayer
-from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QTextBrowser, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QVBoxLayout
 
 from design import Choice, button, label, panel, row
 from example_ui import hit_html, sentence_range, stamp
+from reading455 import ReadingBrowser
 from examples352 import validate
 
 
@@ -37,7 +38,7 @@ class Compare(QDialog):
         columns = QHBoxLayout()
         columns.setSpacing(14)
         layout.addLayout(columns, 1)
-        self.views = QTextBrowser(), QTextBrowser()
+        self.views = ReadingBrowser(), ReadingBrowser()
         self.positions = label('', 'muted'), label('', 'muted')
         self.listen = tuple(button('听原声', lambda _, n=i: self.play(n), 'go') for i in range(2))
         self.enter = tuple(button('进入精听室', lambda _, n=i: self.jump(n)) for i in range(2))

@@ -2,10 +2,12 @@
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import QApplication
 
 import appearance450 as files
 from reading453 import ReadingStyle
-from themes454 import stylesheet
+from themes454 import effective
+from colors455 import WindowColors
 from twilight import Landscape
 
 
@@ -56,6 +58,8 @@ class SlideLoader(QObject):
 
 
 class Appearance(QObject):
+    changed = Signal(str)
+
     def __init__(self, w):
         super().__init__(w)
         self.host, self.home = w, w.study_home
@@ -65,9 +69,10 @@ class Appearance(QObject):
         self.settings = files.load(self.home)
         self.reading = ReadingStyle(w)
         self._layout = None
-        self._theme = 'rainbow'
-        self._apply_layout()
         self.closed = False
+        self.colors = WindowColors(w)
+        self._apply_layout()
+        QApplication.styleHints().colorSchemeChanged.connect(self._system_changed)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setTimerType(Qt.PreciseTimer)
@@ -83,16 +88,26 @@ class Appearance(QObject):
 
     def _apply_layout(self):
         settings = self.settings
-        if settings.theme != self._theme:
-            # Scope the preset to this library's window, never to QApplication.
-            self.host.setStyleSheet(stylesheet(settings.theme))
-            self._theme = settings.theme
         key = settings.font, settings.size, settings.compact, settings.simple
         if key != self._layout:
             self.reading.apply(settings)
             self.host.set_density(settings.compact)
             self.host.simplify_controls(settings.simple)
             self._layout = key
+        self._color(effective(settings.theme))
+
+    def _color(self, mode):
+        if self.colors.mode != mode:
+            self.colors.apply(mode)
+            self.changed.emit(mode)
+
+    def _system_changed(self, scheme):
+        if not self._current():
+            return
+        if self.settings.theme == 'system':
+            self._color(effective('system', scheme))
+        elif self.dialog is not None and self.dialog.theme == 'system':
+            self.dialog.preview_theme()
 
     def _current(self):
         return not self.closed and not self.host.retired and self.home == self.host.study_home
@@ -166,7 +181,7 @@ class Appearance(QObject):
         if (not self._current() or self.host.account_page.frozen or self.host.archiving
                 or self.dialog is not None or not self.host.appearance_btn.isEnabled()):
             return
-        from appearance_ui import AppearanceDialog
+        from appearance_ui import AppearancePage
         # A settings preview owns its own draft. Pause the countdown during edits.
         if self.timer.isActive():
             self.remaining = max(1, self.timer.remainingTime())
@@ -175,18 +190,23 @@ class Appearance(QObject):
         if self.slide is not None and not files.valid(self.slide):
             self.failed = True
             self._render(None)
-        self.dialog = dialog = AppearanceDialog(self.host, self)
+        self.dialog = dialog = AppearancePage(self.host, self)
 
         def finished():
             self.dialog = None
+            self.host.account_page.leave_appearance(dialog)
             dialog.deleteLater()
             self._schedule()
 
         dialog.finished.connect(finished)
-        dialog.open()
+        self.host.account_page.show_appearance(dialog)
 
     def shutdown(self):
+        if self.closed:
+            return
         self.closed = True
+        QApplication.styleHints().colorSchemeChanged.disconnect(self._system_changed)
+        self.colors.shutdown()
         self.timer.stop()
         self.loader.cancel()
         if self.dialog is not None:

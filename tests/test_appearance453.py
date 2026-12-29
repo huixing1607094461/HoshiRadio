@@ -48,9 +48,10 @@ class ReadingWindow(local.Images):
         self.addCleanup(clips.Playlist.check_callbacks, self, self.enterContext(patch('sys.excepthook')))
         library.write(self.folder/'turbo10.json', [[0, 3, 'こんにちは。', False], [4, 10, JP, False]])
         library.write(self.folder/'ocr-0.7.json', ['你好。', ZH])
-        self.start()
 
     def studio(self):
+        self.files.save(self.home, replace(self.default, font='serif', size=4))
+        self.start()
         w = self.w
         w.resize(1280, 800)
         w.shelf.continue_top()
@@ -61,58 +62,49 @@ class ReadingWindow(local.Images):
         self.app.processEvents()
         return w
 
-    def options(self, *, apply=True):
+    def options(self, *, enabled=True, apply=True):
+        previous = self.w.current_page()
         d = self.dialog()
-        d.tabs.setCurrentIndex(2)
-        d.typeface.setCurrentIndex(d.typeface.findData('serif'))
-        d.text_size.setCurrentIndex(d.text_size.findData(4))
-        d.compact.setChecked(True)
-        d.simple.setChecked(True)
+        d.compact.setChecked(enabled)
+        d.simple.setChecked(enabled)
         if apply:
             d.apply_btn.click()
-            self.app.processEvents()
             self.assertIsNone(self.controller.dialog)
+            self.w.switch(previous)
+            self.app.processEvents()
         return d
 
-    def test_draft_samples_cancel_restart_and_reset_only_this_tab(self):
+    def test_layout_cancel_restart_and_restore_preserve_the_existing_font_and_effects(self):
+        saved = replace(self.default, font='serif', size=4, mask=42)
+        self.files.save(self.home, saved)
+        self.start()
         d = self.options(apply=False)
-        self.assertEqual(d.tabs.tabText(2), '字体与布局')
-        self.assertEqual([d.typeface.itemData(i) for i in range(d.typeface.count())],
-                         ['auto', 'gothic', 'serif'])
-        self.assertEqual([d.text_size.itemData(i) for i in range(d.text_size.count())], [0, 2, 4])
-        self.assertTrue(d.sample_jp.text() and d.sample_zh.text())
-        sample = d.sample_jp.font().pixelSize()
-        d.reset_layout.click()
-        self.assertEqual(sample, d.sample_jp.font().pixelSize()+4)
-        self.assertFalse(d.compact.isChecked() or d.simple.isChecked())
-        d.simple.setChecked(True)
+        self.assertFalse(any(hasattr(d, name) for name in ('tabs', 'typeface', 'text_size', 'reset_layout')))
+        self.assertTrue(d.compact.isVisible() and d.simple.isVisible())
         d.cancel_btn.click()
-        self.assertFalse(self.config.exists())
-        self.assertEqual(self.controller.settings, self.default)
-        d = self.options(apply=False)
-        d.mask.setValue(42)
-        d.apply_btn.click()
+        self.assertEqual(self.files.load(self.home), saved)
+        self.assertEqual(self.controller.settings, saved)
+        self.options()
         self.assertTrue(self.w.close())
         self.start()
-        expected = replace(self.default, font='serif', size=4, compact=True, simple=True, mask=42)
-        self.assertEqual(self.controller.settings, expected)
+        self.assertEqual(self.controller.settings, replace(saved, compact=True, simple=True))
         d = self.dialog()
-        d.tabs.setCurrentIndex(2)
-        self.assertEqual((d.typeface.currentData(), d.text_size.currentData()), ('serif', 4))
         self.assertTrue(d.compact.isChecked() and d.simple.isChecked())
-        d.reset_layout.click()
+        d.defaults.click()
+        self.assertFalse(d.compact.isChecked() or d.simple.isChecked())
         d.apply_btn.click()
-        self.assertEqual(self.files.load(self.home), replace(self.default, mask=42))
+        self.assertEqual(self.files.load(self.home), saved)
 
     def test_long_bilingual_text_and_kana_use_the_selected_size_and_keep_the_original(self):
         from PySide6.QtGui import QTextDocument
         from reading453 import family
         w = self.studio()
         readers = w.lines, w.edit, w.jp_caption, w.zh_caption
-        normal = [r.font().pixelSize() for r in readers]
+        sizes = [18, 21, 21, 18]
+        self.assertEqual([r.font().pixelSize() for r in readers], sizes)
         w.subtitle_mode.setCurrentIndex(4)
         self.options()
-        self.assertEqual([r.font().pixelSize() for r in readers], [n+4 for n in normal])
+        self.assertEqual([r.font().pixelSize() for r in readers], sizes)
         self.assertEqual(w.jp_caption.font().family(), family('serif'))
         self.assertEqual(w.zh_caption.font().family(), family('serif', chinese=True))
         self.assertEqual(w.edit.text(), JP)
@@ -131,14 +123,11 @@ class ReadingWindow(local.Images):
             self.assertGreaterEqual(caption.height(), caption.fontMetrics().height())
         w.blind.setChecked(True)
         self.assertFalse(w.jp_caption.text() or w.zh_caption.text())
-        d = self.dialog()
-        d.tabs.setCurrentIndex(2)
-        d.reset_layout.click()
-        d.apply_btn.click()
+        self.options(enabled=False)
         self.assertTrue(w.hidden_answers)
         self.assertFalse(w.jp_caption.text() or w.zh_caption.text())
         w.blind.setChecked(False)
-        self.assertEqual([r.font().pixelSize() for r in readers], normal)
+        self.assertEqual([r.font().pixelSize() for r in readers], sizes)
 
     def test_wrapped_captions_have_room_for_the_last_line_including_readings(self):
         w = self.studio()
@@ -205,11 +194,7 @@ class ReadingWindow(local.Images):
                 self.assertTrue(w.pause_each.isChecked())
             finally:
                 menu.close()
-            d = self.dialog()
-            d.tabs.setCurrentIndex(2)
-            d.reset_layout.click()
-            d.apply_btn.click()
-            self.app.processEvents()
+            self.options(enabled=False)
             self.assertEqual(nav.contentsMargins(), margins)
             self.assertTrue(all(control.isVisible() for control in widgets))
             self.assertEqual((w.player.source(), w.player.position(), w.lines.currentRow()), before)
@@ -273,7 +258,7 @@ class ReadingWindow(local.Images):
             self.assertEqual((w.lines.currentRow(), w.player.position()), (1, 5600))
             self.check_strip()
 
-    def test_space_replay_step_and_volume_work_but_editor_and_dialog_keep_their_keys(self):
+    def test_space_replay_step_and_volume_work_but_editor_and_appearance_page_keep_their_keys(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         w = self.studio()
@@ -300,7 +285,6 @@ class ReadingWindow(local.Images):
         self.assertEqual((w.edit.cursorPosition(), w.lines.currentRow()), (3, 0))
         self.assertFalse(w.player.isPlaying())
         d = self.dialog()
-        d.tabs.setCurrentIndex(2)
         d.compact.setFocus()
         QTest.keyClick(d.compact, Qt.Key_Space)
         QTest.keyClick(d.compact, Qt.Key_R)

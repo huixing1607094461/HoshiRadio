@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QSizePolicy, QStyle, QWidget
 
 from twilight import Landscape, icon, IRIS
+from themes454 import is_dark
 
 
 def motion_enabled():
@@ -62,16 +63,17 @@ class Navigation(QWidget):
         self.place(self.tabs[self.index].geometry())
 
     def paintEvent(self, event):
+        dark = is_dark(self)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor('#eff0fa'))
+        p.setBrush(QColor('#181c2c' if dark else '#eff0fa'))
         p.drawRoundedRect(QRectF(self.rect()), 14, 14)
         rect = QRectF(self.marker or self.tabs[self.index].geometry())
         p.setBrush(QColor('#1c353381'))
         p.drawRoundedRect(rect.translated(0, 1.6), 11, 11)
-        p.setBrush(QColor('white'))
-        p.setPen(QPen(QColor('#e0dff6'), 1))
+        p.setBrush(QColor('#363b58' if dark else 'white'))
+        p.setPen(QPen(QColor('#50567a' if dark else '#e0dff6'), 1))
         p.drawRoundedRect(rect, 11, 11)
         p.end()
 

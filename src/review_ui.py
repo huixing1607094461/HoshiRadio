@@ -12,10 +12,12 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
-                               QStackedWidget, QListWidget, QTextBrowser, QSizePolicy,
+                               QStackedWidget, QListWidget, QSizePolicy,
                                QMessageBox, QApplication, QComboBox, QProgressBar,
                                QDialog, QDialogButtonBox, QFormLayout, QInputDialog)
 from design import panel, label, button, row, Choice, Check, Percent
+from reading455 import ReadingBrowser
+from themes454 import is_dark
 from twilight import Landscape, icon, IRIS
 from examples352 import STATES, learning_state, lines
 from word_forms import forms
@@ -36,13 +38,14 @@ class Week(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         width = self.width()/7
         peak = max(1, max(self.values))
+        dark = is_dark(self)
         for i, n in enumerate(self.values):
             x = width*i
             h = 4+37*n/peak
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor('#efeffa' if not n else IRIS if i==6 else '#b2acef'))
+            p.setBrush(QColor(('#363b58' if dark else '#efeffa') if not n else IRIS if i==6 else '#b2acef'))
             p.drawRoundedRect(QRectF(x+width/2-6,60-h,12,h),4,4)
-            p.setPen(QColor('#777898'))
+            p.setPen(QColor('#c6cbe0' if dark else '#777898'))
             day = date.today()-timedelta(days=6-i)
             p.drawText(QRectF(x,63,width,18),Qt.AlignCenter,'今' if i==6 else '一二三四五六日'[day.weekday()])
             if n:
@@ -201,7 +204,7 @@ class ReviewPage(QWidget):
         self.next_round = button('下一轮',lambda:self.change_round(next_round=True),'go')
         self.next_round.hide()
         row(study,self.round_counts,None,self.round_settings,self.next_round,gap=6)
-        self.prompt = QTextBrowser()
+        self.prompt = ReadingBrowser()
         self.prompt.setStyleSheet('QTextBrowser{background:transparent;border:none}')
         self.prompt.setMinimumHeight(56)
         self.prompt.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
@@ -262,7 +265,7 @@ class ReviewPage(QWidget):
         self.random_example = button('随机换例',self.choose_random,'ghost')
         self.random_example.setToolTip('换到另一个匹配的收藏例句，不改变复习进度')
         row(v,self.occurrence,self.random_example).setStretch(0,1)
-        self.answer = QTextBrowser()
+        self.answer = ReadingBrowser()
         self.answer.setStyleSheet('QTextBrowser{background:white;border:none;padding:0}')
         self.answer.setOpenLinks(False)
         self.answer.anchorClicked.connect(self.open_line)

@@ -70,8 +70,6 @@ class Workspace(StudioLayout):
         self.preferences=button('',self.options_dialog,'icon','settings')
         self.preferences.setToolTip('导入选项与讲解设置')
         self.preferences.setAccessibleName(self.preferences.toolTip())
-        self.appearance_btn=button('外观',lambda:self.appearance.open(),'ghost')
-        self.appearance_btn.setToolTip('背景轮播、可读性、字体与布局')
         self.tools=button('',self.file_menu,'icon','archive')
         self.tools.setToolTip('学习备份与导出')
         self.tools.setAccessibleName(self.tools.toolTip())
@@ -89,7 +87,6 @@ class Workspace(StudioLayout):
         header.addWidget(self.navigation)
         utilities=QHBoxLayout()
         utilities.addStretch()
-        utilities.addWidget(self.appearance_btn)
         utilities.addWidget(self.tools)
         utilities.addWidget(self.preferences)
         header.addLayout(utilities,1)
@@ -139,6 +136,7 @@ class Workspace(StudioLayout):
         from today_ui import Today
         self.today=Today(self,self.study_home)
         self.account_page=AccountPage(self,HOME)
+        self.appearance_btn=self.account_page.appearance_btn
         views=dict(home=self.today,library=self.shelf,studio=studio,
                    search=self.shelf.search_page,review=self.collection,account=self.account_page)
         for name in self.sections:
@@ -165,6 +163,7 @@ class Workspace(StudioLayout):
         self.pulse.start(4000)
         from appearance import Appearance
         self.appearance=Appearance(self)
+        self.appearance.changed.connect(self.refresh_colors)
         self.switch('home')
         if self.teaching.failed_read:
             self.status.setText('旧讲解设置暂时无法读取，请检查当前 Windows 用户。')
@@ -349,6 +348,8 @@ class Workspace(StudioLayout):
                 self.nav['review'].setChecked(False)
                 self.status.setText('收藏暂时无法打开，请检查收藏库与目录权限')
                 return
+        if self.current_page() == 'account' and page != 'account':
+            self.account_page.show_overview()
         index=list(self.sections).index(page)
         self.pages.setCurrentIndex(index)
         for toggle in (self.show_left,self.show_right):
@@ -356,7 +357,7 @@ class Workspace(StudioLayout):
         self.navigation.select(index)
         for j,b in self.nav.items():
             b.setChecked(j==page)
-            b.setIcon(icon(self.sections[j][1],IRIS if j==page else INK))
+        self.navigation_icons()
         if page=='review':
             self.collection.setFocus()
         elif page=='account':
@@ -370,6 +371,23 @@ class Workspace(StudioLayout):
             self.sentences.reload()
             self.blind_explanation()
             self.lines.setFocus()
+
+    def navigation_icons(self):
+        from themes454 import is_dark
+        colors = ('#d6d2ff', '#c7cbe0') if is_dark(self) else (IRIS, INK)
+        for name, tab in self.nav.items():
+            tab.setIcon(icon(self.sections[name][1], colors[0 if tab.isChecked() else 1]))
+
+    def refresh_colors(self):
+        from reading455 import ReadingBrowser
+        self.navigation_icons()
+        self.navigation.update()
+        self.words.update()
+        if self.jp_caption.text():
+            self.captions()
+        self.shelf.hits.viewport().update()
+        for browser in self.findChildren(ReadingBrowser):
+            browser.refresh_colors()
 
     def import_source(self):
         if self.source.text().strip():

@@ -2,11 +2,11 @@
 import threading,queue
 from bili_session import BiliAccount
 from pathlib import Path
-from PySide6.QtCore import QUrl,QTimer
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QPushButton,QLabel,
-                               QLineEdit,QFileDialog,QComboBox,QMessageBox)
-from design import Choice
+                               QLineEdit,QInputDialog,QMessageBox)
+from design import Choice, label
+from downloads455 import directory, open_local, video_name
 from media_title import candidate
 from recording import HOME,run,public_url
 from download import parse_link,BILI,list_qualities,TIERS
@@ -22,20 +22,17 @@ class SaveDialog(QDialog):
         self.setWindowTitle('下载视频到本地')
         self.setMinimumWidth(590)
         box=QVBoxLayout(self);box.setSpacing(12);box.setContentsMargins(20,18,20,18)
-        title=QLabel('保存完整视频  ·  MP4')
-        title.setStyleSheet('font-size:15pt;font-weight:bold;color:#11635d')
-        box.addWidget(title)
-        box.addWidget(QLabel('保存位置'))
+        box.addWidget(label('保存完整视频  ·  MP4','title'))
+        box.addWidget(label('本库下载目录  ·  完成后可在「我的」查看'))
         line=QHBoxLayout();box.addLayout(line)
         self.path=QLineEdit(str(path));self.path.setReadOnly(True)
         self.path.setToolTip(str(path));line.addWidget(self.path,1)
-        change=QPushButton('更改位置…');change.clicked.connect(self.choose);line.addWidget(change)
+        change=QPushButton('更改文件名…');change.clicked.connect(self.choose);line.addWidget(change)
         self.setup_quality(box,path,url)
         self.mode=Choice()
         self.mode.addItems(['下载后进行视频精学','下载后仅分析音频','仅下载，稍后学习'])
         box.addWidget(self.mode)
-        self.hint=QLabel();self.hint.setWordWrap(True);self.hint.setMinimumHeight(48)
-        self.hint.setStyleSheet('background:#e1f2ef;padding:10px;color:#145e57;border-radius:6px')
+        self.hint=label('', 'muted');self.hint.setWordWrap(True);self.hint.setMinimumHeight(48)
         box.addWidget(self.hint)
         tip='请仅保存有权下载的内容。'
         if self.is_bili:
@@ -66,9 +63,8 @@ class SaveDialog(QDialog):
         bar.addWidget(self.quality,1)
         self.detect=QPushButton('读取画质')
         self.detect.clicked.connect(self.scan);bar.addWidget(self.detect)
-        self.info=QLabel('下载时自动使用视频标题。点「读取画质」预览文件名和档位，手动指定的名称优先。')
+        self.info=label('下载时自动使用视频标题。点「读取画质」预览文件名和档位，手动指定的名称优先。','muted')
         self.info.setWordWrap(True)
-        self.info.setStyleSheet('color:#11635d')
         box.addWidget(self.info)
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll)
         self.quality.currentIndexChanged.connect(self.suggest_name)
@@ -124,28 +120,27 @@ class SaveDialog(QDialog):
               '仅保存带声音的 MP4，不启动识别，也不替换当前课程。'][self.mode.currentIndex()]
         self.hint.setText(desc)
         self.go.setEnabled(not self.checking and self.quality.currentData() is not None)
-        exists=Path(self.path.text()).exists()
-        self.go.setText(('打开所在目录' if self.mode.currentIndex()==SAVE else '使用已有文件') if exists else '开始下载')
-        if exists:
-            self.hint.setText('同名文件已存在。使用已有文件不会重新下载或更改画质，请核对或另取文件名。\n'+desc)
-            if self.is_bili:
-                self.go.setEnabled(False)
-                self.hint.setText('该路径已有视频。请点「更改位置」另存，或从主窗口打开已有文件。')
+        self.go.setText('开始下载')
+        if Path(self.path.text()).exists():
+            self.go.setEnabled(False)
+            self.hint.setText('同名文件已存在。请点「更改文件名」另存，或从主窗口打开已有文件。')
     def choose(self):
-        path,_=QFileDialog.getSaveFileName(self,'保存视频',self.path.text(),'MP4 视频 (*.mp4)',options=QFileDialog.DontConfirmOverwrite)
-        if path:
-            if not path.lower().endswith('.mp4'):path+='.mp4'
-            self.custom_path=True
-            self.path.setText(path);self.path.setToolTip(path);self.refresh()
+        name,ok=QInputDialog.getText(self,'更改文件名','文件名（自动添加 .mp4）',text=Path(self.path.text()).stem)
+        if not ok:return
+        try:path=self.base_path.with_name(video_name(name))
+        except ValueError:
+            self.hint.setText('请输入有效的文件名，不要包含目录。原文件名已保留。')
+            return
+        self.custom_path=True
+        self.path.setText(str(path));self.path.setToolTip(str(path));self.refresh()
 
 class VideoImport(TaskCenter,BiliAccount):
     def init_download(self,btn):
         self.init_account(btn)
         self.downloading=False;self.close_after=False
-        self.location=self.study_home/'下载视频'
         self.init_tasks(self.study_home)
         self.save_video=btn('下载视频…',self.choose_download)
-        self.save_video.setToolTip('粘贴 B 站链接或 MP4 直链后点击，选择保存位置与处理方式')
+        self.save_video.setToolTip('粘贴 B 站链接或 MP4 直链，选择文件名与处理方式')
         self.open_download=btn('下载目录',self.open_location)
         self.local_btn=btn('选本地文件',self.browse)
         self.example_btn=btn('准备莲 #28',self.example)
@@ -155,9 +150,7 @@ class VideoImport(TaskCenter,BiliAccount):
         except ValueError:self.start.setText('导入节目');return
         self.start.setText('直接听音轨' if urlsplit(url).hostname in BILI else '下载并导入')
     def open_location(self):
-        try:self.location.mkdir(exist_ok=True,parents=True)
-        except OSError:self.status.setText('下载目录不可用，请重新选择保存位置');return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.location)))
+        if not open_local(self.study_home):self.status.setText('无法打开本库下载目录，请检查权限。')
     def available(self):
         if self.reader.job:
             self.status.setText('请先等待通读完成，或在精听室取消通读');return False
@@ -178,21 +171,19 @@ class VideoImport(TaskCenter,BiliAccount):
         try:url,name=parse_link(self.source.text())
         except ValueError as exc:
             self.status.setText(str(exc));self.source.setFocus();return
-        dialog=SaveDialog(self,self.location/name,url)
+        try:root=directory(self.study_home,create=True)
+        except (OSError,ValueError):self.status.setText('本库下载目录不可用，请检查权限。');return
+        dialog=SaveDialog(self,root/name,url)
         if dialog.exec()!=QDialog.Accepted:return
         dest=Path(dialog.path.text())
         mode=dialog.mode.currentIndex()
         quality=dialog.quality.currentData()
-        if dialog.is_bili and dest.exists():
-            self.status.setText('同名文件已存在，请换一个保存位置');return
-        self.remember_download(dest.parent,quality if dialog.is_bili else self.preferred_quality)
-        if dest.exists() and mode==SAVE:self.open_location();return
+        if dest.parent!=root or dest.exists():
+            self.status.setText('同名文件已存在或目录已变化，请另取文件名。');return
+        self.remember_download(quality if dialog.is_bili else self.preferred_quality)
         if mode!=SAVE and not self.allow_switch():return
         self.download_mode=mode
         self.options=self.analysis_options()
-        if dest.exists():
-            if not dest.is_file():self.status.setText('该位置是文件夹，请指定 MP4 文件名');return
-            self.source.setText(str(dest));self.launch_analysis(str(dest),mode,self.options);return
         job=Transfer(url,dest,quality,mode,not dialog.custom_path)
         self.transfers.append(job)
         self.start_transfer(job)

@@ -126,6 +126,8 @@ class Trends(QFrame):
                     cell.setBackground(QColor('#fff0e0'))
                 elif i == 2 and counts.rated:
                     cell.setBackground(QColor('#e5f6f4'))
+                if cell.background().style() != Qt.NoBrush:
+                    cell.setForeground(QColor('#252945'))
                 self.table.setItem(i, col, cell)
         self.message.setText(
             '听懂率为听懂句数占自评句数的比例。每天和七天各取每句末次自评，「大致听懂」及以上算听懂。'

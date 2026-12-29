@@ -158,7 +158,8 @@ class AccountUI(library.Fixtures):
         self.assertFalse(self.page.register.isEnabled())
         self.assertTrue(self.page.settings.isEnabled())
         self.assertIn('待接入', self.page.state.text())
-        self.assertEqual(self.page.horizontalScrollBar().maximum(), 0)
+        self.assertIs(self.page.views.currentWidget(), self.page.overview)
+        self.assertEqual(self.page.overview.horizontalScrollBar().maximum(), 0)
         with patch('account_ui.QMessageBox.information') as info:
             self.page.settings.click()
             info.assert_called_once()

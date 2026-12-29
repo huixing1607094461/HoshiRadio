@@ -37,7 +37,7 @@ class Settings:
     size: int = 0
     compact: bool = False
     simple: bool = False
-    theme: str = 'rainbow'
+    theme: str = 'system'
 
 
 @dataclass(frozen=True)
@@ -182,6 +182,9 @@ def load(home):
         if (type(version) is not int or version != 1
                 or set(obj) not in (original, rotation, effects, layout, layout | {'theme'})):
             return Settings()
+        # 4.5.4 persisted the individual reading, layout and background choices.
+        if obj.get('theme') in ('rainbow', 'sakura', 'sky', 'lotus', 'star', 'midnight'):
+            obj['theme'] = 'system'
         settings = Settings(**obj)
         _check(settings)
         return settings

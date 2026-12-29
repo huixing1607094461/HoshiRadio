@@ -137,12 +137,17 @@ class Picker(Images):
         self.w = self.launch()
         self.controller = self.w.appearance
         self.wait_for(lambda: not self.controller.loader.busy)
-        self.assertTrue(self.w.appearance_btn.isEnabled() and self.w.appearance_btn.isVisible())
+        self.assertTrue(self.w.appearance_btn.isEnabled())
+        self.assertFalse(self.w.appearance_btn.isVisible())
 
     def dialog(self):
+        self.w.switch('account')
+        self.assertTrue(self.w.appearance_btn.isVisible())
         self.w.appearance_btn.click()
         d = self.controller.dialog
         self.assertTrue(d and d.isVisible())
+        self.assertIs(d.window(), self.w)
+        self.assertTrue(self.w.account_page.isAncestorOf(d))
         self.wait_for(lambda: not d.loader.busy)
         return d
 
@@ -213,13 +218,13 @@ class Picker(Images):
         self.assertEqual(self.files.load(self.home), self.default)
         self.assertEqual({p: p.read_bytes() for p in self.photos.iterdir()}, files)
 
-    def test_cancel_escape_and_window_close_discard_every_pending_change(self):
+    def test_cancel_escape_close_and_leaving_my_page_discard_every_pending_change(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         self.files.save(self.home, self.second)
         previous = self.config.read_bytes()
         self.start()
-        for action in ('cancel', 'escape', 'close'):
+        for action in ('cancel', 'escape', 'close', 'leave'):
             with self.subTest(action=action):
                 d = self.dialog()
                 self.assertEqual(d.slide.settings, self.second)
@@ -231,6 +236,8 @@ class Picker(Images):
                     self.assertEqual(d.slide.settings, self.first)
                     if action == 'escape':
                         QTest.keyClick(d, Qt.Key_Escape)
+                    elif action == 'leave':
+                        self.w.switch('home')
                     else:
                         d.close()
                 self.assertIsNone(self.controller.dialog)
@@ -281,7 +288,7 @@ class Picker(Images):
         self.banners()
         self.assertEqual(self.files.load(self.home), self.second)
 
-    def test_library_change_prevents_an_old_dialog_writing_either_library(self):
+    def test_library_change_prevents_an_old_page_writing_either_library(self):
         other = self.home/'other'
         other.mkdir()
         self.files.save(self.home, self.second)
@@ -352,3 +359,18 @@ class Picker(Images):
         d.cancel_btn.click()
         self.banners()
         self.assertFalse(self.config.exists())
+
+    def test_leave_during_preview_cancels_the_load_and_restores_the_active_image(self):
+        self.files.save(self.home, self.second)
+        self.start()
+        d = self.dialog()
+        with self.delayed_load() as (started, old):
+            self.choose(d, self.photos, wait=False)
+            self.wait_for(started.is_set)
+            token = d.loader.task
+            self.w.account_page.overview_btn.click()
+            self.assertTrue(token.is_set())
+            self.assertIsNone(self.controller.dialog)
+            d.loader.finished.emit(token, old)
+        self.assertEqual(self.files.load(self.home), self.second)
+        self.banners('#0000ff')

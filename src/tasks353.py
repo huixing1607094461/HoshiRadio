@@ -4,11 +4,12 @@ from pathlib import Path
 import threading
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QPlainTextEdit, QListWidget, QFileDialog,
+from PySide6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QPlainTextEdit, QListWidget,
                                QLabel, QProgressBar, QWidget, QHBoxLayout, QSizePolicy)
 from courses import read, write
 from design import Choice, button, label, row
 from download import parse_link, worker, TIERS
+from downloads455 import DOWNLOADS, directory, video_name
 from media_title import candidate
 
 
@@ -46,7 +47,7 @@ class TaskDialog(QDialog):
         self.quality.addItem('可用最高', 0)
         for q, name in TIERS.items():
             self.quality.addItem(name, q)
-        row(v, self.directory, button('更改位置', self.choose), self.quality,
+        row(v, self.directory, self.quality,
             button('加入队列', self.enqueue, 'go')).setStretch(0, 1)
         self.tip = label('批量任务仅下载。完成后选中条目导入精听。退出后需重新粘贴链接。', 'muted')
         self.tip.setWordWrap(True)
@@ -78,12 +79,6 @@ class TaskDialog(QDialog):
         self.timer.stop()
         super().hideEvent(event)
 
-    def choose(self):
-        directory = QFileDialog.getExistingDirectory(self, '选择下载目录', str(self.host.location))
-        if directory:
-            self.host.remember_download(Path(directory), self.quality.currentData())
-            self.render()
-
     def enqueue(self):
         h = self.host
         pending = {job.url for job in h.transfers if job.state in ('等待', '下载中', '已暂停')}
@@ -106,7 +101,7 @@ class TaskDialog(QDialog):
         self.tip.setText(f'新增 {added} 个任务，已跳过排队中的重复链接。'+
                          ('输入框中保留了无法识别的链接。' if invalid else '完成后可选中导入精听。'))
         if added:
-            h.remember_download(h.location, self.quality.currentData())
+            h.remember_download(self.quality.currentData())
             h.queue_timer.start()
             self.render()
 
@@ -174,12 +169,14 @@ class TaskDialog(QDialog):
 class TaskCenter:
     def init_tasks(self, home):
         self.preference_file = home/'preferences353.json'
+        self.location = home / DOWNLOADS
+        self.previous_download = None
         self.preferred_quality = 0
         try:
             prefs = read(self.preference_file, {})
-            path = Path(prefs.get('directory', ''))
-            if path.is_absolute() and not str(path).startswith(('\\\\','//')) and path.is_dir():
-                self.location = path
+            path = prefs.get('directory')
+            if isinstance(path, str) and Path(path).is_absolute():
+                self.previous_download = Path(path)
             if prefs.get('quality') in TIERS:
                 self.preferred_quality = prefs['quality']
         except (ValueError, TypeError, OSError):
@@ -207,13 +204,13 @@ class TaskCenter:
         bar.addWidget(self.pause_job)
         self.task_bar.hide()
 
-    def remember_download(self, directory, quality):
-        self.location = Path(directory)
+    def remember_download(self, quality):
         self.preferred_quality = quality or 0
         try:
-            write(self.preference_file, dict(directory=str(directory), quality=self.preferred_quality))
+            write(self.preference_file, dict(directory=str(self.previous_download or self.location),
+                                             quality=self.preferred_quality))
         except OSError:
-            self.status.setText('本次可继续下载，目录和画质偏好未保存')
+            self.status.setText('本次可继续下载，画质偏好未保存')
 
     def show_tasks(self):
         if self.task_dialog is None:
@@ -235,11 +232,19 @@ class TaskCenter:
         if job.mode!=2 and not self.allow_switch():
             job.state = '已暂停'
             return
-        if job.batch and job.dest.exists():
-            job.dest = candidate(job.dest.parent, job.dest.stem)
         self.start_transfer(job)
 
     def start_transfer(self, job):
+        try:
+            video_name(job.dest.name)
+            if job.dest.parent != directory(self.study_home, create=True):
+                raise ValueError
+            if job.batch and job.dest.exists():
+                job.dest = candidate(job.dest.parent, job.dest.stem)
+        except (OSError, ValueError):
+            job.state, job.message = '失败', '请检查文件名和本库下载目录权限后重试。'
+            self.status.setText(job.message)
+            return
         self.transfer = job
         job.state = '下载中'
         self.download_mode = job.mode

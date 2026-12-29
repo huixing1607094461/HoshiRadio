@@ -72,6 +72,7 @@ def fetch(url,path,stop,emit,limit=0):
                     emit('status',f'音轨已读取 {size/1e6:.1f} MB')
                     if (limit and size>=limit) or (total and size>=total) or len(buf)<4000000:break
                     if size>1500000000:raise ValueError('超长节目请使用本地文件')
+            return title
         finally:b.close()
 def decode(path,out,stop,limit=0,emit=None):
     with av.open(str(path)) as f,wave.open(str(out),'wb') as w:
@@ -156,13 +157,21 @@ def prepare(source,stop,emit,device='cuda',force=False,limit=0,vocals=False,seed
     if not wav.exists() or (force and not redo):
         emit('analysis_progress',('提取音频',0,0,0))
         try:
-            if isweb:fetch(source,media,stop,emit,4000000 if limit else 0)
+            if isweb:title=fetch(source,media,stop,emit,4000000 if limit else 0)
             emit('status','正在提取单声道原音…')
             if vocals:
                 from study import separate
                 separate(media if isweb else source,temp,stop,emit)
             else:decode(media if isweb else source,temp,stop,limit,emit)
             check(stop);temp.replace(wav)
+            if isweb and not limit:
+                from download_audio455 import publish
+                try:
+                    publish(home or HOME,wav,title,stop)
+                except InterruptedError:
+                    raise
+                except (OSError,ValueError):
+                    emit('status','音轨已保存在课程中，可在「我的下载」刷新重试。')
         finally:
             media.unlink(missing_ok=True);temp.unlink(missing_ok=True)
     emit('analysis_progress',('音频就绪',1,1,0))

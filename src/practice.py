@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor,QPainter,QFont,QFontMetrics,QShortcut,QKeySeque
 from PySide6.QtWidgets import *
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from study import ROOT
+from themes454 import is_dark
 
 class Screen(QGraphicsView):
     def __init__(self):
@@ -92,18 +93,21 @@ class Words(QWidget):
         self.setFixedHeight(y+row_height+4);self.update()
     def paintEvent(self,e):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing)
+        dark=is_dark(self)
         for i,(rect,(run,reading,flags)) in enumerate(zip(self.cells,self.runs)):
             selected=self.anchor>=0 and min(self.anchor,self.hover)<=i<=max(self.anchor,self.hover)
-            fill=STATES.get(self.states.get(i),'#f1f0fc')
+            fill=STATES.get(self.states.get(i))
+            night=dark and not fill and not selected and i!=self.hover
+            fill=fill or ('#343957' if night else '#f1f0fc')
             p.setPen(Qt.NoPen);p.setBrush(QColor('#c5bfff' if selected else '#dcd9ff' if i==self.hover else fill))
             p.drawRoundedRect(rect,6,6)
             if i in self.marked:p.fillRect(rect.adjusted(4,rect.height()-3,-4,-1),QColor('#c5842e'))
             x=rect.x()+7
             for word,kana,width in run:
                 if self.ruby:
-                    p.setFont(self.fonts[1]);p.setPen(QColor('#6357b7'))
+                    p.setFont(self.fonts[1]);p.setPen(QColor('#d1caff' if night else '#6357b7'))
                     p.drawText(QRectF(x,rect.y()+3,width,reading),flags,kana)
-                p.setFont(self.fonts[0]);p.setPen(QColor('#272853'))
+                p.setFont(self.fonts[0]);p.setPen(QColor('#f2f3ff' if night else '#272853'))
                 p.drawText(QRectF(x,rect.y()+3+reading,width,rect.height()-reading-10),flags,word)
                 x+=width
         p.end()

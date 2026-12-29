@@ -207,7 +207,7 @@ def transfer_tracks(page, video, audio, vpath, apath, stop, emit):
     afirst, asize = track_chunk(page, audio, stop, '音频轨', 0, 128 * 1024)
     total = vsize + asize
     if shutil.disk_usage(vpath.parent).free < total * 2:
-        raise ValueError('磁盘空间不足，请换一个下载目录')
+        raise ValueError('本库下载目录空间不足，请腾出空间后重试')
     tracks = []
     for track, path, label, first, size in (
             (video, vpath, vlabel, vfirst, vsize),
@@ -399,7 +399,9 @@ def download(url,dest,stop,emit,quality=0,profile=None,auto_name=False):
 
 def worker(url,dest,stop,emit,quality=0,profile=None,auto_name=False):
     try:
-        path=download(url,dest,stop,emit,quality,profile,auto_name)
+        from appearance450 import _directory
+        with _directory(Path(dest).parent):
+            path=download(url,dest,stop,emit,quality,profile,auto_name)
     except InterruptedError:msg='下载已取消'
     except FileExistsError:msg='目标文件已存在，请使用已有文件或另选文件名'
     except BrowserError:msg='无法读取公开页面或媒体，请检查 Edge、网络和播放权限'

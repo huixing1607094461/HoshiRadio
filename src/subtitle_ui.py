@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QMenu, QMessageBox, QFileDi
                                QDoubleSpinBox, QLabel, QRubberBand, QPlainTextEdit, QInputDialog)
 
 from examples352 import STATES, highlights
+from themes454 import is_dark
 from captions351 import FORMATS, parse, attach, edit_rows, revision
 from courses import timeline, write, update_info
 from design import Choice, label, row, button, Check
@@ -134,19 +135,22 @@ class SubtitleTools:
             states = highlights(self.words.data, self.normalized, self.saved_words)
         spans = []
         pos = 0
+        dark = is_dark(self.jp_caption)
         for index, (word, reading, *_) in enumerate(self.words.data):
             start = text.find(word, pos)
             if start < 0:
                 break
             spans.append(escape(text[pos:start]))
             body = escape(word)
+            color = STATES.get(states.get(index))
+            ink = '#eef0fc' if dark and not color else '#272845'
             if kana and reading and re.search('[一-龥々]', word):
                 size = 13 + self.words.reading_size
-                body += f'<span style="color:#7266b6;font-size:{size}px">〔{escape(reading)}〕</span>'
-            color = STATES.get(states.get(index))
+                ruby = '#c2bcff' if dark and not color else '#6758a5'
+                body += f'<span style="color:{ruby};font-size:{size}px">〔{escape(reading)}〕</span>'
             bg = f';background-color:{color}' if color else ''
             mark = 'underline' if stage is not None and index in self.words.marked else 'none'
-            style = f'text-decoration:{mark};color:#272845{bg}'
+            style = f'text-decoration:{mark};color:{ink}{bg}'
             if interactive:
                 spans.append(f'<a style="{style}" href="{index}">{body}</a>')
             else:

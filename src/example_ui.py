@@ -9,10 +9,12 @@ from PySide6.QtCore import Qt, QBuffer, QIODevice, QSignalBlocker, QSize, QUrl
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QListWidget,
-                               QListWidgetItem, QStyledItemDelegate, QStyle, QTextBrowser,
+                               QListWidgetItem, QStyledItemDelegate, QStyle,
                                QComboBox, QSizePolicy)
 
 from courses import scan, programs
+from reading455 import ReadingBrowser
+from themes454 import is_dark
 from design import button, label, panel, row, Choice, Check
 from examples352 import SCOPES, search, clip, norm, validate
 from knowledge430 import Index
@@ -152,8 +154,11 @@ class ExampleDelegate(QStyledItemDelegate):
         rect = option.rect.adjusted(1, 2, -4, -2)
         painter.setClipRect(rect)
         selected = option.state & QStyle.State_Selected
+        dark = is_dark(option.widget)
+        active, hover, normal = (('#393962', '#2b3047', '#202437') if dark
+                                 else ('#eeedff', '#f6f6fd', '#ffffff'))
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor('#eeedff' if selected else '#f6f6fd' if option.state & QStyle.State_MouseOver else '#ffffff'))
+        painter.setBrush(QColor(active if selected else hover if option.state & QStyle.State_MouseOver else normal))
         painter.drawRoundedRect(rect, 11, 11)
         if selected:
             painter.fillRect(rect.left()+2, rect.top()+18, 3, rect.height()-36, QColor(IRIS))
@@ -167,9 +172,9 @@ class ExampleDelegate(QStyledItemDelegate):
             value = painter.fontMetrics().elidedText(' '.join(text.split()), Qt.ElideRight, max(10, rect.width()-34))
             painter.drawText(rect.left()+16, rect.top()+y, value)
 
-        line(hit_title(hit), 21, 12, '#635bb1', True)
-        line(hit.text, 49, 16, '#252945', True)
-        line(index.data(Qt.UserRole+1), 73, 13, '#747994')
+        line(hit_title(hit), 21, 12, '#c9c2ff' if dark else '#635bb1', True)
+        line(hit.text, 49, 16, '#eef0fc' if dark else '#252945', True)
+        line(index.data(Qt.UserRole+1), 73, 13, '#c4cae2' if dark else '#747994')
         painter.restore()
 
 
@@ -261,7 +266,7 @@ class ExampleRoom:
         self.location = label('', 'muted')
         self.save_example = button('收藏本句', self.collect_example, 'ghost', 'save')
         row(detail, label('原声对照', 'head'), self.kind, None, self.location, self.save_example)
-        self.context_view = QTextBrowser()
+        self.context_view = ReadingBrowser()
         self.context_view.setOpenLinks(False)
         self.context_view.setStyleSheet('QTextBrowser{background:#f8f8fd;border:0;border-radius:12px;padding:9px}')
         detail.addWidget(self.context_view, 1)
