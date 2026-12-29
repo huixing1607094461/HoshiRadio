@@ -17,7 +17,8 @@ import zipfile
 
 CARDS = '收藏.sqlite3'
 DATABASES = {CARDS, 'today360.sqlite3', 'ai_usage362.sqlite3'}
-FILES = DATABASES | {'自定义词库.tsv', 'preferences353.json', 'avatar365.png', 'appearance450.json'}
+FILES = DATABASES | {'自定义词库.tsv', 'preferences353.json', 'avatar365.png',
+                     'appearance450.json', 'rolling460.json'}
 TREES = {'lessons', '下载视频', '学习备份'}
 PROFILES = 'profiles365'
 MIGRATING = '.hoshi-migrating'
@@ -50,10 +51,11 @@ def ordinary(path):
 
 def backup_zip(path):
     with zipfile.ZipFile(path) as archive:
-        check('HoshiRadio.txt' in archive.namelist()
+        names = archive.namelist()
+        check(len(names) == len(set(names)) and 'HoshiRadio.txt' in names
               and archive.getinfo('HoshiRadio.txt').file_size < 64
               and archive.read('HoshiRadio.txt') == b'HoshiRadio-learning-3.5', '无法识别学习备份')
-        for name in archive.namelist():
+        for name in names:
             if name in DATABASES | {'自定义词库.tsv', 'HoshiRadio.txt'}:
                 continue
             match = re.fullmatch(r'lessons/[a-f0-9]{20}/([^/]+)', name)

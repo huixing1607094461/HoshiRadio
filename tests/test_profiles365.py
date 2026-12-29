@@ -15,7 +15,7 @@ import test_account365 as base
 import test_library as library
 from ai_usage362 import UsageStore
 from auth365 import AccountError, AuthService, DELETION, Expired, Session
-from profiles365 import AVATAR, LoginStore, import_guest, library as account_library
+from profiles365 import AVATAR, LoginStore, has_guest_data, import_guest, library as account_library
 from review354 import grade_card
 
 HOST = 'unit.invalid'
@@ -193,6 +193,44 @@ class Accounts(library.Fixtures):
         with self.assertRaises(AccountError):
             import_guest(self.home, HOST, FIRST)
         self.assertEqual(marker.read_text('utf8'), 'keep')
+
+    def test_rotation_settings_and_archives_alone_do_not_prompt_guest_import(self):
+        import rolling460
+        empty = self.home / 'empty'
+        empty.mkdir()
+        rolling460.save(empty, 1, 3)
+        self.assertFalse(has_guest_data(empty))
+        backups = empty / '学习备份'
+        backups.mkdir(exist_ok=True)
+        library.backup(self.home, backups / 'previous.zip')
+        self.assertFalse(has_guest_data(empty))
+        (empty / '自定义词库.tsv').write_bytes(b'test')
+        self.assertTrue(has_guest_data(empty))
+
+    def test_copy_guest_learning_records_without_inheriting_rotation_ownership(self):
+        import rolling460
+        rolling460.save(self.home, 1, 1)
+        guest_zip = rolling460.run(self.home)
+        config = self.home / 'rolling460.json'
+        before = config.read_bytes(), guest_zip.read_bytes()
+        snapshot = import_guest(self.home, HOST, FIRST)
+        account = account_library(self.home, HOST, FIRST)
+        self.assertTrue((account / 'lessons' / self.folder.name / 'audio.wav').is_file())
+        self.assertFalse((account / config.name).exists())
+        self.assertEqual(rolling460.load(account).days, 0)
+        self.assertFalse(list((account / '学习备份').glob('*.zip')))
+        for path in (snapshot, guest_zip):
+            with zipfile.ZipFile(path) as archive:
+                self.assertNotIn(config.name, archive.namelist())
+                self.assertFalse(any(name.startswith('学习备份/') for name in archive.namelist()))
+        rolling460.save(account, 3, 1)
+        first = rolling460.run(account)
+        second = rolling460.run(account)
+        self.assertFalse(first.exists())
+        self.assertEqual(second.parent, account / '学习备份')
+        self.assertTrue(second.is_file())
+        self.assertTrue(snapshot.is_file())
+        self.assertEqual((config.read_bytes(), guest_zip.read_bytes()), before)
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'Windows desktop')

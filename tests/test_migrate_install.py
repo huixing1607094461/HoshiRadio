@@ -106,6 +106,56 @@ class Migration(unittest.TestCase):
             self.assertEqual(json.loads((home / COURSE / 'course35.json').read_bytes())['source'],
                              str(home / DOWNLOAD))
 
+    def test_upgrade_copies_rolling_ownership_and_same_named_archives_only_within_their_library(self):
+        backup = self.installed()
+        name = '自动-20260101-120000-' + 'd' * 32 + '.zip'
+        legacy = Path('profiles365') / ('c' * 32)
+        put(self.original / legacy / '自定义词库.tsv', b'older profile')
+        for key, days, value in ((Path(), 1, b'guest'), (ACCOUNT, 7, b'account')):
+            home = self.original / key
+            auto = home / '学习备份' / name
+            auto.parent.mkdir(parents=True)
+            with zipfile.ZipFile(auto, 'w') as archive:
+                archive.comment = b'HoshiRadio:rolling460:' + name.encode()
+                archive.writestr('HoshiRadio.txt', b'HoshiRadio-learning-3.5')
+                archive.writestr('自定义词库.tsv', value)
+            owned = [[name, hashlib.sha256(auto.read_bytes()).hexdigest()]]
+            put(home / 'rolling460.json', json.dumps(
+                dict(v=1, days=days, keep=3, last=1767240000, owned=owned)).encode())
+        before = snapshot(self.original)
+        migration.create_backup(self.original, backup, self.target)
+        migration.migrate(backup, self.original, self.target, apply=True)
+        self.assertEqual(snapshot(self.original), before)
+        for copy in (backup, self.target):
+            for key in (Path(), ACCOUNT):
+                for relative in ('rolling460.json', '学习备份/' + name):
+                    path = key / relative
+                    self.assertEqual((copy / path).read_bytes(), before[path][0])
+                    self.assertFalse(os.path.samefile(copy / path, self.original / path))
+            self.assertFalse((copy / legacy / 'rolling460.json').exists())
+
+    def test_rolling_config_is_neither_overwritten_nor_accepted_inside_a_learning_zip(self):
+        config = self.target / 'rolling460.json'
+        put(config, b'existing')
+        with self.assertRaisesRegex(migration.Unsafe, '拒绝覆盖'):
+            migration.migrate(*self.args, apply=True)
+        self.assertEqual(config.read_bytes(), b'existing')
+        config.unlink()
+        before = snapshot(self.target)
+        path = self.backup / ACCOUNT / '学习备份' / '自动-test.zip'
+        path.parent.mkdir(parents=True)
+        for name in ('rolling460.json', 'HoshiRadio.txt'):
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr('HoshiRadio.txt', b'HoshiRadio-learning-3.5')
+                if name == 'HoshiRadio.txt':
+                    with self.assertWarns(UserWarning):
+                        archive.writestr(name, b'HoshiRadio-learning-3.5')
+                else:
+                    archive.writestr(name, b'{}')
+            with self.assertRaises(migration.Unsafe):
+                migration.migrate(*self.args, apply=True)
+            self.assertEqual(snapshot(self.target), before)
+
     def test_no_executable_no_learning_data_unknown_file_or_busy_database(self):
         backup = self.installed()
         (self.original / 'HoshiRadio.exe').unlink()
@@ -145,7 +195,7 @@ class Migration(unittest.TestCase):
 
     def test_changed_case_of_learning_root_never_silently_skips_data(self):
         backup = self.installed()
-        for path in ('Lessons', 'Profiles365', 'TODAY360.sqlite3', 'Preferences353.json'):
+        for path in ('Lessons', 'Profiles365', 'TODAY360.sqlite3', 'Preferences353.json', 'Rolling460.json'):
             item = self.original / path
             if item.suffix:
                 put(item)

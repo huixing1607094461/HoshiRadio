@@ -85,7 +85,7 @@ class AccountSections(library.Fixtures):
         self.enterContext(patch('Hasu.HOME', self.home))
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.home / 'fake.dpapi'))
 
-    def test_one_click_shows_profile_then_full_width_sections_below_backup(self):
+    def test_one_click_shows_profile_then_three_full_width_sections(self):
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QPushButton, QScrollArea
@@ -105,10 +105,12 @@ class AccountSections(library.Fixtures):
         self.assertEqual(area.horizontalScrollBar().maximum(), 0)
         self.assertIsNone(w.appearance.dialog)
         self.assertIsNone(page.downloads)
+        self.assertIsNone(page.backup_panel)
         body = area.widget()
-        backup = next(b for b in body.findChildren(QPushButton) if b.text() == '备份学习数据')
-        previous_bottom = backup.mapTo(body, backup.rect().bottomLeft()).y()
-        for btn, title in ((page.appearance_btn, '外观'), (page.downloads_btn, '我的资源')):
+        self.assertFalse(any(b.text() == '备份学习数据' for b in body.findChildren(QPushButton)))
+        previous_bottom = page.state.mapTo(body, page.state.rect().bottomLeft()).y()
+        sections = (page.appearance_btn, page.downloads_btn, page.backup_btn)
+        for btn, title in zip(sections, ('外观', '我的资源', '备份与恢复')):
             self.assertIsInstance(btn, QPushButton)
             self.assertEqual(btn.text(), title)
             self.assertEqual(btn.accessibleName(), title)
@@ -116,7 +118,7 @@ class AccountSections(library.Fixtures):
             self.assertGreater(btn.mapTo(body, QPoint()).y(), previous_bottom)
             self.assertGreater(btn.width(), area.viewport().width() * .85)
             previous_bottom = btn.mapTo(body, btn.rect().bottomLeft()).y()
-        for btn in (page.appearance_btn, page.downloads_btn):
+        for btn in sections:
             for x, opened in ((20, True), (btn.width() - 32, False)):
                 area.ensureWidgetVisible(btn)
                 point = QPoint(x, btn.height() // 2)
@@ -128,6 +130,7 @@ class AccountSections(library.Fixtures):
                 self.assertTrue(page.overview.isVisible() and page.title.isVisible())
         self.assertIsNone(w.appearance.dialog)
         self.assertFalse(page.downloads.isVisible())
+        self.assertFalse(page.backup_panel.isVisible())
 
     def test_keyboard_opens_and_closes_each_section_independently_in_one_scroll_area(self):
         from PySide6.QtCore import Qt
@@ -165,6 +168,7 @@ class AccountSections(library.Fixtures):
         w = self.launch()
         w.nav['account'].click()
         page = w.account_page
+        page.backup_btn.click()
         page.downloads_btn.click()
         self.wait_for(lambda: not page.downloads.busy)
         for theme in ('system', 'dark'):
@@ -175,7 +179,8 @@ class AccountSections(library.Fixtures):
                 chosen = draft.themes[theme]
                 self.assertTrue(chosen.isChecked())
                 for header, first in ((page.appearance_btn, chosen),
-                                      (page.downloads_btn, page.downloads.refresh_btn)):
+                                      (page.downloads_btn, page.downloads.refresh_btn),
+                                      (page.backup_btn, page.backup_panel.backup_btn)):
                     header.setFocus()
                     QTest.keyClick(header, Qt.Key_Tab)
                     self.assertIs(w.focusWidget(), first)
@@ -192,18 +197,19 @@ class AccountSections(library.Fixtures):
         with patch.object(w, 'processing', True):
             w.nav['account'].click()
             self.assertEqual(w.current_page(), 'home')
-            for item in (page.appearance_btn, page.downloads_btn):
+            for item in (page.appearance_btn, page.downloads_btn, page.backup_btn):
                 item.click()
                 self.assertFalse(item.isChecked())
         w.nav['account'].click()
         page.freeze(True)
         try:
-            for item in (page.appearance_btn, page.downloads_btn):
+            for item in (page.appearance_btn, page.downloads_btn, page.backup_btn):
                 item.click()
                 self.assertFalse(item.isChecked())
         finally:
             page.freeze(False)
         self.assertIsNone(page.downloads)
+        self.assertIsNone(page.backup_panel)
         self.assertIsNone(w.appearance.dialog)
 
     def test_resources_keep_background_draft_until_leaving_my_page(self):

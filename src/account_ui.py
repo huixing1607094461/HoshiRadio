@@ -663,24 +663,22 @@ class AccountPage(AccountFlow, QWidget):
         setting(study, 'AI 用量', '查看请求记录与估算费用，设置预算',
                 button('查看用量', host.show_usage))
 
-        data, box = panel(22)
-        setting(box, '本机学习备份', '备份课程记录、笔记、收藏与词库。请另存原片，备份中不含账号凭据。',
-                button('恢复备份', lambda: host.archive(True), 'ghost'),
-                button('备份学习数据', lambda: host.archive(False), '', 'archive'))
-        layout.addWidget(data)
-        self.appearance_btn = SectionButton('外观', 'picture')
-        self.downloads_btn = SectionButton('我的资源', 'download')
-        self.appearance_box, self.downloads_box = QVBoxLayout(), QVBoxLayout()
-        for section, header in ((self.appearance_box, self.appearance_btn),
-                                (self.downloads_box, self.downloads_btn)):
-            section.setSpacing(10)
-            section.addWidget(header)
-            layout.addLayout(section)
-            header.entering.connect(partial(self._reveal, header, section))
-        self.appearance_btn.clicked.connect(self.toggle_appearance)
-        self.downloads_btn.clicked.connect(self.toggle_downloads)
+        self.backup_panel = None
+        self.appearance_btn, self.appearance_box = self._section(layout, '外观', 'picture', self.toggle_appearance)
+        self.downloads_btn, self.downloads_box = self._section(layout, '我的资源', 'download', self.toggle_downloads)
+        self.backup_btn, self.backup_box = self._section(layout, '备份与恢复', 'archive', self.toggle_backup)
         layout.addStretch()
         self.refresh()
+
+    def _section(self, layout, title, glyph, toggle):
+        header = SectionButton(title, glyph)
+        section = QVBoxLayout()
+        section.setSpacing(10)
+        section.addWidget(header)
+        layout.addLayout(section)
+        header.entering.connect(partial(self._reveal, header, section))
+        header.clicked.connect(toggle)
+        return header, section
 
     def _available(self):
         return not self.host.retired and not self.frozen and self.host.current_page() == 'account'
@@ -740,6 +738,20 @@ class AccountPage(AccountFlow, QWidget):
         self.downloads.show()
         self._reveal(self.downloads_btn, self.downloads_box)
 
+    def toggle_backup(self, opened):
+        if self._available():
+            if opened:
+                if self.backup_panel is None:
+                    from backup_ui460 import BackupPanel
+                    self.backup_panel = BackupPanel(self.host)
+                    self.backup_btn.insert_panel(self.backup_box, self.backup_panel)
+                self.backup_panel.refresh()
+                self.backup_panel.show()
+                self._reveal(self.backup_btn, self.backup_box)
+            elif self.backup_panel is not None:
+                self.backup_panel.hide()
+        self.backup_btn.setChecked(self.backup_panel is not None and not self.backup_panel.isHidden())
+
     def show_overview(self):
         draft = self.host.appearance.dialog
         if draft is not None:
@@ -747,6 +759,9 @@ class AccountPage(AccountFlow, QWidget):
         if self.downloads is not None:
             self.downloads.hide()
         self.downloads_btn.setChecked(False)
+        if self.backup_panel is not None:
+            self.backup_panel.hide()
+        self.backup_btn.setChecked(False)
         self.overview.verticalScrollBar().setValue(0)
 
     def shutdown(self):

@@ -451,6 +451,8 @@ class Workspace(StudioLayout):
         self.resume_at = (position, None)
 
     def archive(self, restoring):
+        if self.archiving or self.retired or self.account_page.frozen:
+            return
         if self.shelf.fetching:
             self.status.setText('请先等待标题补全完成')
             return
