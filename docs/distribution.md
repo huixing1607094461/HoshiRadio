@@ -1,6 +1,6 @@
 # 4.0.0 开源准备与第三方分发清单
 
-2026-12-28 以提交 `bde3b16` 与 3.6.5.2 Windows 测试构建初查，以 `183d1b6` 核对莲之空。2026-12-29 以 `42b4fdb` 核对虹咲并补入两组企划词条。项目自有源码及 386 条基础释义采用 [MIT 许可](../LICENSE)，第三方代码、数据、模型和二进制各按相应条款处理。按[开发计划](roadmap.md)，**源码公开前须处理仓库中的待核实项，4.0.4 公开测试前还须按新包重新验收。**
+2026-12-28 以提交 `bde3b16` 与 3.6.5.2 Windows 测试构建初查，以 `183d1b6` 核对莲之空。2026-12-29 以 `42b4fdb` 核对虹咲并补入两组企划词条。项目自有源码及 386 条基础释义采用 [MIT 许可](../LICENSE)，第三方代码、数据、模型和二进制各按相应条款处理。按[开发计划](roadmap.md)，见[源码公开范围](#源码公开范围)。4.0.4 公开测试前还须按新包重新验收。
 
 | 范围 | 核查结果 |
 | --- | --- |
@@ -12,14 +12,25 @@
 
 ## 源码仓库先核对
 
-| 对象与来源 | 现有许可和分发位置 | 公开前需补齐 |
+| 对象与来源 | 现有许可和分发位置 | 分发要求和核对结果 |
 | --- | --- | --- |
 | [系统音频环回](../src/audio.py) | 早期版本记录指向 [RoseSI 的 app/audio.py](https://github.com/VeillessRose/Live-interpreter/blob/b50244d8ad75db176cd8ed67051b3c4819df788f/app/audio.py)。提取环回功能并精简配置和采集模式。现版源码与早期版本哈希一致。 | 仓库与测试包均有 [RoseSI 贡献者的 MIT 声明](../src/RoseSI-LICENSE.txt)，后续分发保留全文。 |
-| [专名词库](../assets/terms.json)、[LICENSE-DATA](../assets/LICENSE-DATA) | 原 3,808 条中的 LoveLive! 音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名与改动说明。另行整理的 [BanG Dream! 与偶像大师](#新增企划词条)沿用同一文件。 | 保留[随包说明](../notices/HoshiRadio.txt)。已核对[莲之空六条](#莲之空补录词条)、[虹咲角色与声优](#虹咲角色与声优)和[三组补录角色与声优](#三组补录角色与声优)。继续复核其余来源及各项公开使用范围，新包另验。 |
+| [专名词库](../assets/terms.json)、[LICENSE-DATA](../assets/LICENSE-DATA) | 原 3,808 条中的 LoveLive! 音乐和成员资料改编自 [AuroraCaelum/TakasakiInfo](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)，保留 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名与改动说明。另行整理的 [BanG Dream! 与偶像大师](#新增企划词条)沿用同一文件。 | 保留[随包说明](../notices/HoshiRadio.txt)。已核对[莲之空六条](#莲之空补录词条)、[虹咲角色与声优](#虹咲角色与声优)和[三组补录角色与声优](#三组补录角色与声优)。其余来源与权利边界见[源码公开范围](#源码公开范围)。 |
 | `assets/ja-zh.sqlite3` | 仓库及包均有。来自 EDRDG 的 JMdict 及 Y1Z 的 [Tomoshi v2026-11-16](https://github.com/tomoshi-app/tomoshi-dict-data/releases/tag/v2026-11-16)。改编数据库使用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 | 保留[词典署名与改编说明](../notices/日汉词典-CC-BY-SA-4.0.txt)。更新数据时同步来源、版本、改动与相同方式共享声明。 |
 | `assets/日中词典.txt` | 仓库及包均有，[精读模块](../src/practice.py)使用的基础释义表，3.1 开发时从常见词形整理短释义，386 条与当时形成的文本逐行相符。作者于 2026-12-28 确认采用 MIT。 | 随附项目版权和许可声明。与后续引入的扩展词典分开，排除用户自定义词库。 |
 | `assets/rainbow-feather.png`、`assets/HoshiRadio.ico` | 仓库及包均有，ICO 也嵌入程序。原始彩羽图由项目作者原创，借助图像生成工具改编为 3.5.4.4 背景，3.5.5.3 再由背景改编图标。已与生成记录核对 PNG，ICO 的 17 个尺寸与制作输出一致。 | 作者于 2026-12-28 允许本项目公开分发两份改编素材。保留[素材说明](../notices/HoshiRadio.txt)，图片不在 MIT 授权内。见[品牌资源](构建与资源.md#windows-品牌资源)。 |
 | [短信函数](../supabase/functions/hoshi-bind-sms/index.ts) | 源码引用 `npm:standardwebhooks@1.1.1`，[JavaScript 包元数据](https://github.com/standard-webhooks/standard-webhooks/blob/main/libraries/javascript/package.json)标明 MIT。函数单独部署，桌面包不含此服务端运行环境。 | 发布函数源码时保留依赖说明。若打包依赖，另核该版本和传递依赖许可。禁止夹带部署密钥或账号名单。 |
+
+### 源码公开范围
+
+2026-12-29 复核原仓库。以 `3ca5982` 为应用交接基线，随后 `add2865` 仅补充开发计划。源码、文档、测试、部署示例和仓库内列出的素材随 Git 历史提供。自有代码和基础释义沿用 MIT，第三方内容、项目图片与商标不因此获得 MIT 授权。没有一并发布 Windows 包、模型权重、GPU 运行库、个人学习库或部署凭据。
+
+- **历史和附件**　复核应用交接基线的 125 个提交与 1,508 个不同文件对象，检查提交者信息、历史路径、提交说明、文本与二进制。四个二进制对象为两个版本的图标、彩羽横幅和扩展词典。旧图标首次见于 `17e70fd`，用原项目 Qt 绘图步骤在内存中生成九个尺寸，与历史 ICO 的 40,941 字节完全一致。旧版与现版图标均按品牌素材处理。公开前检查远端时只有 main，未见标签、发布附件、工单、合并请求或工作流运行记录。新增文档提交按[历史检查流程](构建与资源.md#仓库历史和文档)单独复验。
+- **日汉词典**　[Tomoshi 固定版表级说明](https://github.com/tomoshi-app/tomoshi-dict-data/blob/v2026-11-16/LICENSE.md)列明本项目选用的上游表。改编库有 217,506 条词条，已核对 SQLite 完整性。保留 [JMdict 项目](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project)、[EDRDG 许可](https://www.edrdg.org/edrdg/licence.html)与[改编说明](../notices/日汉词典-CC-BY-SA-4.0.txt)。维护时定期检查上游版本和表级许可，更新时核对压缩包摘要，重建并检查条目和索引，同步署名与变更。另行打包时再核验随包文档。
+- **企划词库**　对照 [TakasakiInfo 固定版](https://github.com/AuroraCaelum/TakasakiInfo/tree/5db8ce032980e56ab9c477df1922b79decca8c2c)的成员和曲目元数据。第 1–173 条中有 154 条人名、17 个小队和 2 所学校。去掉姓名空格后与成员表匹配，莲之空的 22 个人名另外对照角色和人物档案的假名。第 174–195 条的补录依据见下文。第 196–237 条为项目选录的企划称呼、地名和常用术语。第 238–3808 条共 3,571 条曲目标题记录，企划、日文题名和读音均与上游八组曲目表匹配，含不同版本和对话轨。沿用[上游数据声明](../assets/LICENSE-DATA)及[改编和来源说明](../notices/HoshiRadio.txt)。
+- **检索范围**　第 3809–4094 条是另外整理的姓名、读音、团体与配音关系等检索资料。简称、简体写法和人名变体仅用于查找，未逐一确认官方译名。词库不收录歌词、音频、角色图片、官方标志或角色介绍原文。各项目名称、角色和商标的权利由相应权利人保留。使用这些资料不代表获得企划方背书或对衍生作品的授权。另见 [BanG Dream! 指南](https://bang-dream.com/bdp-guideline/)和[新增企划词条](#新增企划词条)。
+
+源码公开和 Windows 公开测试分别验收。下文内部包清单、静态检查和未解决的二进制分发问题仍保留，不能据此将本机测试包作为 Release 发布。
 
 ### 莲之空补录词条
 

@@ -41,6 +41,7 @@ https://shinycolors.idolmaster-official.jp/idol/
 https://gakuen.idolmaster-official.jp/idol/
 项目整理了姓名空格、假名、简称和简体检索写法。部分称呼仅供查找，未经官方确认。
 上述两组未采用 TakasakiInfo 数据。相关名称与标志的权利归各权利人，项目与各企划无隶属关系。
+TakasakiInfo 的数据许可只适用于其相应内容。项目源码的 MIT 许可不授予第三方角色、名称或商标的使用权。
 
 src/audio.py 的系统环回功能改编自 RoseSI 的 app/audio.py，精简了配置和其他采集模式。
 上游版本见 https://github.com/VeillessRose/Live-interpreter/tree/b50244d8ad75db176cd8ed67051b3c4819df788f

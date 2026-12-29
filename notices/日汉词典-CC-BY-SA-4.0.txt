@@ -4,9 +4,11 @@ https://creativecommons.org/licenses/by-sa/4.0/
 https://creativecommons.org/licenses/by-sa/4.0/legalcode
 原始词典 JMdict © Electronic Dictionary Research and Development Group (EDRDG)
 https://www.edrdg.org/
+https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
+https://www.edrdg.org/edrdg/licence.html
 Tomoshi Japanese Dictionary — Open Data Layer © Y1Z
 https://github.com/tomoshi-app/tomoshi-dict-data/releases/tag/v2026-11-16
-https://github.com/tomoshi-app/tomoshi-dict-data/blob/main/LICENSE.md
+https://github.com/tomoshi-app/tomoshi-dict-data/blob/v2026-11-16/LICENSE.md
 官方压缩包 tomoshi-dict-open.db.zst 的 SHA-256
 793d26a8963bff8b4dc39e83190d6f1608449f25aa5a8b5f9163c44e8c39b684
 上游已将 JMdict 转成 SQLite，使用模型辅助生成并复核中文释义，移除了例句。
