@@ -2,6 +2,18 @@
 
 [返回知识库](../README.md) · [使用说明](../使用说明.md) · [路线图](../roadmap.md#46-备份恢复与长期稳定性)
 
+## 异常退出与任务恢复
+
+`taskstore465.py` 用目录身份对应的 `QLockFile` 与 `QSaveFile` 更新当前学习库的 `tasks465.json`。上限 512 项、每项 16 KiB、总计 2 MiB。重复键、损坏或未知版本不会被新记录直接覆盖。`RecoveryDialog` 选中时核对一次，确认后再核对。只保留本地路径、公开节目页或来源摘要、参数和定位信息。不要上传任务文件或断点备份。
+
+- 下载复用原先的分段响应和轨道校验。MP4 直链只留摘要与目标文件名，重新粘贴后核对。重做时新建临时目录，不挪用旧片段。
+- 分析核对原片、WAV 的身份、长度、时间与首中尾样本，断点另验完整摘要和转写帧或已识别的行数。重做前将原断点按摘要存入 `中断任务备份`。中断记录与断点备份随本机整库升级复制，不加入学习 ZIP。更换目录或迁移后可能需要重新导入。
+- 讲解按课程、音轨和校正后的台词核对目标。只记录本地课程前 60000 句之内的有效选择。临时输入、配对字幕原文、提示词和密钥不写入恢复记录。模型或接口变化须按新设置重新确认。
+
+**分工与复用**　分析与测试参考 [yt-dlp 2025.12.08](https://github.com/yt-dlp/yt-dlp/blob/2025.12.08/yt_dlp/downloader/fragment.py#L178-L207)（Unlicense）和 [Transformers 4.53.3](https://github.com/huggingface/transformers/blob/v4.53.3/tests/trainer/test_trainer.py#L2962-L3055)（Apache-2.0），讲解参考 [Prefect 3.4.0](https://github.com/PrefectHQ/prefect/blob/c80e444246c8805f1dfb684267e0d88dbfcc8d38/src/prefect/cache_policies.py#L347-L375)（Apache-2.0）与 [RQ 2.3.3](https://github.com/rq/rq/blob/d5f6f57368389e25138a376799458c4be3d94815/rq/cli/cli.py#L76-L95)（BSD-2-Clause），界面参考 [HandBrake 1.9.2](https://github.com/HandBrake/HandBrake/blob/e117cfe7fca37abeec59ea4201e5d93ed7477746/win/CS/HandBrakeWPF/Helpers/QueueRecoveryHelper.cs#L36-L92)（GPL-2.0）和 [Kdenlive 25.12.0](https://github.com/KDE/kdenlive/blob/1a576d68f76ac68f314cdb2175c410fadf73e875/src/project/projectmanager.cpp#L716-L759)（GPL-3.0-only 或 KDE 认可许可）。主审复用 [Qt 6.12.1 的锁文件](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/corelib/io/qlockfile.cpp#L341-L381)（LGPL-3.0-only 等）和既有下载器，未增加外部依赖。
+
+**验证**　`test_restart_download465`、`test_analysis465`、`test_resume_ai465`、`test_recovery_ui465` 和 `test_migrate_install` 覆盖重启、来源更换、误覆盖、重复计费提示、分库和缺失断点。外观测试在旧预览控件销毁前排队迟到消息，并等待并发的下载整理完成。 主审实窗核对直链复贴与取消。模拟两句讲解已存一句，重启和拒绝不发请求，确认后仅补另一句。单独中断写好任务的合成测试进程，另起进程找回下载与讲解两项，未发网络请求。未真断电或调用真实计费接口。原片未逐字节校验，保持元数据且只改未抽样区的情况可能漏检。
+
 ## AI 取消与重试
 
 `NoteJobs` 对逐句任务标记等待、请求、完成、失败或取消。发送前核对窗口与本库，应用结果时再核对课程、请求序号、台词、编辑框和旧笔记。`coach355.py` 保留每句最近状态，重试须核对失败时的标识和用户选择。等待中的请求可取消，已经送达的请求即使丢弃结果也可能收费。
