@@ -190,6 +190,33 @@ class RotationWindow(local.Images):
         self.assertEqual(c.settings, saved)
         self.banners('#ff0000')
 
+    def test_resources_and_appearance_keep_their_own_expansion_and_pending_rotation(self):
+        c = self.rotate(minutes=1)
+        c.timer.start(10000)
+        page = self.w.account_page
+        d = self.dialog()
+        d.interval.setCurrentIndex(d.interval.findData(5))
+        for _ in range(3):
+            page.downloads_btn.click()
+            self.app.processEvents()
+            self.assertIs(c.dialog, d)
+            self.assertFalse(c.timer.isActive())
+            self.assertEqual(d.settings.minutes, 5)
+            self.assertEqual(self.files.load(self.home).minutes, 1)
+        d.cancel_btn.click()
+        self.assertTrue(page.downloads_btn.isChecked())
+        self.assertFalse(self.w.appearance_btn.isChecked())
+        self.assertTrue(0 < c.timer.remainingTime() < 15000)
+        self.w.appearance_btn.click()
+        self.assertEqual(c.dialog.settings.minutes, 1)
+        c.dialog.interval.setCurrentIndex(c.dialog.interval.findData(5))
+        c.dialog.apply_btn.click()
+        self.assertTrue(page.downloads_btn.isChecked())
+        self.assertFalse(self.w.appearance_btn.isChecked())
+        self.assertIsNone(c.dialog)
+        self.assertGreater(c.timer.remainingTime(), 240000)
+        self.assertEqual(self.files.load(self.home).minutes, 5)
+
     def test_real_timeout_does_not_pause_seek_switch_or_replace_the_studio_draft(self):
         c = self.rotate(minutes=1)
         w = self.w

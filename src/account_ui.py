@@ -7,10 +7,10 @@ from math import ceil
 import sqlite3
 import time
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
-from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QFrame, QLabel, QLineEdit, QMenu, QMessageBox, QScrollArea,
-                               QSizePolicy, QStackedWidget, QVBoxLayout, QHBoxLayout, QWidget)
+from PySide6.QtCore import QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QFrame, QLabel, QLineEdit, QMessageBox, QPushButton,
+                               QScrollArea, QSizePolicy, QVBoxLayout, QHBoxLayout, QWidget)
 
 from account_flow365 import AccountFlow, run_request
 from auth365 import (AccountError, AuthService, Expired, PHONE_DISABLED, PHONE_FORMAT,
@@ -21,7 +21,7 @@ from design import Check, button, label, panel, row
 from profiles365 import AVATAR
 from today import cards
 from today_ui import duration
-from twilight import Landscape, icon
+from twilight import IRIS, Landscape, icon
 
 MAINLAND_NOTICE = '当前仅支持中国大陆手机号（+86）。'
 
@@ -532,61 +532,57 @@ def group(layout, title, symbol):
     return box
 
 
-class AccountMenu(QMenu):
-    """Open below the navigation button without leaving the current study page."""
-    def __init__(self, host):
-        anchor = host.nav['account']
-        super().__init__(anchor)
-        self.host, self.anchor = host, anchor
-        self.setObjectName('accountMenu')
-        self.setAccessibleName('我的')
-        self.setMinimumWidth(154)
-        self.group = QActionGroup(self)
-        for title in ('个人中心', '外观', '我的下载'):
-            action = self.addAction(title)
-            action.setCheckable(True)
-            self.group.addAction(action)
-        anchor.setAccessibleName('我的')
-        anchor.clicked.connect(self.toggle)
-        anchor.installEventFilter(self)
-        self.aboutToShow.connect(lambda: self.expanded(True))
-        self.aboutToHide.connect(lambda: self.expanded(False))
-        self.expanded(False)
+class SectionButton(QPushButton):
+    """One accessible, full-width toggle with a trailing disclosure arrow."""
+    entering = Signal()
 
-    def expanded(self, opened):
-        self.anchor.setText(' 我的  ' + ('▴' if opened else '▾'))
-        self.anchor.setAccessibleDescription('收起我的菜单' if opened else '展开个人中心、外观和我的下载')
+    def __init__(self, title, glyph):
+        super().__init__(title)
+        self.setObjectName('accountSection')
+        self.setCursor(Qt.PointingHandCursor)
+        self.setCheckable(True)
+        self.setMinimumHeight(68)
+        self.setIconSize(QSize(22, 22))
+        self.setIcon(icon(glyph, IRIS))
+        self.setProperty('glyph', glyph)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription('展开' + title)
+        self.toggled.connect(lambda on: self.setAccessibleDescription(('收起' if on else '展开') + title))
 
-    def toggle(self):
-        from themes454 import is_dark
-        w = self.host
-        self.anchor.setChecked(w.current_page() == 'account')
-        if self.isVisible():
-            self.hide()
+    def insert_panel(self, layout, panel):
+        layout.addWidget(panel)
+        # Lazily created panels otherwise come after the footer in the tab chain.
+        # Include inactive theme tiles since their tab policy changes on selection.
+        previous = self
+        for child in panel.findChildren(QWidget):
+            if child.focusPolicy() != Qt.NoFocus and child.window() is self.window():
+                QWidget.setTabOrder(previous, child)
+                previous = child
+
+    def focusNextPrevChild(self, forward):
+        moved = super().focusNextPrevChild(forward)
+        if forward and moved and self.isChecked():
+            self.entering.emit()
+        return moved
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if not event.isAutoRepeat():
+                self.click()
+            event.accept()
             return
-        if w.retired or w.account_page.frozen:
-            return
-        for action, glyph in zip(self.actions(), ('person', 'picture', 'download')):
-            action.setIcon(icon(glyph, '#c7cbe0' if is_dark(w) else '#5146bf'))
-        self.setAttribute(Qt.WA_DontShowOnScreen, w.testAttribute(Qt.WA_DontShowOnScreen))
-        x = (self.anchor.width() - self.sizeHint().width()) // 2
-        self.popup(self.anchor.mapToGlobal(QPoint(x, self.anchor.height() + 7)))
-        self.setActiveAction(self.group.checkedAction())
+        super().keyPressEvent(event)
 
-    def eventFilter(self, obj, event):
-        if (obj is self.anchor and event.type() == QEvent.KeyPress
-                and event.key() in (Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter)
-                and event.modifiers() in (Qt.NoModifier, Qt.KeypadModifier, Qt.AltModifier)):
-            self.toggle()
-            return True
-        return super().eventFilter(obj, event)
-
-    def mousePressEvent(self, event):
-        # An outside click normally gets replayed to the underlying widget.
-        # On our own button that would open the menu again immediately.
-        if self.anchor.rect().contains(self.anchor.mapFromGlobal(event.globalPosition().toPoint())):
-            self.setAttribute(Qt.WA_NoMouseReplay)
-        super().mousePressEvent(event)
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(self.palette().buttonText().color(), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.translate(self.width() - 34, self.height() // 2)
+        if self.isChecked():
+            painter.rotate(180)
+        painter.drawPolyline([QPointF(-6, -3), QPointF(0, 3), QPointF(6, -3)])
+        painter.end()
 
 
 class AccountPage(AccountFlow, QWidget):
@@ -602,15 +598,9 @@ class AccountPage(AccountFlow, QWidget):
             self.offline = str(error)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 0)
-        self.menu = AccountMenu(host)
-        self.overview_btn, self.appearance_btn, self.downloads_btn = self.menu.actions()
-        self.menu.triggered.connect(self.open_section)
-        self.overview_btn.setChecked(True)
-        self.views = QStackedWidget()
-        layout.addWidget(self.views, 1)
         self.downloads = None
         self.overview = QScrollArea()
-        self.views.addWidget(self.overview)
+        layout.addWidget(self.overview)
         self.overview.setWidgetResizable(True)
         view = QWidget()
         self.overview.setWidget(view)
@@ -678,62 +668,88 @@ class AccountPage(AccountFlow, QWidget):
                 button('恢复备份', lambda: host.archive(True), 'ghost'),
                 button('备份学习数据', lambda: host.archive(False), '', 'archive'))
         layout.addWidget(data)
+        self.appearance_btn = SectionButton('外观', 'picture')
+        self.downloads_btn = SectionButton('我的资源', 'download')
+        self.appearance_box, self.downloads_box = QVBoxLayout(), QVBoxLayout()
+        for section, header in ((self.appearance_box, self.appearance_btn),
+                                (self.downloads_box, self.downloads_btn)):
+            section.setSpacing(10)
+            section.addWidget(header)
+            layout.addLayout(section)
+            header.entering.connect(partial(self._reveal, header, section))
+        self.appearance_btn.clicked.connect(self.toggle_appearance)
+        self.downloads_btn.clicked.connect(self.toggle_downloads)
         layout.addStretch()
         self.refresh()
 
-    def open_section(self, action):
-        self.menu.hide()
-        w = self.host
-        if w.current_page() != 'account':
-            w.switch('account')
-        if w.retired or self.frozen or w.current_page() != 'account':
-            self.current_section().setChecked(True)
-            return
-        if action is self.appearance_btn:
-            w.appearance.open()
-        elif action is self.downloads_btn:
-            self.show_downloads()
-        else:
-            self.show_overview()
-        # A background load or backup can prevent opening the appearance page.
-        self.current_section().setChecked(True)
+    def _available(self):
+        return not self.host.retired and not self.frozen and self.host.current_page() == 'account'
 
-    def current_section(self):
-        if self.views.currentWidget() is self.overview:
-            return self.overview_btn
-        if self.views.currentWidget() is self.downloads:
-            return self.downloads_btn
-        return self.appearance_btn
+    def _reveal(self, header, section):
+        # Wait for the outer scroll area to recompute its range. If the panel
+        # is taller than the viewport, keep the toggle and first controls in view.
+        def reveal():
+            if not header.isChecked() or not self._available():
+                return
+            scroll = self.overview
+            bar = scroll.verticalScrollBar()
+            rect = section.geometry()
+            bottom = rect.bottom() + 12 - scroll.viewport().height()
+            bar.setValue(min(rect.top() - 8, max(bar.value(), bottom)))
+        QTimer.singleShot(0, self, reveal)
+
+    def toggle_appearance(self, opened):
+        controller = self.host.appearance
+        if self._available():
+            if opened:
+                controller.open()
+            elif controller.dialog is not None:
+                controller.dialog.reject()
+        self.appearance_btn.setChecked(controller.dialog is not None)
+
+    def show_appearance(self, page):
+        self.appearance_btn.insert_panel(self.appearance_box, page)
+        self.appearance_btn.setChecked(True)
+        page.show()
+        self._reveal(self.appearance_btn, self.appearance_box)
+
+    def leave_appearance(self, page):
+        self.appearance_btn.setChecked(False)
+        page.hide()
+        self.appearance_box.removeWidget(page)
+        if self._available():
+            self.appearance_btn.setFocus(Qt.OtherFocusReason)
+            self.overview.ensureWidgetVisible(self.appearance_btn)
+
+    def toggle_downloads(self, opened):
+        if self._available():
+            if opened:
+                self.show_downloads()
+            elif self.downloads is not None:
+                self.downloads.hide()
+        self.downloads_btn.setChecked(self.downloads is not None and not self.downloads.isHidden())
+
+    def show_downloads(self):
+        if not self._available():
+            return
+        if self.downloads is None:
+            from downloads455 import Downloads
+            self.downloads = Downloads(self.host)
+            self.downloads_btn.insert_panel(self.downloads_box, self.downloads)
+        self.downloads_btn.setChecked(True)
+        self.downloads.show()
+        self._reveal(self.downloads_btn, self.downloads_box)
 
     def show_overview(self):
         draft = self.host.appearance.dialog
         if draft is not None:
             draft.reject()
-        self.views.setCurrentWidget(self.overview)
-        self.overview_btn.setChecked(True)
-
-    def show_appearance(self, page):
-        self.views.addWidget(page)
-        self.views.setCurrentWidget(page)
-        self.appearance_btn.setChecked(True)
-
-    def leave_appearance(self, page):
-        self.views.setCurrentWidget(self.overview)
-        self.views.removeWidget(page)
-        self.overview_btn.setChecked(True)
-
-    def show_downloads(self):
-        if self.host.appearance.dialog is not None:
-            self.host.appearance.dialog.reject()
-        if self.downloads is None:
-            from downloads455 import Downloads
-            self.downloads = Downloads(self.host)
-            self.views.addWidget(self.downloads)
-        self.views.setCurrentWidget(self.downloads)
-        self.downloads_btn.setChecked(True)
+        if self.downloads is not None:
+            self.downloads.hide()
+        self.downloads_btn.setChecked(False)
+        self.overview.verticalScrollBar().setValue(0)
 
     def shutdown(self):
-        self.menu.hide()
         if self.downloads is not None:
             self.downloads.shutdown()
         super().shutdown()

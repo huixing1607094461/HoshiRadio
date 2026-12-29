@@ -86,9 +86,15 @@ QProgressBar::chunk {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #655b
 QMenu {background:white;padding:5px;border:1px solid #d6d8e8}
 QMenu::item {padding:7px 20px}
 QMenu::item:selected {background:#eceaff;color:#5249b7}
-QMenu#accountMenu {padding:6px}
-QMenu#accountMenu::item {padding:10px 18px;border-radius:6px}
-QMenu#accountMenu::icon {left:9px}
+QPushButton#accountSection {
+    text-align:left; padding:0 22px; border:1px solid #e6e7f2; border-radius:16px;
+    background:white; color:#232345; font-size:18px; font-weight:700
+}
+QPushButton#accountSection:hover {background:#fdfcff; border-color:#c7c1f4}
+QPushButton#accountSection:checked {background:#eeedfd; color:#504abf; border-color:#c7c1f4}
+QPushButton#accountSection:focus {border:2px solid #8273ef; padding:0 21px}
+QPushButton#accountSection:pressed {background:#e0dffc}
+QPushButton#accountSection:disabled {color:#9fa4b8}
 QToolTip {background:#202343;color:white;padding:5px;border:0}
 """
 

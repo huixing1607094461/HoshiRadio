@@ -46,7 +46,7 @@ class WindowColors(QObject):
         if isinstance(widget, QPushButton) and (glyph := widget.property('glyph')):
             selected = widget.objectName() == 'navTab' and widget.isChecked()
             tint = ('#d6d2ff' if selected else '#c7cbe0') if dark else (
-                IRIS if selected or widget.objectName() == 'hero' else INK)
+                IRIS if selected or widget.objectName() in ('hero', 'accountSection') else INK)
             if getattr(widget, '_glyph_tint', None) != tint:
                 widget._glyph_tint = tint
                 widget.setIcon(icon(glyph, tint))

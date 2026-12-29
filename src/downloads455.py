@@ -12,7 +12,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
 import appearance450 as local
-from design import button, label, row
+from design import button, label, panel, row
 from download_icons456 import MediaGrid
 from download_previews457 import Previews
 from profiles365 import DOWNLOADS, MEDIA, PROFILES
@@ -195,23 +195,26 @@ class Downloads(QWidget):
         self.items = ()
         self.task = None
         self.closed = False
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 10, 16, 12)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        frame, layout = panel(14, 6)
+        layout.setContentsMargins(14, 10, 14, 10)
+        outer.addWidget(frame)
         self.refresh_btn = button('刷新', self.refresh)
         self.recover_btn = button('找回旧下载', self.recover)
         self.recover_btn.setToolTip('仅复制选中的音视频到本库下载目录，保留原件。')
         self.open_folder = button('打开文件夹', lambda: self.open())
         self.open_file = button('打开文件', self.open_selected, 'go')
-        row(layout, label('下载资源', 'head'), None, self.refresh_btn, self.recover_btn)
+        self.message = label('', 'muted')
+        self.message.setWordWrap(True)
+        row(layout, self.message, self.refresh_btn, self.recover_btn, self.open_folder,
+            self.open_file).setStretch(0, 1)
         self.list = MediaGrid()
         self.previews = Previews(self)
         self.list.setAccessibleName('本库下载的音视频')
         self.list.currentRowChanged.connect(self.controls)
         self.list.itemActivated.connect(self.open_selected)
-        layout.addWidget(self.list, 1)
-        self.message = label('', 'muted')
-        self.message.setWordWrap(True)
-        row(layout, self.message, self.open_folder, self.open_file).setStretch(0, 1)
+        layout.addWidget(self.list)
         self.finished.connect(self._show, Qt.QueuedConnection)
         self.controls()
 
@@ -325,9 +328,12 @@ class Downloads(QWidget):
             self.list.add_file(item.kind, item.name, _size(item.size), modified)
         if items:
             self.list.setCurrentRow(next((i for i, item in enumerate(items) if item.path == selected), 0))
+        self.list.setVisible(bool(items))
+        self.list.updateGeometry()
         self.message.setText(msg)
         self.controls()
-        self.previews.start()
+        if self.isVisible():
+            self.previews.start()
 
     def open_selected(self):
         i = self.list.currentRow()

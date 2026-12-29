@@ -188,7 +188,8 @@ class Appearance(QObject):
         return True
 
     def open(self):
-        if (not self._current() or self.host.account_page.frozen or self.host.archiving
+        if (not self._current() or self.host.current_page() != 'account'
+                or self.host.account_page.frozen or self.host.archiving
                 or self.dialog is not None or not self.host.appearance_btn.isEnabled()):
             return
         from appearance_ui import AppearancePage
@@ -200,16 +201,15 @@ class Appearance(QObject):
         if self.slide is not None and not files.valid(self.slide):
             self.failed = True
             self._render(None)
-        self.dialog = dialog = AppearancePage(self.host, self)
+        self.dialog = AppearancePage(self.host, self)
+        self.dialog.finished.connect(self._finish)
+        self.host.account_page.show_appearance(self.dialog)
 
-        def finished():
-            self.dialog = None
-            self.host.account_page.leave_appearance(dialog)
-            dialog.deleteLater()
-            self._schedule()
-
-        dialog.finished.connect(finished)
-        self.host.account_page.show_appearance(dialog)
+    def _finish(self):
+        page, self.dialog = self.dialog, None
+        self.host.account_page.leave_appearance(page)
+        page.deleteLater()
+        self._schedule()
 
     def shutdown(self):
         if self.closed:

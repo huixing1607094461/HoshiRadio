@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, QSignalBlocker, Signal
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFileDialog, QVBoxLayout, QWidget
 
 from appearance import SlideLoader
 from appearance450 import MINUTES, Settings
@@ -27,16 +27,10 @@ class AppearancePage(QWidget):
         self.slide = None
         self.advancing_from = None
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        layout.addWidget(scroll, 1)
-        body = QWidget()
-        scroll.setWidget(body)
-        box = QVBoxLayout(body)
+        # The account page scrolls the entire section, including the action row.
+        box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(10)
+        box.setSpacing(8)
 
         options, controls = panel(10)
         box.addWidget(options)
@@ -73,7 +67,7 @@ class AppearancePage(QWidget):
         hero.addStretch()
         box.addWidget(self.preview, 1)
 
-        pictures, controls = panel(14, 8)
+        pictures, controls = panel(12, 6)
         box.addWidget(pictures)
         self.state = label('', 'tag')
         self.choose = button('选择图片目录…', self.choose_folder)
@@ -91,13 +85,11 @@ class AppearancePage(QWidget):
         info.setWordWrap(True)
         controls.addWidget(info)
 
-        footer, actions = panel(12)
         self.message = label('')
         self.message.setWordWrap(True)
         self.cancel_btn = button('取消', self.reject)
         self.apply_btn = button('应用', self.apply, 'go')
-        row(actions, self.message, self.cancel_btn, self.apply_btn).setStretch(0, 1)
-        layout.addWidget(footer)
+        row(controls, self.message, self.cancel_btn, self.apply_btn).setStretch(0, 1)
         for action in (self.choose, self.reset, self.next_btn, self.stop, self.cancel_btn, self.apply_btn):
             action.setMinimumHeight(36)
 
@@ -108,7 +100,7 @@ class AppearancePage(QWidget):
         else:
             self.restore()
         if not controller.failed:
-            self.message.setText('「应用」和「取消」只影响背景与轮播。')
+            self.message.setText('点「应用」保存背景与轮播，收起时放弃未应用的更改。')
 
     def rotation_controls(self, box):
         self.order = Choice()

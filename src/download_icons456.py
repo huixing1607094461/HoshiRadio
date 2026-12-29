@@ -1,8 +1,9 @@
 """A keyboard-navigable grid of file icons. Drawing never reads the media."""
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter,
                            QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTextLayout, QTextOption)
-from PySide6.QtWidgets import QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate
+from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QScrollArea, QSizePolicy, QStyle,
+                               QStyledItemDelegate)
 
 _HEIGHT = 86
 
@@ -155,6 +156,8 @@ class MediaGrid(QListWidget):
     def __init__(self):
         super().__init__()
         self.previews = None
+        self.columns = 1
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.setViewMode(QListWidget.IconMode)
         self.setMovement(QListWidget.Static)
         self.setResizeMode(QListWidget.Adjust)
@@ -167,15 +170,23 @@ class MediaGrid(QListWidget):
         self._fit()
         self._icons()
 
+    def sizeHint(self):
+        # Reserve two rows on first show so the outer page can reveal the
+        # section before the asynchronous scan finishes. Empty lists are hidden.
+        rows = 1 if 0 < self.count() <= self.columns else 2
+        return QSize(0, rows * self.gridSize().height() + 2 * self.frameWidth())
+
     def _fit(self):
         # IconMode reserves space for the scrollbar even while it is hidden.
         bar = self.verticalScrollBar()
         reserve = self.style().pixelMetric(QStyle.PM_ScrollBarExtent, None, bar)
         width = max(1, self.maximumViewportSize().width()-reserve-1)
-        self.columns = max(1, (width+40)//174)
-        size = QSize(width//self.columns, _HEIGHT+74 + 2*self.fontMetrics().height())
-        if size != self.gridSize():
+        columns = max(1, (width+40)//174)
+        size = QSize(width//columns, _HEIGHT+74 + 2*self.fontMetrics().height())
+        if size != self.gridSize() or self.columns != columns:
+            self.columns = columns
             self.setGridSize(size)
+            self.updateGeometry()
 
     def visible_rows(self):
         height = self.gridSize().height()
@@ -188,6 +199,16 @@ class MediaGrid(QListWidget):
         super().resizeEvent(event)
         self._fit()
         self.resized.emit()
+
+    def wheelEvent(self, event):
+        super().wheelEvent(event)
+        if not event.isAccepted() and event.angleDelta().y():
+            # Pass unconsumed wheel steps to the profile page at either edge.
+            outer = self.parentWidget()
+            while outer is not None and not isinstance(outer, QScrollArea):
+                outer = outer.parentWidget()
+            if outer is not None:
+                QCoreApplication.sendEvent(outer.verticalScrollBar(), event)
 
     def mousePressEvent(self, event):
         super().mousePressEvent(event)

@@ -98,14 +98,11 @@ class Background(library.Fixtures):
             return db.execute('SELECT max(id) FROM cards').fetchone()[0]
 
     def visit(self, page):
-        previous = self.w.current_page()
         self.w.nav[page].click()
-        if page == 'account':
-            self.assertTrue(self.w.account_page.menu.isVisible())
-            self.assertEqual(self.w.current_page(), previous)
-            self.w.account_page.overview_btn.trigger()
         self.app.processEvents()
         self.assertEqual(self.w.current_page(), page)
+        if page == 'account':
+            self.assertTrue(self.w.account_page.overview.isVisible())
 
     def background(self, d):
         self.assertTrue(d.background_button.isEnabled())

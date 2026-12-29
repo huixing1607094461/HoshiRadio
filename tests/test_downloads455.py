@@ -147,7 +147,10 @@ class Window(library.Fixtures):
     def view(self):
         self.w.nav['account'].click()
         account = self.w.account_page
-        account.downloads_btn.trigger()
+        self.assertEqual(self.w.current_page(), 'account')
+        self.assertFalse(account.downloads_btn.isChecked())
+        account.downloads_btn.click()
+        self.assertTrue(account.downloads_btn.isChecked())
         self.assertTrue(account.downloads.isVisible())
         previews = account.downloads.previews
         self.addCleanup(self.wait_for, lambda: not previews.workers)
@@ -157,6 +160,113 @@ class Window(library.Fixtures):
     def ready(self, view):
         self.wait_for(lambda: not view.busy)
         self.assertTrue(view.refresh_btn.isEnabled())
+
+    def test_inline_resources_fit_the_profile_and_wheel_passes_both_edges(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtGui import QWheelEvent
+        self.w.resize(1120, 670)
+        view = self.view()
+        grid, page = view.list, self.w.account_page.overview
+        inner, outer = grid.verticalScrollBar(), page.verticalScrollBar()
+        self.ready(view)
+        self.assertTrue(page.widget().isAncestorOf(view))
+        self.assertTrue(grid.isHidden())
+        self.assertTrue(view.open_folder.isEnabled())
+        self.root.mkdir(exist_ok=True)
+        (self.root/('特別編🎧'*22 + '.mp4')).write_bytes(b'first')
+        view.refresh_btn.click()
+        self.ready(view)
+        self.wait_for(lambda: grid.viewport().height() == grid.gridSize().height())
+        self.assertEqual(inner.maximum(), 0)
+        for i in range(32):
+            (self.root/f'{i}.wav').write_bytes(b'audio')
+        view.refresh_btn.click()
+        self.ready(view)
+        self.wait_for(lambda: grid.viewport().height() == 2 * grid.gridSize().height())
+        self.assertGreater(inner.maximum(), 0)
+        self.assertGreater(outer.maximum(), 0)
+        self.assertEqual(page.horizontalScrollBar().maximum(), 0)
+        self.assertEqual(grid.horizontalScrollBar().maximum(), 0)
+        from PySide6.QtTest import QTest
+        self.w.appearance_btn.click()
+        self.app.processEvents()
+        page.ensureWidgetVisible(self.w.account_page.downloads_btn)
+        self.w.account_page.downloads_btn.setFocus()
+        for control in (view.refresh_btn, view.recover_btn, view.open_folder, view.open_file, grid):
+            pos = control.mapTo(view, control.rect().bottomRight())
+            self.assertTrue(view.rect().contains(pos))
+            QTest.keyClick(self.w.focusWidget(), Qt.Key_Tab)
+            self.assertIs(self.w.focusWidget(), control)
+            if control is view.refresh_btn:
+                self.wait_for(lambda: page.viewport().rect().contains(
+                    grid.mapTo(page.viewport(), grid.rect().bottomLeft())))
+
+        def wheel(delta):
+            viewport = grid.viewport()
+            pos = viewport.rect().center()
+            event = QWheelEvent(pos, viewport.mapToGlobal(pos), QPoint(), QPoint(0, delta),
+                                Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+            self.app.sendEvent(viewport, event)
+            self.assertTrue(event.isAccepted())
+
+        outer.setValue(outer.maximum())
+        grid.scrollToTop()
+        wheel(120)
+        self.assertEqual(inner.value(), 0)
+        self.assertLess(outer.value(), outer.maximum())
+        before = outer.value()
+        wheel(-120)
+        self.assertGreater(inner.value(), 0)
+        self.assertEqual(outer.value(), before)
+        grid.scrollToBottom()
+        wheel(-120)
+        self.assertGreater(outer.value(), before)
+
+    def test_height_tracks_column_count_even_when_the_tile_width_is_unchanged(self):
+        self.w.resize(1145, 720)
+        self.root.mkdir(exist_ok=True)
+        for i in range(7):
+            (self.root/f'{i}.mp4').write_bytes(b'test')
+        view = self.view()
+        self.ready(view)
+        grid = view.list
+        # At the standard desktop font the tiles remain 171 px wide, but
+        # resizing the profile changes six columns to seven and back.
+        for width, rows in ((1145, 2), (1320, 1), (1145, 2)):
+            self.w.resize(width, 720)
+            self.wait_for(lambda: grid.viewport().height() == rows * grid.gridSize().height())
+            self.assertEqual(grid.verticalScrollBar().maximum(), 0)
+
+    def test_folding_during_scan_stays_quiet_and_reopening_refreshes_the_same_grid(self):
+        started, release = Event(), Event()
+        self.root.mkdir(exist_ok=True)
+        (self.root/'ひとつ.mp4').write_bytes(b'first')
+
+        def collect(home, cancel):
+            started.set()
+            release.wait(6)
+            return 0
+
+        with patch('download_audio455.collect', side_effect=collect), \
+                patch('media_preview457.preview', return_value=None) as decoder:
+            view = self.view()
+            account = self.w.account_page
+            try:
+                self.wait_for(started.is_set)
+                account.downloads_btn.click()
+                self.assertTrue(view.isHidden())
+                self.assertFalse(account.downloads_btn.isChecked())
+            finally:
+                release.set()
+                self.ready(view)
+            self.assertFalse(view.previews.active or view.previews.workers)
+            decoder.assert_not_called()
+            (self.root/'もうひとつ.mp3').write_bytes(b'second')
+            account.downloads_btn.click()
+            self.assertIs(account.downloads, view)
+            self.ready(view)
+            self.wait_for(lambda: len(view.previews.cache) == 2)
+            self.assertEqual(decoder.call_count, 2)
 
     def test_recover_only_selected_then_open_refresh_and_detect_replacement(self):
         src = self.old/'歌 #1.mp3'
@@ -345,10 +455,10 @@ class Window(library.Fixtures):
             previews = view.previews
             try:
                 self.wait_for(lambda: len(calls) == 1)
-                self.w.account_page.overview_btn.trigger()
+                self.w.account_page.downloads_btn.click()
                 self.assertTrue(calls[0].is_set())
                 path.write_bytes(b'bb')
-                self.w.account_page.downloads_btn.trigger()
+                self.w.account_page.downloads_btn.click()
                 self.wait_for(lambda: previews.image(0) is not None)
                 self.assertFalse(release.is_set())
                 self.assertEqual(previews.image(0).pixelColor(0, 0).blue(), 2)
@@ -380,13 +490,13 @@ class Window(library.Fixtures):
             previews = view.previews
             try:
                 self.wait_for(lambda: len(started) == 1)
-                self.w.account_page.overview_btn.trigger()
+                self.w.account_page.downloads_btn.click()
                 self.assertTrue(started[-1].is_set())
                 release.set()
                 self.wait_for(lambda: not previews.workers)
                 self.assertFalse(previews.cache)
                 release.clear()
-                self.w.account_page.downloads_btn.trigger()
+                self.w.account_page.downloads_btn.click()
                 self.wait_for(lambda: len(started) == 2)
                 view.refresh_btn.click()
                 self.assertTrue(started[-1].is_set())

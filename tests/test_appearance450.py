@@ -138,13 +138,14 @@ class Picker(Images):
         self.controller = self.w.appearance
         self.wait_for(lambda: not self.controller.loader.busy)
         self.assertTrue(self.w.appearance_btn.isEnabled())
-        self.assertFalse(self.w.account_page.menu.isVisible())
+        self.assertFalse(self.w.appearance_btn.isChecked())
 
     def dialog(self):
         self.w.nav['account'].click()
-        self.assertTrue(self.w.account_page.menu.isVisible())
-        self.w.appearance_btn.trigger()
-        self.assertFalse(self.w.account_page.menu.isVisible())
+        self.assertEqual(self.w.current_page(), 'account')
+        self.assertTrue(self.w.appearance_btn.isVisible())
+        self.w.appearance_btn.click()
+        self.assertTrue(self.w.appearance_btn.isChecked())
         d = self.controller.dialog
         self.assertTrue(d and d.isVisible())
         self.assertIs(d.window(), self.w)
@@ -211,6 +212,29 @@ class Picker(Images):
         QTest.keyClick(d.themes['dark'], Qt.Key_Escape)
         self.assertIsNone(self.controller.dialog)
         self.assertTrue(self.dialog().themes['dark'].isChecked())
+
+    def test_appearance_uses_the_account_scroll_area_and_keeps_actions_reachable(self):
+        from PySide6.QtWidgets import QScrollArea
+        self.start()
+        self.w.resize(1120, 670)
+        d = self.dialog()
+        self.assertEqual(d.findChildren(QScrollArea), [])
+        areas = [a for a in self.w.account_page.findChildren(QScrollArea) if a.isAncestorOf(d)]
+        self.assertEqual(len(areas), 1)
+        area = areas[0]
+        view = area.viewport()
+        self.wait_for(lambda: view.rect().contains(d.apply_btn.mapTo(view, d.apply_btn.rect().bottomRight())))
+        self.assertTrue(view.rect().contains(self.w.appearance_btn.mapTo(view, self.w.appearance_btn.rect().topLeft())))
+        self.choose(d, self.photos)
+        for width in (1120, 1480, 1120):
+            self.w.resize(width, 670)
+            self.app.processEvents()
+            self.assertEqual(area.horizontalScrollBar().maximum(), 0)
+            self.assertGreaterEqual(d.width(), d.minimumSizeHint().width())
+            self.assertGreaterEqual(d.height(), d.heightForWidth(d.width()))
+            area.ensureWidgetVisible(d.apply_btn)
+            center = d.apply_btn.mapTo(area.viewport(), d.apply_btn.rect().center())
+            self.assertTrue(area.viewport().rect().contains(center))
 
     def test_preview_is_isolated_until_apply_then_restart_and_restore_fixed_art(self):
         files = {p: p.read_bytes() for p in self.photos.iterdir()}
@@ -394,7 +418,7 @@ class Picker(Images):
         self.banners()
         self.assertFalse(self.config.exists())
 
-    def test_leave_during_preview_cancels_the_load_and_restores_the_active_image(self):
+    def test_collapse_during_preview_discards_late_results_after_reopening(self):
         self.files.save(self.home, self.second)
         self.start()
         d = self.dialog()
@@ -402,11 +426,18 @@ class Picker(Images):
             self.choose(d, self.photos, wait=False)
             self.wait_for(started.is_set)
             token = d.loader.task
-            self.w.nav['account'].click()
-            self.assertTrue(self.w.account_page.menu.isVisible())
-            self.w.account_page.overview_btn.trigger()
+            self.w.account_page.downloads_btn.click()
+            self.assertIs(self.controller.dialog, d)
+            self.assertFalse(token.is_set())
+            self.w.appearance_btn.click()
             self.assertTrue(token.is_set())
             self.assertIsNone(self.controller.dialog)
+            self.assertFalse(self.w.appearance_btn.isChecked())
+            self.w.appearance_btn.click()
+            reopened = self.controller.dialog
+            self.assertIsNot(reopened, d)
             d.loader.finished.emit(token, old)
+        self.assertEqual(reopened.settings, self.second)
+        self.assertEqual(reopened.preview.background.pixelColor(0, 0).name(), '#0000ff')
         self.assertEqual(self.files.load(self.home), self.second)
         self.banners('#0000ff')

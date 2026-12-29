@@ -64,7 +64,7 @@ class Workspace(StudioLayout):
             'review': ('收藏与复习','save'), 'account': ('我的','person'),
         }
         for name,(title,symbol) in self.sections.items():
-            b=button(' '+title, None if name=='account' else lambda _,j=name:self.switch(j),'navTab',symbol)
+            b=button(' '+title, lambda _,j=name:self.switch(j),'navTab',symbol)
             b.setCheckable(True)
             self.nav[name]=b
         self.preferences=button('',self.options_dialog,'icon','settings')
@@ -282,8 +282,9 @@ class Workspace(StudioLayout):
             dialog.stop()
 
     def switch(self,page,*,review_card=None):
-        self.account_page.menu.hide()
         if self.retired or self.account_page.frozen:
+            for name, tab in self.nav.items():
+                tab.setChecked(name == self.current_page())
             return
         if (self.downloading or self.processing or self.analyzing) and page not in ('studio','review'):
             self.nav[page].setChecked(False)

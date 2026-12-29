@@ -317,6 +317,35 @@ class Handoff(library.Fixtures):
         self.assertIsNone(self.w.account_page.session)
         self.assertEqual(self.service.refresh.call_count, 2)
 
+    def test_switching_libraries_closes_both_sections_without_transferring_the_draft(self):
+        from appearance450 import Settings, load
+        from test_appearance450 import picture
+        picture(self.home / '访客.png', '#8844ff')
+        media = self.home / '下载视频'
+        media.mkdir()
+        (media / '访客.wav').write_bytes((self.folder / 'audio.wav').read_bytes())
+        self.page.appearance_btn.click()
+        draft = self.w.appearance.dialog
+        draft.themes['dark'].click()
+        draft.request(Settings(folder=str(self.home), name='访客.png'))
+        self.wait_for(lambda: draft.slide is not None)
+        self.page.downloads_btn.click()
+        downloads = self.page.downloads
+        self.wait_for(lambda: not downloads.busy)
+        self.assertEqual([item.name for item in downloads.items], ['访客.wav'])
+        self.assertTrue(draft.isVisible() and downloads.isVisible())
+
+        self.enter(session())
+        self.assertTrue(draft.closed and downloads.closed)
+        self.assertTrue(self.page.overview.isVisible())
+        self.assertFalse(self.page.appearance_btn.isChecked() or self.page.downloads_btn.isChecked())
+        self.assertIsNone(self.w.appearance.dialog)
+        self.assertEqual(self.w.appearance.settings, Settings())
+        self.assertEqual(load(self.home), Settings(theme='dark'))
+        self.page.downloads_btn.click()
+        self.wait_for(lambda: not self.page.downloads.busy)
+        self.assertFalse(self.page.downloads.items)
+
     def test_failed_restart_stays_guest_and_rejects_late_response(self):
         active = session()
         self.w.close()
@@ -436,7 +465,7 @@ class Handoff(library.Fixtures):
         self.assertIn(active.registered, self.page.profile.text())
         self.assertEqual(self.page.title.accessibleName(), active.nickname)
         self.assertEqual(self.page.identity.accessibleName(), active.masked)
-        self.assertIs(self.page.views.currentWidget(), self.page.overview)
+        self.assertTrue(self.page.overview.isVisible())
         self.assertEqual(self.page.overview.horizontalScrollBar().maximum(), 0)
         image = QImage(300, 100, QImage.Format_RGB32)
         image.fill(QColor('blue'))

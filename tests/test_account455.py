@@ -73,7 +73,7 @@ class OnlineTracks(library.Fixtures):
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'Windows desktop')
-class AccountTabs(library.Fixtures):
+class AccountSections(library.Fixtures):
     launch = library.Interface.launch
     wait_for = library.Interface.wait_for
 
@@ -85,52 +85,128 @@ class AccountTabs(library.Fixtures):
         self.enterContext(patch('Hasu.HOME', self.home))
         self.enterContext(patch('teaching_settings.settings_path', return_value=self.home / 'fake.dpapi'))
 
-    def test_menu_opens_and_closes_without_switching_or_interrupting_playback(self):
+    def test_one_click_shows_profile_then_full_width_sections_below_backup(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPushButton, QScrollArea
+        w = self.launch()
+        w.resize(1120, 670)
+        w.switch('studio')
+        anchor, page = w.nav['account'], w.account_page
+        anchor.click()
+        self.app.processEvents()
+        self.assertEqual(w.current_page(), 'account')
+        self.assertTrue(anchor.isChecked())
+        self.assertTrue(page.title.isVisible() and page.settings.isVisible())
+        self.assertIs(w.appearance_btn, page.appearance_btn)
+        area = page.overview
+        self.assertIsInstance(area, QScrollArea)
+        self.assertEqual(area.verticalScrollBar().value(), 0)
+        self.assertEqual(area.horizontalScrollBar().maximum(), 0)
+        self.assertIsNone(w.appearance.dialog)
+        self.assertIsNone(page.downloads)
+        body = area.widget()
+        backup = next(b for b in body.findChildren(QPushButton) if b.text() == '备份学习数据')
+        previous_bottom = backup.mapTo(body, backup.rect().bottomLeft()).y()
+        for btn, title in ((page.appearance_btn, '外观'), (page.downloads_btn, '我的资源')):
+            self.assertIsInstance(btn, QPushButton)
+            self.assertEqual(btn.text(), title)
+            self.assertEqual(btn.accessibleName(), title)
+            self.assertFalse(btn.isChecked())
+            self.assertGreater(btn.mapTo(body, QPoint()).y(), previous_bottom)
+            self.assertGreater(btn.width(), area.viewport().width() * .85)
+            previous_bottom = btn.mapTo(body, btn.rect().bottomLeft()).y()
+        for btn in (page.appearance_btn, page.downloads_btn):
+            for x, opened in ((20, True), (btn.width() - 32, False)):
+                area.ensureWidgetVisible(btn)
+                point = QPoint(x, btn.height() // 2)
+                self.assertTrue(area.viewport().rect().contains(btn.mapTo(area.viewport(), point)))
+                QTest.mouseClick(btn, Qt.LeftButton, pos=point)
+                self.app.processEvents()
+                self.assertEqual(btn.isChecked(), opened)
+                self.assertIn('收起' if opened else '展开', btn.accessibleDescription())
+                self.assertTrue(page.overview.isVisible() and page.title.isVisible())
+        self.assertIsNone(w.appearance.dialog)
+        self.assertFalse(page.downloads.isVisible())
+
+    def test_keyboard_opens_and_closes_each_section_independently_in_one_scroll_area(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
         w = self.launch()
-        w.switch('studio')
-        anchor, page = w.nav['account'], w.account_page
-        with patch.object(w, 'silence') as silence:
-            anchor.click()
-            self.assertTrue(page.menu.isVisible())
-            self.assertFalse(anchor.isChecked())
-            self.assertEqual([a.text() for a in page.menu.actions()], ['个人中心', '外观', '我的下载'])
-            anchor.click()
-            self.assertFalse(page.menu.isVisible())
-            QTest.keyClick(anchor, Qt.Key_Down)
-            self.assertTrue(page.menu.isVisible())
-            QTest.keyClick(page.menu, Qt.Key_Escape)
-            self.assertFalse(page.menu.isVisible())
-            self.assertEqual(w.current_page(), 'studio')
-            silence.assert_not_called()
-        QTest.keyClick(anchor, Qt.Key_Return)
-        self.assertIs(page.menu.activeAction(), page.overview_btn)
-        QTest.keyClick(page.menu, Qt.Key_Down)
-        QTest.keyClick(page.menu, Qt.Key_Return)
-        self.assertEqual(w.current_page(), 'account')
-        self.assertTrue(anchor.isChecked())
-        self.assertTrue(w.appearance.dialog.isVisible())
-        self.assertFalse(page.menu.isVisible())
-        anchor.click()
-        self.assertIs(page.menu.activeAction(), page.appearance_btn)
-        QTest.keyClick(page.menu, Qt.Key_Escape)
-        self.assertTrue(w.appearance.dialog.isVisible())
+        w.resize(1120, 670)
+        w.nav['account'].click()
+        page = w.account_page
+        area = page.overview
+        self.app.processEvents()
+        collapsed = area.verticalScrollBar().maximum()
+        for button, key, appearance, resources in (
+                (page.appearance_btn, Qt.Key_Space, True, False),
+                (page.downloads_btn, Qt.Key_Return, True, True),
+                (page.appearance_btn, Qt.Key_Enter, False, True),
+                (page.downloads_btn, Qt.Key_Space, False, False)):
+            area.ensureWidgetVisible(button)
+            button.setFocus()
+            QTest.keyClick(button, key)
+            self.app.processEvents()
+            self.assertIs(w.focusWidget(), button)
+            self.assertEqual(page.appearance_btn.isChecked(), appearance)
+            self.assertEqual(page.downloads_btn.isChecked(), resources)
+            self.assertEqual(w.appearance.dialog is not None, appearance)
+            self.assertEqual(page.downloads is not None and page.downloads.isVisible(), resources)
+            self.assertEqual(area.horizontalScrollBar().maximum(), 0)
+            if button.isChecked():
+                self.assertGreater(area.verticalScrollBar().maximum(), collapsed)
+                self.assertTrue(area.viewport().rect().contains(button.mapTo(area.viewport(), button.rect().center())))
+        self.wait_for(lambda: area.verticalScrollBar().maximum() == collapsed)
+
+    def test_tab_enters_the_section_below_its_header_in_reverse_open_order(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        w = self.launch()
+        w.nav['account'].click()
+        page = w.account_page
+        page.downloads_btn.click()
+        self.wait_for(lambda: not page.downloads.busy)
+        for theme in ('system', 'dark'):
+            with self.subTest(theme=theme):
+                page.appearance_btn.click()
+                self.app.processEvents()
+                draft = w.appearance.dialog
+                chosen = draft.themes[theme]
+                self.assertTrue(chosen.isChecked())
+                for header, first in ((page.appearance_btn, chosen),
+                                      (page.downloads_btn, page.downloads.refresh_btn)):
+                    header.setFocus()
+                    QTest.keyClick(header, Qt.Key_Tab)
+                    self.assertIs(w.focusWidget(), first)
+                    QTest.keyClick(first, Qt.Key_Backtab, Qt.ShiftModifier)
+                    self.assertIs(w.focusWidget(), header)
+                draft.themes['dark'].click()
+                page.appearance_btn.click()
+                self.assertIsNone(w.appearance.dialog)
+                self.assertTrue(page.downloads.isVisible())
 
     def test_blocked_navigation_does_not_open_a_hidden_draft_or_downloads(self):
         w = self.launch()
         page = w.account_page
         with patch.object(w, 'processing', True):
+            w.nav['account'].click()
+            self.assertEqual(w.current_page(), 'home')
             for item in (page.appearance_btn, page.downloads_btn):
-                w.nav['account'].click()
-                item.trigger()
-                self.assertEqual(w.current_page(), 'home')
-                self.assertTrue(page.overview_btn.isChecked())
-                self.assertFalse(page.menu.isVisible())
+                item.click()
+                self.assertFalse(item.isChecked())
+        w.nav['account'].click()
+        page.freeze(True)
+        try:
+            for item in (page.appearance_btn, page.downloads_btn):
+                item.click()
+                self.assertFalse(item.isChecked())
+        finally:
+            page.freeze(False)
         self.assertIsNone(page.downloads)
         self.assertIsNone(w.appearance.dialog)
 
-    def test_switch_to_my_downloads_keeps_theme_but_discards_background_draft(self):
+    def test_resources_keep_background_draft_until_leaving_my_page(self):
         from appearance450 import Settings, load
         from test_appearance450 import picture
         from PySide6.QtWidgets import QDialog
@@ -140,9 +216,8 @@ class AccountTabs(library.Fixtures):
         (root / '节目.mp4').write_bytes(b'fixture')
         w = self.launch()
         a = w.account_page
-        self.assertFalse(a.menu.isVisible())
         w.nav['account'].click()
-        w.appearance_btn.trigger()
+        w.appearance_btn.click()
         page = w.appearance.dialog
         self.assertIs(page.window(), w)
         self.assertNotIsInstance(page, QDialog)
@@ -151,17 +226,26 @@ class AccountTabs(library.Fixtures):
         page.request(Settings(folder=str(self.home), name='彩.png'))
         self.wait_for(lambda: page.slide is not None)
         page.themes['dark'].click()
-        w.nav['account'].click()
-        a.downloads_btn.trigger()
+        draft = page.slide
+        a.downloads_btn.click()
         self.wait_for(lambda: not a.downloads.busy)
-        self.assertIsNone(w.appearance.dialog)
+        self.assertIs(w.appearance.dialog, page)
+        self.assertIs(page.slide, draft)
+        self.assertTrue(a.appearance_btn.isChecked() and a.downloads_btn.isChecked())
         self.assertEqual(load(self.home), Settings(theme='dark'))
         self.assertTrue(w.property('dark'))
         self.assertEqual({r.name for r in a.downloads.items}, {'音声.wav', '节目.mp4'})
-        self.assertTrue(a.downloads_btn.isChecked())
-        w.switch('home')
-        w.switch('account')
-        self.assertTrue(a.overview.isVisible() and a.overview_btn.isChecked())
+        w.nav['home'].click()
+        self.assertIsNone(w.appearance.dialog)
+        self.assertEqual(load(self.home), Settings(theme='dark'))
+        w.nav['account'].click()
+        self.app.processEvents()
+        self.assertTrue(a.overview.isVisible())
+        self.assertEqual(a.overview.verticalScrollBar().value(), 0)
+        self.assertFalse(a.appearance_btn.isChecked() or a.downloads_btn.isChecked())
+        self.assertFalse(a.downloads.isVisible())
+        w.appearance_btn.click()
+        self.assertIsNone(w.appearance.dialog.slide)
         w.close()
         self.assertTrue(a.downloads.closed)
 
@@ -171,7 +255,7 @@ class AccountTabs(library.Fixtures):
         picture(self.home / '彩.png', '#123456')
         w = self.launch()
         w.nav['account'].click()
-        w.appearance_btn.trigger()
+        w.appearance_btn.click()
         page = w.appearance.dialog
         page.request(Settings(folder=str(self.home), name='彩.png'))
         self.assertTrue(page.loader.busy)
@@ -181,6 +265,7 @@ class AccountTabs(library.Fixtures):
         self.assertEqual(page.slide.settings.theme, 'dark')
         page.apply_btn.click()
         self.assertIsNone(w.appearance.dialog)
+        self.assertFalse(w.appearance_btn.isChecked())
         self.assertEqual(load(self.home), Settings(folder=str(self.home), name='彩.png', theme='dark'))
 
     def test_system_recolor_keeps_selection_and_does_not_restore_hidden_answers(self):

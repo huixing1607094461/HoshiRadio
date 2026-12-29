@@ -140,7 +140,6 @@ class AccountUI(library.Fixtures):
         self.w = self.launch()
         self.w.resize(1120, 720)
         self.w.nav['account'].click()
-        self.w.account_page.overview_btn.trigger()
         self.app.processEvents()
         self.page = self.w.account_page
         self.service = Mock(spec=AuthService, host='test.invalid')
@@ -159,7 +158,7 @@ class AccountUI(library.Fixtures):
         self.assertFalse(self.page.register.isEnabled())
         self.assertTrue(self.page.settings.isEnabled())
         self.assertIn('待接入', self.page.state.text())
-        self.assertIs(self.page.views.currentWidget(), self.page.overview)
+        self.assertTrue(self.page.overview.isVisible())
         self.assertEqual(self.page.overview.horizontalScrollBar().maximum(), 0)
         with patch('account_ui.QMessageBox.information') as info:
             self.page.settings.click()
