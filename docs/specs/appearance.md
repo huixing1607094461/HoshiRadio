@@ -1,10 +1,24 @@
 # 背景与个性化
 
-[返回知识库](../README.md) · [操作说明](../使用说明.md#455-我的外观与下载)
+[返回知识库](../README.md) · [操作说明](../使用说明.md#456-系统主题与下载图标)
+
+## 系统主题与下载图标
+
+2026-12-29 在 4.5.6 调整主题操作和下载浏览方式。下方 4.5.5 及更早章节保留当时的行为。当前操作见[使用说明](../使用说明.md#456-系统主题与下载图标)。
+
+- [主题卡](../../src/theme_tiles456.py)依次显示浅色、深色及左右分色的跟随系统。三张卡共用一个 Tab 停靠点，方向键循环切换，Home 和 End 跳首尾。选中的边框表示偏好，旁边的文字说明实际配色。系统变化只刷新跟随系统的窗口，未知时沿用浅色回退。
+- [主题保存](../../src/appearance.py)只替换当前库已提交设置中的 `theme`，沿用原配置和原子写入。重复选中不写盘，写入失败恢复原选择。主题与背景读取、轮播计时、布局草稿分开，迟到的预览采用最新主题。取消或「重置背景与布局」都保留已存主题。
+- [下载网格](../../src/download_icons456.py)按控件宽度排布，按类型共用播放和波形图标，保留完整名称提示、类型、大小及修改时间。无需解码媒体或另存缩略图。[下载页](../../src/downloads455.py)沿用分库和打开前校验。选中后按 Enter 或双击只打开一次，点击空白后回车不应打开上一项。
+
+### 4.5.6 调研与验证
+
+- 界面与主题分工核对 Arke 的[预览卡与键盘](https://github.com/Koimsurai/Arke/blob/00edfa5389300ec144a1b2aa86dfda242087c554/crates/app/src/workspace/settings_panel/tiles.rs#L140-L351)、[即选即存](https://github.com/Koimsurai/Arke/blob/00edfa5389300ec144a1b2aa86dfda242087c554/crates/app/src/workspace/settings_panel.rs#L5-L13)与[系统配色判断](https://github.com/Koimsurai/Arke/blob/00edfa5389300ec144a1b2aa86dfda242087c554/crates/app/src/workspace/look.rs#L35-L61)。其[许可](https://github.com/Koimsurai/Arke/blob/00edfa5389300ec144a1b2aa86dfda242087c554/Cargo.toml#L25-L30)为 AGPL-3.0-only，另有 [NOTICE](https://github.com/Koimsurai/Arke/blob/00edfa5389300ec144a1b2aa86dfda242087c554/NOTICE) 条款。仅借鉴该交互。按本项目的学习库和现有保存方式实现，独立绘制精听室示意图，未引入 Arke 源码、图标、其他偏好或依赖。
+- 兼容性与下载分工核对 Qt 6.12.1 的 [Windows 配色处理](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/plugins/platforms/windows/qwindowstheme.cpp#L510-L524)、[图标视图](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/widgets/itemviews/qlistview.cpp#L98-L124)和[网格测试](https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/tests/auto/widgets/itemviews/qlistview/tst_qlistview.cpp#L375-L436)。复用现有 PySide6 的 QStyleHints 通知和 QListWidget 图标模式，沿用 Qt 商业或 LGPL-3.0 / GPL-2.0 / GPL-3.0 许可选项及[分发审查](../distribution.md)。测试仅参考场景，未复制商业或 GPL-3.0-only 测试代码。
+- 主代理用合成库核对两种配色、缩放、键盘操作、图片加载期间切主题和重启。修正图标宽度恰好填满时少排一列、空白处回车误开旧项的问题。[下载回归](../../tests/test_downloads455.py)覆盖窄窗、长名称及打开次数，[主题回归](../../tests/test_appearance454.py)覆盖 Qt 测试进程配色通知、写入失败和分库隔离，[交互回归](../../tests/test_account455.py)覆盖离页及迟到的图片。未修改 Windows 系统设置，未实测外部播放器或实体跨屏。
 
 ## 我的外观与下载
 
-2026-12-29 在 4.5.5 按使用反馈减少设置项，集中管理下载。下面 4.5.0 到 4.5.4 各节保留设计沿革。旧顶部入口、独立外观对话框、六套预设和阅读调节项以本节为准。
+2026-12-29 在 4.5.5 按使用反馈减少设置项，集中管理下载。下面 4.5.0 到 4.5.4 各节保留设计沿革。旧顶部入口、独立外观对话框、六套预设和阅读调节项在本节记录。主题和下载浏览方式以 4.5.6 为准。
 
 - [个人中心](../../src/account_ui.py)用互斥按钮切换个人中心、外观和我的下载。[外观页](../../src/appearance_ui.py)在主窗内编辑草稿。打开时暂停轮播，应用成功才保存。取消、Esc、换页或关闭都丢弃草稿和过期加载结果。保存失败时保留可重试的选择。
 - [配色](../../src/themes454.py)限定为 `light`、`dark`、`system`。无配置或读取到旧版六个主题标识时跟随系统，无法判断系统颜色时使用浅色。跟随模式监听 Qt 通知，只改变当前库窗口，不写系统设置。验证切换后精听词块、搜索与复习文字、热力图都能读清，隐藏的答案保持隐藏。
