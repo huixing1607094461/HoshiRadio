@@ -51,6 +51,46 @@ class FirstRun(unittest.TestCase):
             self.assertEqual(prompt.call_count, 2)
         self.assertTrue(ui.fresh_install(self.root))
 
+    def test_program_path_is_selectable_and_desktop_shortcut_requires_opt_in(self):
+        for opt_in in (False, True):
+            with self.subTest(opt_in=opt_in):
+                root = self.desktop('4.6.9' if opt_in else '4.6.8')
+                welcome = ui.Welcome(root, root.name)
+                self.addCleanup(welcome.close)
+                self.assertEqual(welcome.entry.text(), str(root / 'HoshiRadio.exe'))
+                for field in (welcome.entry, welcome.location):
+                    self.assertTrue(field.isReadOnly())
+                    self.assertFalse(field.focusPolicy() & Qt.TabFocus)
+                    field.selectAll()
+                    self.assertEqual(field.selectedText(), field.text())
+                self.assertFalse(welcome.link.isChecked())
+                if opt_in:
+                    welcome.link.click()
+                with patch.object(ui, 'Welcome', return_value=welcome), \
+                        patch.object(welcome, 'exec', return_value=QDialog.Accepted), \
+                        patch.object(ui, 'QStandardPaths') as locations, patch.object(ui, 'shortcut') as create:
+                    locations.writableLocation.return_value = str(self.tmp)
+                    self.assertTrue(ui.first_run(root, root.name))
+                    self.assertTrue(ui.first_run(root, root.name))
+                    if opt_in:
+                        create.assert_called_once_with(root, self.tmp, root.name)
+                    else:
+                        locations.writableLocation.assert_not_called()
+                        create.assert_not_called()
+
+    def test_long_path_keeps_welcome_compact(self):
+        root = self.tmp / ('LongName' * 10)
+        root.mkdir()
+        welcome = ui.Welcome(root, '4.6.9')
+        self.addCleanup(welcome.close)
+        welcome.setAttribute(Qt.WA_DontShowOnScreen)
+        welcome.show()
+        self.app.processEvents()
+        self.assertLessEqual(welcome.width(), 700)
+        for field in (welcome.entry, welcome.location):
+            self.assertEqual(field.toolTip(), field.text())
+            self.assertEqual(field.cursorPosition(), 0)
+
     def desktop(self, version, library=False):
         path = self.tmp / version
         path.mkdir()

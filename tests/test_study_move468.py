@@ -46,7 +46,10 @@ class MoveStudy(unittest.TestCase):
         self.w.audio.setMuted(True)
         target = self.move()
         self.assertEqual(study_root(self.home), target, self.page.storage_panel.move_status.text())
-        self.assertTrue((self.home / 'lessons').is_dir())
+        self.assertIn('已清理原位置', self.page.storage_panel.move_status.text())
+        self.assertFalse(any(p.is_file() for p in (self.home / 'lessons').rglob('*')))
+        self.assertTrue((target / 'lessons').is_dir())
+        self.assertTrue(self.media.is_file())
         self.assertTrue(self.w.close())
         self.library = target
         fresh = self.open_guest(first=False)
@@ -79,10 +82,56 @@ class MoveStudy(unittest.TestCase):
         self.assertFalse(self.page.store.path.exists())
         self.assertEqual(self.w.study_home, target / old_library.relative_to(self.home))
         self.assertEqual(self.w.ai_usage.report()['day_tokens'], 22)
+        self.assertFalse((old_library / 'ai_usage362.sqlite3').exists())
         self.page.sign_out()
         self.follow_switch()
         self.assertEqual(self.w.study_home, target)
         self.assertEqual(self.w.ai_usage.report()['day_tokens'], 0)
+
+    def test_cleanup_error_keeps_new_library_and_reports_original(self):
+        self.w = self.launch()
+        self.w.ai_usage.record('单句', '测试', 13)
+        with patch('release_old469.release_files', side_effect=PermissionError):
+            target = self.move()
+        self.assertIn('未能全部清理', self.page.storage_panel.move_status.text())
+        self.assertEqual(study_root(self.home), target)
+        self.assertEqual(self.w.ai_usage.report()['day_tokens'], 13)
+        self.assertTrue((self.home / 'ai_usage362.sqlite3').is_file())
+
+    def test_second_move_only_removes_the_most_recent_verified_files(self):
+        from storage_paths import bind_study_root
+        source = bind_study_root(self.home, self.home.parent / '原库')
+        self.w = self.launch()
+        media = Path('下载视频/示例.mp4')
+        (source / media).parent.mkdir(exist_ok=True)
+        (source / media).write_bytes(b'media')
+        other = source / 'other.txt'
+        other.write_bytes(b'keep')
+        self.w.ai_usage.record('单句', '测试', 17)
+        target = self.move()
+        self.assertFalse((source / media).exists())
+        self.assertEqual(other.read_bytes(), b'keep')
+        self.assertEqual((target / media).read_bytes(), b'media')
+        next_target = self.home.parent / '第二处'
+        request_move(self.w, next_target)
+        self.follow_switch()
+        self.assertEqual(self.w.study_home, next_target)
+        self.assertEqual((next_target / media).read_bytes(), b'media')
+        self.assertFalse((target / media).exists())
+        self.assertEqual(self.w.ai_usage.report()['day_tokens'], 17)
+        self.assertEqual(other.read_bytes(), b'keep')
+
+    def test_window_open_failure_never_starts_cleanup(self):
+        self.w = self.launch()
+        self.w.ai_usage.record('单句', '测试', 13)
+        self.wait_for(self.w.backup_schedule._idle)
+        with patch.object(type(self.w), '__init__', side_effect=OSError), \
+                patch('release_old469.release_files') as release, \
+                patch('study_move468.QMessageBox.critical') as message, patch.object(self.app, 'quit'):
+            request_move(self.w, self.home.parent / '新库')
+        message.assert_called_once()
+        release.assert_not_called()
+        self.assertTrue((self.home / 'ai_usage362.sqlite3').is_file())
 
     def test_busy_unsaved_and_copy_failure(self):
         self.w = self.launch()
@@ -94,8 +143,10 @@ class MoveStudy(unittest.TestCase):
             request_move(self.w, target)
         self.assertFalse(self.w.retired)
         self.assertFalse(target.exists())
-        with patch('migrate_install.relocate_study', side_effect=OSError):
+        with patch('migrate_install.relocate_study', side_effect=OSError), \
+                patch('release_old469.release_files') as release:
             target = self.move()
+        release.assert_not_called()
         self.assertIn('已重新打开原库', self.page.storage_panel.move_status.text())
         self.assertFalse(target.exists())
         self.assertEqual(self.w.study_home, self.home)

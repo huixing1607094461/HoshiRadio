@@ -59,7 +59,7 @@ class MoveUI(unittest.TestCase):
             try:
                 self.assertIsInstance(dialog, QMessageBox)
                 self.assertIs(dialog.defaultButton(), dialog.button(QMessageBox.Cancel))
-                self.assertEqual(dialog.button(QMessageBox.Ok).text(), '迁移并重新打开')
+                self.assertEqual(dialog.button(QMessageBox.Ok).text(), '迁移并清理旧副本')
                 self.assertEqual(dialog.textFormat(), Qt.PlainText)
                 result.append(dialog.text() + dialog.informativeText())
                 if before:
@@ -94,12 +94,16 @@ class MoveUI(unittest.TestCase):
             QTest.keyClick(self.w.focusWidget(), Qt.Key_Tab)
             self.assertIs(self.w.focusWidget(), button)
         self.assertEqual(self.page.overview.horizontalScrollBar().maximum(), 0)
+        self.assertIn('自动删除已核对的旧副本', p.move_status.text())
+        self.assertEqual(p.move_status.text(), p.move_btn.accessibleDescription())
         self.pick.return_value = ''
         p.move_btn.click()
         self.assertIsNone(p.confirm)
         self.pick.return_value = str(self.dest)
         message = self.choose(accept=False)
-        for text in (str(self.home), str(self.target), '访客', '所有账号', '占用', '重新打开', '登录凭据'):
+        for text in (str(self.home), str(self.target), '访客', '所有账号', '占用', '重新打开', '登录凭据',
+                     '迁移成功后', '自动删除本次已核对的旧副本', '释放原盘空间', '不经过回收站',
+                     '无法核对的文件会保留', '外部原片', '所有备份'):
             self.assertIn(text, message)
         self.request.assert_not_called()
         self.assertEqual(list(self.dest.iterdir()), [])

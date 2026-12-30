@@ -7,7 +7,7 @@ import tempfile
 import threading
 
 from PySide6.QtCore import QFile, QFileInfo, QStandardPaths, QTimer, Qt
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFileDialog, QLineEdit, QMessageBox, QVBoxLayout
 
 from design import STYLE, Check, button, label, panel, row
 import migrate_install as migration
@@ -115,6 +115,15 @@ def transfer(source, backup, target, result):
     result.put(error + (f' 已保留完整备份于 {backup}，请先排查原因，以免重复占用空间。' if saved else ''))
 
 
+def _path_field(title):
+    field = QLineEdit()
+    field.setAccessibleName(title)
+    field.setReadOnly(True)
+    field.setFocusPolicy(Qt.ClickFocus)
+    field.textChanged.connect(field.setToolTip)
+    return field
+
+
 class Welcome(QDialog):
     def __init__(self, root, version):
         super().__init__()
@@ -141,20 +150,17 @@ class Welcome(QDialog):
             old_data = study_root(self.previous)
             if old_data != self.previous:
                 self.destination = self.new_folder(old_data.parent)
-        install = label('程序和识别模型  ·  ' + str(root), 'muted')
-        install.setTextFormat(Qt.PlainText)
-        install.setWordWrap(True)
-        layout.addWidget(install)
+        self.entry = _path_field('程序入口')
+        self.entry.setText(str(root / 'HoshiRadio.exe'))
+        self.entry.setCursorPosition(0)
+        row(layout, label('程序入口', 'head'), self.entry).setStretch(1, 1)
         self.browse = button('选择位置…', self.choose_storage)
         self.reset_path = button('跟随程序', lambda: self.show_storage(self.root), 'ghost')
         row(layout, label('学习资料位置', 'head'), None, self.reset_path, self.browse)
-        self.location = label('', 'muted')
-        self.location.setTextFormat(Qt.PlainText)
-        self.location.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.location.setWordWrap(True)
+        self.location = _path_field('学习资料位置')
         layout.addWidget(self.location)
         self.show_storage(self.destination)
-        note = label('课程、下载视频、收藏和复习记录都会保存在这里。请选择自己的私密目录。', 'muted')
+        note = label('课程、下载视频、收藏和复习记录保存在这里。请选择私密目录。识别模型保存在程序目录。', 'muted')
         note.setWordWrap(True)
         layout.addWidget(note)
         box, body = panel()
@@ -178,7 +184,8 @@ class Welcome(QDialog):
             self.upgrade = button('选择旧版程序目录…', self.choose)
             self.choices = (self.upgrade,)
             body.addWidget(self.upgrade)
-        self.link = Check('在桌面创建本版本的快捷方式')
+        self.link = Check('在桌面创建本版本的快捷方式（可选）')
+        self.link.setChecked(False)
         layout.addWidget(self.link)
         self.message = label('请核对旧版目录。选择备份位置后，还需确认迁移。' if self.previous
                              else '首次使用可直接开始，无需注册。', 'muted')
@@ -195,7 +202,7 @@ class Welcome(QDialog):
     def show_storage(self, path):
         self.destination = path
         self.location.setText(str(path))
-        self.location.setToolTip(str(path))
+        self.location.setCursorPosition(0)
         self.browse.setEnabled(not self.bound and not self.busy)
         self.reset_path.setEnabled(self.browse.isEnabled() and path != self.root)
 

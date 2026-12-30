@@ -14,7 +14,7 @@ from resource_ui import amount
 from storage_paths import StudyLocationError, check_relocation, local_folder
 
 
-MOVE_HINT = '选择上级文件夹后，软件会新建专用目录并迁移访客和所有账号的学习资料。程序和模型留在原处。'
+MOVE_HINT = '访客和所有账号的资料会一起迁移。迁移成功后，软件将自动删除已核对的旧副本，释放原盘空间。'
 
 
 def move_destination(host, parent):
@@ -208,15 +208,15 @@ class StoragePanel(QFrame):
         dialog.setAttribute(Qt.WA_DontShowOnScreen, self.host.testAttribute(Qt.WA_DontShowOnScreen))
         dialog.setWindowTitle('更改学习资料位置')
         dialog.setTextFormat(Qt.PlainText)
-        dialog.setText('确认迁移访客和所有账号的学习资料？')
+        dialog.setText('迁移访客和所有账号的学习资料，并清理旧副本？')
         dialog.setInformativeText(
             f'当前位置\n{source}\n\n新位置\n{target}\n\n'
-            '软件将保存进度并关闭，复制课程、下载视频、笔记、收藏和复习记录等资料，核对后自动重新打开。'
-            '程序、模型和外部原片的位置不变。\n\n'
-            '旧库会保留并继续占用原磁盘空间。请选择私密的本地目录，迁移期间请保持磁盘连接。'
-            '不会复制登录凭据，下次启动可能需要重新登录。')
+            '软件会保存进度，复制课程、下载视频、笔记、收藏和复习记录等资料。请选择私密目录，并保持磁盘连接。\n\n'
+            '迁移成功后，软件将自动删除本次已核对的旧副本，释放原盘空间，然后重新打开。删除不经过回收站。'
+            '被占用、已变化或无法核对的文件会保留。\n\n'
+            '程序、模型、外部原片、所有备份和登录凭据留在原处。下次启动可能需要重新登录。')
         dialog.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
-        dialog.button(QMessageBox.Ok).setText('迁移并重新打开')
+        dialog.button(QMessageBox.Ok).setText('迁移并清理旧副本')
         dialog.button(QMessageBox.Cancel).setText('取消')
         dialog.setDefaultButton(QMessageBox.Cancel)
         try:

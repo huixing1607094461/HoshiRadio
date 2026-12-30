@@ -99,6 +99,7 @@ class MoveTasks(fixtures.Fixtures):
 
     def test_full_relocation_with_account_and_guest_recovery(self):
         from test_migrate_install import ACCOUNT, migration, put
+        from release_old469 import stamp as file_stamp
         from storage_paths import study_root
         put(self.home / 'HoshiRadio.exe')
         folder = self.interrupt(ocr=True)
@@ -109,8 +110,12 @@ class MoveTasks(fixtures.Fixtures):
         self.source.parent.mkdir(parents=True)
         shutil.copyfile(self.folder / 'audio.wav', self.source)
         self.interrupt()
-        migration.relocate_study(guest, guest, self.new)
+        receipt = {}
+        migration.relocate_study(guest, guest, self.new, receipt=receipt)
         self.assertEqual(study_root(guest), self.new)
+        for path in (Path(store.FILE), ACCOUNT / store.FILE, folder.relative_to(guest) / 'ocr353.json'):
+            self.assertEqual(receipt[path], (file_stamp(guest / path), file_stamp(self.new / path)))
+            self.assertNotEqual(receipt[path][0][-1], receipt[path][1][-1])
         for home in (self.new, self.new / ACCOUNT):
             ((key, data),) = store.records(home).items()
             self.assertEqual(Path(data['source']).parent, home / '下载视频')

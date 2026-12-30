@@ -164,17 +164,29 @@ def compare_rows(source, dest, entries, updates):
         check(new.fetchone() is None, '学习记录数量不同')
 
 
-def copy_checked(source, destination):
+def releasable(relative):
+    """Filter validated inventory entries. Never retire any kind of backup."""
+    if relative.parts[:1] == (PROFILES,):
+        relative = Path(*relative.parts[2:])
+    return ((len(relative.parts) == 1 and relative.name in FILES)
+            or (len(relative.parts) > 1 and relative.parts[0] in ('lessons', '下载视频')))
+
+
+def copy_checked(source, destination, *, sync=False):
     digest = hashlib.sha256()
     with source.open('rb') as src, destination.open('xb') as dst:
         while chunk := src.read(1024 * 1024):
             digest.update(chunk)
             dst.write(chunk)
+        if sync:
+            dst.flush()
+            os.fsync(dst.fileno())
     with destination.open('rb') as dst:
         check(hashlib.file_digest(dst, 'sha256').digest() == digest.digest(), '文件副本校验失败')
+    return digest.hexdigest()
 
 
-def library(backup, original, target, stage, key, counts, *, installed=False):
+def library(backup, original, target, stage, key, counts, *, installed=False, digests=None):
     home = backup / key
     dirs, files = inventory(home, guest=not key.parts, installed=installed)
     old, new = original / key, target / key
@@ -212,11 +224,19 @@ def library(backup, original, target, stage, key, counts, *, installed=False):
                 legacy[digest] = (str(new / path), mode == 'v3voc')
 
     changed = {}
+    original_json = {}
+
+    def read_json(path):
+        raw = (home / path).read_bytes()
+        if digests is not None:
+            original_json[path] = hashlib.sha256(raw).hexdigest()
+        return json.loads(raw.decode('utf-8-sig'))
+
     for folder in dirs:
         if folder.parent != Path('lessons'):
             continue
         path = folder / 'course35.json'
-        data = json.loads((home / path).read_text('utf-8-sig')) if path in files else {}
+        data = read_json(path) if path in files else {}
         check(isinstance(data, dict), '课程信息格式异常')
         current = data.get('source')
         if current:
@@ -227,7 +247,7 @@ def library(backup, original, target, stage, key, counts, *, installed=False):
             changed[path] = data
     prefs = Path('preferences353.json')
     if prefs in files:
-        data = json.loads((home / prefs).read_text('utf-8-sig'))
+        data = read_json(prefs)
         check(isinstance(data, dict) and data.keys() <= {'directory', 'quality'}, '下载设置格式异常')
         directory = relocate(data.get('directory'), True)
         if directory != data.get('directory'):
@@ -239,11 +259,22 @@ def library(backup, original, target, stage, key, counts, *, installed=False):
         for path in sorted(dirs):
             (output / path).mkdir()
         for path in files - changed.keys():
-            copy_checked(home / path, output / path)
+            if digests is not None and releasable(path):
+                digest = copy_checked(home / path, output / path, sync=True)
+                digests[key / path] = digest, digest
+            else:
+                copy_checked(home / path, output / path)
         for path, data in changed.items():
             with (output / path).open('x', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, allow_nan=False)
-            check(json.loads((output / path).read_text('utf-8')) == data, '迁移后路径核验失败')
+                if digests is not None:
+                    f.flush()
+                    os.fsync(f.fileno())
+            raw = (output / path).read_bytes()
+            check(json.loads(raw) == data, '迁移后路径核验失败')
+            if digests is not None:
+                # A missing legacy course record may have been synthesized at the destination.
+                digests[key / path] = original_json.get(path), hashlib.sha256(raw).hexdigest()
 
     for path in files:
         if path.name not in DATABASES:
@@ -261,6 +292,9 @@ def library(backup, original, target, stage, key, counts, *, installed=False):
                     with closing(database(output / path, write=True)) as db, db:
                         db.executemany('UPDATE cards SET source=? WHERE source=?',
                                        [(after, before) for before, after in updates.items()])
+                    if digests is not None:
+                        with (output / path).open('rb') as f:
+                            digests[key / path] = digests[key / path][0], hashlib.file_digest(f, 'sha256').hexdigest()
                 with closing(database(output / path)) as dest:
                     compare_rows(source, dest, entries, updates)
             counts['databases'] += 1
@@ -388,9 +422,11 @@ def _copy_state(root):
     return state
 
 
-def relocate_study(program, source, target, progress=None):
-    """Copy the active guest and all profiles, then switch this installation in one rename."""
+def relocate_study(program, source, target, progress=None, *, receipt=None):
+    """Optionally publish an in-memory receipt, only after the location switch succeeds."""
     program, source, target = map(Path, (program, source, target))
+    check(receipt is None or (type(receipt) is dict and not receipt), '需要本次迁移的空白清单。')
+    digests = {} if receipt is not None else None
     report = progress or (lambda message: None)
     counts = Counter()
     with relocation_lock(program):
@@ -413,7 +449,7 @@ def relocate_study(program, source, target, progress=None):
             stage.mkdir()
             for index, key in enumerate(keys, 1):
                 report(f'正在复制和核对学习库 {index} / {count}，共 {len(files)} 个文件…')
-                library(source, source, target, stage, key, counts, installed=True)
+                library(source, source, target, stage, key, counts, installed=True, digests=digests)
             report('正在核对原库、下载视频和收藏引用…')
             check_relocation(program, source, target)
             owner = stage_owner(stage)
@@ -423,15 +459,24 @@ def relocate_study(program, source, target, progress=None):
             try:
                 local_folder(target)
                 check(os.path.samestat(identity, target.lstat()), '目标目录发生变化，请重新选择。')
+                rewrites = {}
                 for key in keys:
                     if key / 'tasks465.json' in files:
                         # GUI-only dependencies stay out of standalone upgrade checks.
                         from relocate_tasks import adapt_tasks
-                        adapt_tasks(source / key, target / key)
+                        adapt_tasks(source / key, target / key, rewrites=rewrites)
+                for path, digest in rewrites.items():
+                    relative = path.relative_to(target)
+                    check(relative in files and not ordinary(path), '中断任务文件已变化。')
+                    if digests is not None:
+                        with path.open('r+b') as f:
+                            os.fsync(f.fileno())
+                            check(hashlib.file_digest(f, 'sha256').hexdigest() == digest, '中断任务文件校验失败。')
+                        digests[relative] = digests[relative][0], digest
                 # Only the recovery manifest and OCR identity may have been rebound.
                 adapted = _copy_state(target)
                 check(adapted.keys() == copied.keys() and all(
-                    adapted[p] == copied[p] or p.name in ('tasks465.json', 'ocr353.json') for p in copied),
+                    adapted[p] == copied[p] or target / p in rewrites for p in copied),
                     '核对期间目标资料发生变化，请重新选择。')
                 copied = adapted
                 report('正在确认新的学习资料位置…')
@@ -439,6 +484,19 @@ def relocate_study(program, source, target, progress=None):
                       '复制期间学习资料有变化，请重试。')
                 check(os.path.samestat(identity, target.lstat()) and _copy_state(target) == copied,
                       '目标目录发生变化，请重新选择。')
+                if receipt is not None:
+                    # Bind original identities to the bytes that were actually copied or converted.
+                    # Keep large media hashes from copy_checked, never trust a later rescan alone.
+                    device = source.lstat().st_dev
+                    verified = {}
+                    for path, (before_hash, after_hash) in digests.items():
+                        old = None
+                        if before_hash is not None:
+                            size, mtime, ino = files[path]
+                            old = device, ino, size, mtime, before_hash
+                        verified[path] = old, (*copied[path], after_hash)
+                    check({p for p, (old, _) in verified.items() if old} ==
+                          {p for p in files if releasable(p)}, '旧库清单核验失败。')
                 switch_study_root(program, source, target, owner)
             except BaseException:
                 with suppress(OSError, ValueError):
@@ -446,6 +504,8 @@ def relocate_study(program, source, target, progress=None):
                             and _copy_state(target) == copied):
                         target.rename(stage)
                 raise
+    if receipt is not None:
+        receipt.update(verified)
     return dict(counts)
 
 

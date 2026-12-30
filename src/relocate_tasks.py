@@ -1,4 +1,5 @@
 """Rebind verified recovery records after copying a library, before publishing it."""
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -30,7 +31,14 @@ def _ai(old, new, key, data):
     return new_key, updated
 
 
-def _analysis(old, new, key, data):
+def _rewrite(path, data, rewrites):
+    courses.write(path, data)
+    if rewrites is not None:
+        # Bind the receipt to the exact JSON we generated, not arbitrary later file contents.
+        rewrites[path] = hashlib.sha256(json.dumps(data, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def _analysis(old, new, key, data, rewrites):
     analysis._check(data, key)
     if data['owner'] != analysis._owner(old) or data['sidecar']:
         raise ValueError
@@ -69,7 +77,7 @@ def _analysis(old, new, key, data):
             expected, _ = analysis._ocr_key(target, updated, audio.getnframes())
         migrated = dict(saved, key=expected)
         if json.loads(raw) == saved:
-            courses.write(target / name, migrated)
+            _rewrite(target / name, migrated, rewrites)
             checkpoint, raw = analysis._checkpoint(target / name)
         if json.loads(raw) != migrated:
             raise ValueError
@@ -82,7 +90,7 @@ def _analysis(old, new, key, data):
     return new_key, updated
 
 
-def adapt_tasks(old: Path, new: Path):
+def adapt_tasks(old: Path, new: Path, *, rewrites=None):
     """Only the destination changes. Downloads already use relative filenames."""
     if (old.is_relative_to(new) or new.is_relative_to(old)
             or analysis._owner(old) != analysis._owner(new)):
@@ -97,7 +105,7 @@ def adapt_tasks(old: Path, new: Path):
             before = key
             try:
                 if key.startswith('analysis-'):
-                    key, data = _analysis(old, new, key, data)
+                    key, data = _analysis(old, new, key, data, rewrites)
                 elif key.startswith('ai-'):
                     key, data = _ai(old, new, key, data)
             except analysis._ERRORS + (AttributeError, IndexError):
@@ -115,6 +123,6 @@ def adapt_tasks(old: Path, new: Path):
         if (not store._valid(result) or len(store._bytes(payload)) > store._LIMIT
                 or store._load(old)[1] != original or store._load(new)[1] != current):
             raise ValueError('中断任务记录过大或发生变化。')
-        courses.write(new / store.FILE, payload)
+        _rewrite(new / store.FILE, payload, rewrites)
         if store._load(new)[0] != result:
             raise ValueError('迁移后中断任务核对失败。')

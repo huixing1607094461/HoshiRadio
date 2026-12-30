@@ -8,6 +8,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QProgressBar, QVBoxLayout
 
 from profiles365 import library
+from resource_ui import amount
 from storage_paths import StudyLocationError, study_root
 
 
@@ -28,6 +29,7 @@ class Transfer(QDialog):
         layout.addWidget(QLabel('核对完成后将自动重新打开。请保持磁盘连接。'))
         self.messages = SimpleQueue()
         self.error = None
+        self.receipt = {}
 
     def reject(self):
         pass
@@ -37,7 +39,8 @@ class Transfer(QDialog):
 
         def copy():
             try:
-                migrate_install.relocate_study(program, source, target, progress=self.messages.put)
+                migrate_install.relocate_study(program, source, target, progress=self.messages.put,
+                                               receipt=self.receipt)
             except (migrate_install.Unsafe, StudyLocationError) as exc:
                 self.error = str(exc)
             except ValueError:
@@ -45,7 +48,32 @@ class Transfer(QDialog):
             except Exception:
                 self.error = '请检查磁盘空间、写入权限和文件占用后重试。'
 
-        worker = Thread(target=copy)
+        self._wait(copy)
+
+    def release(self, program, source, target):
+        """The new window is already initialized. Never roll it back on cleanup errors."""
+        self.stage.setText('正在复核新旧文件并清理已迁移的旧副本…')
+        self.removed = (0, 0)
+
+        def clean():
+            try:
+                from release_old469 import release_files
+                self.removed = release_files(program, source, target, self.receipt)
+            except Exception:
+                # No retry from a stale receipt after a link, lock or disk change.
+                return
+
+        try:
+            self._wait(clean)
+        except RuntimeError:
+            pass
+        count, size = self.removed
+        if count == sum(old is not None for old, _ in self.receipt.values()):
+            return f'已清理原位置的 {count} 个文件（共 {amount(size)}），备份仍保留。'
+        return '原位置未能全部清理。请核对文件占用、磁盘连接及目录权限。'
+
+    def _wait(self, work):
+        worker = Thread(target=work)
         timer = QTimer(self)
 
         def poll():
@@ -108,18 +136,39 @@ def request_move(host, target):
             if root not in (source, target):
                 raise ValueError
             moved = root == target
-            notice = ('学习资料已迁移，原库仍保留。' if moved else
+            notice = ('学习资料已迁移。' if moved else
                       '未完成迁移，已重新打开原库。' + (dialog.error or '请检查目录后重试。'))
             if session and session.expires <= time.time():
                 session = None
                 notice += ' 登录已过期，请重新登录。'
             current = library(root, page.service.host, session.uid) if session else root
             fresh = type(host)(current, startup=False, guest_home=root)
+            if moved and not dialog.error and not fresh.reverted_restore:
+                if dialog.receipt:
+                    # Prevent periodic saves and backups while the worker checks the new files.
+                    fresh.archiving = True
+                    try:
+                        notice += dialog.release(program, source, target)
+                    finally:
+                        fresh.archiving = False
+                    if study_root(program) != target:
+                        raise StudyLocationError
+                else:
+                    notice += '原位置没有需要清理的文件。'
+            elif moved:
+                notice += '未清理原位置，请核对新库。'
+            if session and session.expires <= time.time():
+                # Large libraries may take longer to verify than the remaining login lifetime.
+                fresh.close()
+                fresh.deleteLater()
+                session = None
+                fresh = type(host)(root, startup=False, guest_home=root)
+                notice += ' 登录已过期，请重新登录。'
         except Exception:
             host.session, host.profile_lock = browser, lock
             host.end_session()
             QMessageBox.critical(None, '学习库暂未打开',
-                                 '原资料已保留。请保留两个目录，检查磁盘及权限后重新打开软件。')
+                                 '请保留两个目录，检查磁盘连接、盘符及权限后重新打开软件。')
             app.quit()
             return
         fresh.setAttribute(Qt.WA_DontShowOnScreen, hidden)
