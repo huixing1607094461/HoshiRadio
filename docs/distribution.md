@@ -12,6 +12,12 @@
 
 ## Windows 联网安装版
 
+### 4.6.9 迁移后自动释放空间
+
+2026-12-30 10:49（上海）核验 [v4.6.9](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.9)。标签和发布时的 main 均指向 [f4e0a63](https://github.com/huixing1607094461/HoshiRadio/commit/f4e0a6360f6a514cf0c4df5d940e77e6a787a316)。公开页面可访问，匿名 Latest 接口返回 4.6.9 正式版，草稿和预发布标志均关闭。唯一附件 [HoshiRadio-4.6.9-Windows-x64.exe](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.9/HoshiRadio-4.6.9-Windows-x64.exe) 为 32,385,024 字节，SHA-256 为 `db9bd7642de003203cd9e96b24fc52f808d2b6c67dea506537fea6cf9e24d866`。
+
+从干净提交核对 184 个构建输入，候选与正式包内嵌程序一致。安装包未签名，公开回下载与正式包逐字节一致。4.6.8 可发现更新，4.6.9 不重复推荐。候选版实测取消、续传、损坏重下。正式包验证首次安装、重开、直接启动、离线首课、跨盘迁移清理与回听。组件与许可范围沿用上一版。学习库、凭据和内部便携包未发布。未实测全新 Windows、断电、热拔盘及真实在线登录。
+
 ### 4.6.8 随时迁移学习资料
 
 2026-12-29 18:53（上海）复验 [v4.6.8](https://github.com/huixing1607094461/HoshiRadio/releases/tag/v4.6.8)。标签和发布时的 main 都指向 [605b2d8](https://github.com/huixing1607094461/HoshiRadio/commit/605b2d8ae6a52ce14483c7620c30bc5edacf09d9)。默认发布页与匿名 Latest 接口均返回正式版，草稿和预发布标志均关闭。唯一附件 [HoshiRadio-4.6.8-Windows-x64.exe](https://github.com/huixing1607094461/HoshiRadio/releases/download/v4.6.8/HoshiRadio-4.6.8-Windows-x64.exe) 为 32,380,416 字节，SHA-256 为 `c7fb0bcd220889325b0f6f7694596ee4a5c056214a0ce5e6b5e1b0f883c948ec`。
